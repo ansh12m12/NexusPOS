@@ -1,0 +1,359 @@
+package com.example.ui.viewmodel
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.example.core.config.BusinessPreset
+import com.example.core.config.FeatureFlags
+import com.example.core.data.BusinessSetupInput
+import com.example.core.data.ConnectivityMonitor
+import com.example.core.data.RetailCoreRepository
+import com.example.core.data.isLocalOnlyOwner
+import com.example.core.database.AuditLogEntity
+import com.example.core.database.BranchEntity
+import com.example.core.database.EmployeeEntity
+import com.example.core.database.OrganisationEntity
+import com.example.core.datastore.AppLanguage
+import com.example.core.datastore.AppPreferences
+import com.example.core.datastore.ThemeMode
+import com.example.core.datastore.ThemePalette
+import com.example.core.datastore.UserPrefs
+import com.example.core.security.EmployeeRole
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+
+sealed interface SessionEvent {
+    data class Message(val text: String, val isError: Boolean = false) : SessionEvent
+}
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class RetailCoreViewModel(
+    private val repository: RetailCoreRepository,
+    private val preferences: AppPreferences,
+    connectivityMonitor: ConnectivityMonitor,
+    val ownerUid: String
+) : ViewModel() {
+
+    val isLocalOnly: Boolean get() = isLocalOnlyOwner(ownerUid)
+
+    val cloudProviderName: String get() = if (isLocalOnly) "Local Storage Only" else repository.cloudProviderName
+
+    val userPrefs: StateFlow<UserPrefs> = preferences.prefsFlow.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000L),
+        initialValue = UserPrefs()
+    )
+
+    val isOnline: StateFlow<Boolean> = connectivityMonitor.isOnline.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000L),
+        initialValue = false
+    )
+
+    val organisation: StateFlow<OrganisationEntity?> = repository.observeOrganisation(ownerUid)
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000L),
+            initialValue = null
+        )
+
+    private val _orgLoaded = MutableStateFlow(false)
+    val orgLoaded: StateFlow<Boolean> = _orgLoaded.asStateFlow()
+
+    init {
+        viewModelScope.launch {
+            repository.observeOrganisation(ownerUid).collect {
+                _orgLoaded.value = true
+            }
+        }
+    }
+
+    val branches: StateFlow<List<BranchEntity>> = organisation
+        .flatMapLatest { org ->
+            if (org == null) flowOf(emptyList()) else repository.observeBranches(org.id)
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
+
+    val employees: StateFlow<List<EmployeeEntity>> = organisation
+        .flatMapLatest { org ->
+            if (org == null) flowOf(emptyList()) else repository.observeEmployees(org.id)
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
+
+    val auditLogs: StateFlow<List<AuditLogEntity>> = organisation
+        .flatMapLatest { org ->
+            if (org == null) flowOf(emptyList()) else repository.observeAuditLogs(org.id)
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
+
+    val pendingSyncCount: StateFlow<Int> = organisation
+        .flatMapLatest { org ->
+            if (org == null) flowOf(0) else repository.observePendingSyncCount(org.id)
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), 0)
+
+    val featureFlags: StateFlow<FeatureFlags> = organisation
+        .flatMapLatest { org ->
+            if (org == null) {
+                flowOf(FeatureFlags())
+            } else {
+                combine(repository.observeSettings(org.id), flowOf(org.pharmacyMode)) { settings, pharm ->
+                    FeatureFlags.fromSettings(settings, fallbackPharmacy = pharm)
+                }
+            }
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), FeatureFlags())
+
+    private val _activeEmployee = MutableStateFlow<EmployeeEntity?>(null)
+    val activeEmployee: StateFlow<EmployeeEntity?> = _activeEmployee.asStateFlow()
+
+    val activeBranch: StateFlow<BranchEntity?> = combine(branches, userPrefs) { list, prefs ->
+        list.firstOrNull { it.id == prefs.activeBranchId } ?: list.firstOrNull()
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), null)
+
+    private val _busy = MutableStateFlow(false)
+    val busy: StateFlow<Boolean> = _busy.asStateFlow()
+
+    private val _pinError = MutableStateFlow<String?>(null)
+    val pinError: StateFlow<String?> = _pinError.asStateFlow()
+
+    private val _feedback = MutableStateFlow<SessionEvent.Message?>(null)
+    val feedback: StateFlow<SessionEvent.Message?> = _feedback.asStateFlow()
+
+    fun clearFeedback() {
+        _feedback.value = null
+    }
+
+    fun clearPinError() {
+        _pinError.value = null
+    }
+
+    fun completeOnboarding() {
+        viewModelScope.launch { preferences.setOnboardingCompleted(true) }
+    }
+
+    fun setThemeMode(mode: ThemeMode) {
+        viewModelScope.launch { preferences.setThemeMode(mode) }
+    }
+
+    fun setThemePalette(palette: ThemePalette) {
+        viewModelScope.launch { preferences.setThemePalette(palette) }
+    }
+
+    fun setLanguage(language: AppLanguage) {
+        viewModelScope.launch { preferences.setLanguage(language) }
+    }
+
+    fun toggleDashboardWidget(key: String, visible: Boolean) {
+        viewModelScope.launch { preferences.toggleDashboardWidget(key, visible) }
+    }
+
+    fun dismissHint(hintKey: String) {
+        viewModelScope.launch { preferences.dismissHint(hintKey) }
+    }
+
+    fun saveFeatureFlags(flags: FeatureFlags) {
+        val org = organisation.value ?: return
+        val actor = _activeEmployee.value ?: return
+        val branchId = activeBranch.value?.id ?: return
+        viewModelScope.launch {
+            val res = repository.saveFeatureFlags(org, branchId, actor, flags)
+            res.onSuccess {
+                _feedback.value = SessionEvent.Message("Modules updated.")
+            }.onFailure { err ->
+                _feedback.value = SessionEvent.Message(err.message ?: "Unable to update modules", isError = true)
+            }
+        }
+    }
+
+    fun applyBusinessPreset(preset: BusinessPreset) {
+        saveFeatureFlags(FeatureFlags.forPreset(preset))
+    }
+
+    fun completeBusinessSetup(
+        businessName: String,
+        businessType: String,
+        branchName: String,
+        branchCode: String,
+        currencyCode: String,
+        taxScheme: String,
+        gstin: String,
+        phone: String,
+        address: String,
+        ownerName: String,
+        ownerPin: String
+    ) {
+        if (_busy.value) return
+        viewModelScope.launch {
+            _busy.value = true
+            val result = repository.completeBusinessSetup(
+                BusinessSetupInput(
+                    ownerUid = ownerUid,
+                    businessName = businessName,
+                    businessType = businessType,
+                    branchName = branchName,
+                    branchCode = branchCode,
+                    currencyCode = currencyCode,
+                    taxScheme = taxScheme,
+                    gstin = gstin,
+                    phone = phone,
+                    address = address,
+                    ownerName = ownerName,
+                    ownerPin = ownerPin,
+                    defaultLanguage = userPrefs.value.language.code
+                )
+            )
+            _busy.value = false
+            result.onSuccess { setup ->
+                _activeEmployee.value = setup.ownerEmployee
+                val syncNote = when {
+                    isLocalOnly -> "Store saved locally on this device."
+                    setup.cloudSynced -> "Store saved locally and synced to cloud."
+                    else -> "Store saved offline. Will sync when online."
+                }
+                _feedback.value = SessionEvent.Message(syncNote)
+            }.onFailure { err ->
+                _feedback.value = SessionEvent.Message(err.message ?: "Setup failed", isError = true)
+            }
+        }
+    }
+
+    fun unlockWithPin(employee: EmployeeEntity, pin: String) {
+        viewModelScope.launch {
+            val ok = repository.verifyEmployeePin(employee, pin)
+            if (ok) {
+                _pinError.value = null
+                _activeEmployee.value = employee
+                val orgId = organisation.value?.id
+                val branchId = activeBranch.value?.id
+                if (!orgId.isNullOrBlank() && !branchId.isNullOrBlank()) {
+                    repository.logAuditEvent(
+                        orgId = orgId,
+                        branchId = branchId,
+                        actor = employee,
+                        action = "STAFF_LOGIN",
+                        entityType = "EMPLOYEE",
+                        entityId = employee.id,
+                        details = "${employee.displayName} (${EmployeeRole.fromRaw(employee.role).label}) unlocked counter"
+                    )
+                }
+            } else {
+                _pinError.value = "Incorrect PIN. Please try again."
+            }
+        }
+    }
+
+    fun lockCounter() {
+        val emp = _activeEmployee.value
+        val orgId = organisation.value?.id
+        val branchId = activeBranch.value?.id
+        _activeEmployee.value = null
+        if (emp != null && !orgId.isNullOrBlank() && !branchId.isNullOrBlank()) {
+            viewModelScope.launch {
+                repository.logAuditEvent(
+                    orgId = orgId,
+                    branchId = branchId,
+                    actor = emp,
+                    action = "STAFF_LOCK",
+                    entityType = "EMPLOYEE",
+                    entityId = emp.id,
+                    details = "${emp.displayName} locked counter session"
+                )
+            }
+        }
+    }
+
+    fun saveBusinessSettings(
+        businessName: String,
+        gstin: String,
+        phone: String,
+        address: String,
+        taxScheme: String,
+        currencyCode: String,
+        pharmacyMode: Boolean,
+        language: AppLanguage
+    ) {
+        val org = organisation.value ?: return
+        val actor = _activeEmployee.value ?: return
+        val branchId = activeBranch.value?.id ?: return
+        viewModelScope.launch {
+            _busy.value = true
+            preferences.setLanguage(language)
+            val result = repository.updateBusinessSettings(
+                org = org,
+                actor = actor,
+                branchId = branchId,
+                businessName = businessName,
+                gstin = gstin,
+                phone = phone,
+                address = address,
+                taxScheme = taxScheme,
+                currencyCode = currencyCode,
+                pharmacyMode = pharmacyMode,
+                languageCode = language.code
+            )
+            _busy.value = false
+            result.onSuccess {
+                _feedback.value = SessionEvent.Message("Settings saved and logged")
+            }.onFailure { err ->
+                _feedback.value = SessionEvent.Message(err.message ?: "Unable to save settings", isError = true)
+            }
+        }
+    }
+
+    fun addEmployee(name: String, role: EmployeeRole, phone: String, pin: String) {
+        val org = organisation.value ?: return
+        val actor = _activeEmployee.value ?: return
+        val branchId = activeBranch.value?.id ?: return
+        viewModelScope.launch {
+            _busy.value = true
+            val res = repository.addEmployee(org.id, branchId, actor, name, role, phone, pin)
+            _busy.value = false
+            res.onSuccess {
+                _feedback.value = SessionEvent.Message("Added ${it.displayName} (${role.label})")
+            }.onFailure { err ->
+                _feedback.value = SessionEvent.Message(err.message ?: "Failed to add employee", isError = true)
+            }
+        }
+    }
+
+    fun toggleEmployeeActive(target: EmployeeEntity, active: Boolean) {
+        val org = organisation.value ?: return
+        val actor = _activeEmployee.value ?: return
+        val branchId = activeBranch.value?.id ?: return
+        viewModelScope.launch {
+            val res = repository.toggleEmployeeActive(org.id, branchId, actor, target, active)
+            res.onFailure { err ->
+                _feedback.value = SessionEvent.Message(err.message ?: "Action denied", isError = true)
+            }
+        }
+    }
+
+    fun triggerManualSync() {
+        if (isLocalOnly) {
+            _feedback.value = SessionEvent.Message("Local-only mode active. Sign in with Google to enable cloud sync.")
+            return
+        }
+        val org = organisation.value ?: return
+        val actor = _activeEmployee.value ?: return
+        val branchId = activeBranch.value?.id ?: return
+        viewModelScope.launch {
+            _busy.value = true
+            val res = repository.retryPendingSync(org.id, actor, branchId)
+            _busy.value = false
+            res.onSuccess { count ->
+                val msg = if (count > 0) "Synced $count record(s) to cloud." else "No pending changes or offline."
+                _feedback.value = SessionEvent.Message(msg)
+            }.onFailure { err ->
+                _feedback.value = SessionEvent.Message("Sync deferred: ${err.message ?: "offline"}", isError = true)
+            }
+        }
+    }
+}

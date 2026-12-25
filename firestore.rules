@@ -1,0 +1,186 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Hardened Primitives ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidTimestamp(ts) {
+      return ts is timestamp && ts <= request.time;
+    }
+
+    function isValidMemberList(list) {
+      return list is list &&
+             list.size() >= 1 &&
+             list.size() <= 50 &&
+             list[0] is string;
+    }
+
+    function isOptionalString(data, field, maxLen) {
+      return !(field in data) || (data[field] is string && data[field].size() <= maxLen);
+    }
+
+    // --- Validation Blueprints ---
+    function isValidUserOrgLink(data) {
+      return data.userId is string && data.userId == request.auth.uid &&
+             data.orgId is string && isValidId(data.orgId) &&
+             data.role in ['OWNER', 'MANAGER', 'CASHIER', 'INVENTORY'] &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidOrganisation(data) {
+      return data.ownerUid is string && isValidId(data.ownerUid) &&
+             isValidMemberList(data.memberUids) &&
+             data.ownerUid in data.memberUids &&
+             data.businessName is string && data.businessName.size() >= 2 && data.businessName.size() <= 120 &&
+             data.businessType in ['GROCERY', 'SUPERMARKET', 'GARMENTS', 'ELECTRONICS', 'PHARMACY', 'WHOLESALE', 'GENERAL'] &&
+             data.currencyCode is string && data.currencyCode.size() >= 3 && data.currencyCode.size() <= 6 &&
+             data.taxScheme in ['GST', 'VAT', 'SALES_TAX', 'NONE'] &&
+             isOptionalString(data, 'gstin', 32) &&
+             isOptionalString(data, 'phone', 32) &&
+             isOptionalString(data, 'address', 300) &&
+             data.defaultLanguage in ['en', 'hi', 'gu'] &&
+             data.syncVersion is int && data.syncVersion >= 1 &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidBranch(data, orgId) {
+      return data.orgId is string && data.orgId == orgId &&
+             data.ownerUid is string && isValidId(data.ownerUid) &&
+             isValidMemberList(data.memberUids) &&
+             data.branchCode is string && data.branchCode.size() >= 2 && data.branchCode.size() <= 16 &&
+             data.name is string && data.name.size() >= 2 && data.name.size() <= 120 &&
+             isOptionalString(data, 'address', 300) &&
+             isOptionalString(data, 'phone', 32) &&
+             data.active is bool &&
+             data.syncVersion is int && data.syncVersion >= 1 &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidAuditLog(data, orgId) {
+      return data.orgId is string && data.orgId == orgId &&
+             data.ownerUid is string && isValidId(data.ownerUid) &&
+             isValidMemberList(data.memberUids) &&
+             data.branchId is string && isValidId(data.branchId) &&
+             data.employeeId is string && isValidId(data.employeeId) &&
+             data.employeeName is string && data.employeeName.size() >= 1 && data.employeeName.size() <= 100 &&
+             data.action is string && data.action.size() >= 2 && data.action.size() <= 64 &&
+             data.entityType is string && data.entityType.size() >= 2 && data.entityType.size() <= 64 &&
+             isOptionalString(data, 'entityId', 128) &&
+             data.details is string && data.details.size() <= 1000 &&
+             isValidTimestamp(data.createdAt);
+    }
+
+    // --- /users/{userId} ---
+    match /users/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && request.auth.uid == userId;
+      allow list: if false;
+
+      allow create: if isSignedIn() &&
+                       isValidId(userId) &&
+                       request.auth.uid == userId &&
+                       incoming().keys().hasAll(['userId', 'orgId', 'role', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'orgId', 'role', 'updatedAt']) &&
+                       isValidUserOrgLink(incoming());
+
+      allow update: if isSignedIn() &&
+                       isValidId(userId) &&
+                       isValidUserOrgLink(incoming()) &&
+                       request.auth.uid == userId &&
+                       incoming().userId == existing().userId &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['orgId', 'role', 'updatedAt']);
+
+      allow delete: if isSignedIn() && isValidId(userId) && request.auth.uid == userId;
+    }
+
+    // --- /orgs/{orgId} ---
+    match /orgs/{orgId} {
+      allow get: if isSignedIn() && isValidId(orgId) && request.auth.uid in existing().memberUids;
+      allow list: if isSignedIn() && request.auth.uid in resource.data.memberUids;
+
+      allow create: if isSignedIn() &&
+                       isValidId(orgId) &&
+                       incoming().keys().hasAll(['ownerUid', 'memberUids', 'businessName', 'businessType', 'currencyCode', 'taxScheme', 'defaultLanguage', 'syncVersion', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['ownerUid', 'memberUids', 'businessName', 'businessType', 'currencyCode', 'taxScheme', 'gstin', 'phone', 'address', 'defaultLanguage', 'syncVersion', 'createdAt', 'updatedAt']) &&
+                       incoming().ownerUid == request.auth.uid &&
+                       request.auth.uid in incoming().memberUids &&
+                       isValidOrganisation(incoming());
+
+      allow update: if isSignedIn() &&
+                       isValidId(orgId) &&
+                       isValidOrganisation(incoming()) &&
+                       existing().ownerUid == request.auth.uid &&
+                       incoming().ownerUid == existing().ownerUid &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['businessName', 'businessType', 'currencyCode', 'taxScheme', 'gstin', 'phone', 'address', 'defaultLanguage', 'memberUids', 'syncVersion', 'updatedAt']);
+
+      allow delete: if false;
+
+      // --- /orgs/{orgId}/branches/{branchId} ---
+      match /branches/{branchId} {
+        allow get: if isSignedIn() && isValidId(orgId) && isValidId(branchId) && request.auth.uid in existing().memberUids;
+        allow list: if isSignedIn() && request.auth.uid in resource.data.memberUids;
+
+        allow create: if isSignedIn() &&
+                         isValidId(orgId) && isValidId(branchId) &&
+                         incoming().keys().hasAll(['orgId', 'ownerUid', 'memberUids', 'branchCode', 'name', 'active', 'syncVersion', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['orgId', 'ownerUid', 'memberUids', 'branchCode', 'name', 'address', 'phone', 'active', 'syncVersion', 'createdAt', 'updatedAt']) &&
+                         incoming().ownerUid == request.auth.uid &&
+                         request.auth.uid in incoming().memberUids &&
+                         isValidBranch(incoming(), orgId) &&
+                         exists(/databases/$(database)/documents/orgs/$(orgId)) &&
+                         get(/databases/$(database)/documents/orgs/$(orgId)).data.ownerUid == request.auth.uid;
+
+        allow update: if isSignedIn() &&
+                         isValidId(orgId) && isValidId(branchId) &&
+                         isValidBranch(incoming(), orgId) &&
+                         existing().ownerUid == request.auth.uid &&
+                         incoming().orgId == existing().orgId &&
+                         incoming().ownerUid == existing().ownerUid &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['branchCode', 'name', 'address', 'phone', 'active', 'memberUids', 'syncVersion', 'updatedAt']);
+
+        allow delete: if false;
+      }
+
+      // --- /orgs/{orgId}/audit_logs/{logId} (STRICT APPEND-ONLY) ---
+      match /audit_logs/{logId} {
+        allow get: if isSignedIn() && isValidId(orgId) && isValidId(logId) && request.auth.uid in existing().memberUids;
+        allow list: if isSignedIn() && request.auth.uid in resource.data.memberUids;
+
+        allow create: if isSignedIn() &&
+                         isValidId(orgId) && isValidId(logId) &&
+                         incoming().keys().hasAll(['orgId', 'ownerUid', 'memberUids', 'branchId', 'employeeId', 'employeeName', 'action', 'entityType', 'details', 'createdAt']) &&
+                         incoming().keys().hasOnly(['orgId', 'ownerUid', 'memberUids', 'branchId', 'employeeId', 'employeeName', 'action', 'entityType', 'entityId', 'details', 'createdAt']) &&
+                         request.auth.uid in incoming().memberUids &&
+                         isValidAuditLog(incoming(), orgId) &&
+                         exists(/databases/$(database)/documents/orgs/$(orgId)) &&
+                         request.auth.uid in get(/databases/$(database)/documents/orgs/$(orgId)).data.memberUids;
+
+        allow update, delete: if false;
+      }
+    }
+  }
+}

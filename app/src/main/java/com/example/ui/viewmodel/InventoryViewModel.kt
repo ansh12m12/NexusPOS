@@ -1,0 +1,206 @@
+package com.example.ui.viewmodel
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.example.core.data.InventoryRepository
+import com.example.core.data.PoLineDraft
+import com.example.core.data.ProductInput
+import com.example.core.data.SupplierInput
+import com.example.core.database.EmployeeEntity
+import com.example.core.database.InventoryValuationSummary
+import com.example.core.database.ProductEntity
+import com.example.core.database.PurchaseOrderEntity
+import com.example.core.database.PurchaseOrderItemEntity
+import com.example.core.database.StockMovementEntity
+import com.example.core.database.SupplierEntity
+import com.example.core.database.SupplierLedgerEntity
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+
+class InventoryViewModel(
+    private val repo: InventoryRepository,
+    val orgId: String
+) : ViewModel() {
+
+    val products: StateFlow<List<ProductEntity>> = repo.observeProducts(orgId)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
+
+    val lowStockProducts: StateFlow<List<ProductEntity>> = repo.observeLowStock(orgId)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
+
+    val expiringProducts: StateFlow<List<ProductEntity>> = repo.observeExpiringProducts(orgId, 30)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
+
+    val valuation: StateFlow<InventoryValuationSummary> = repo.observeValuation(orgId)
+        .stateIn(
+            viewModelScope,
+            SharingStarted.WhileSubscribed(5000L),
+            InventoryValuationSummary(0.0, 0, 0, 0)
+        )
+
+    val stockMovements: StateFlow<List<StockMovementEntity>> = repo.observeStockMovements(orgId)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
+
+    val suppliers: StateFlow<List<SupplierEntity>> = repo.observeSuppliers(orgId)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
+
+    val supplierBalances: StateFlow<Map<String, Double>> = repo.observeSupplierBalances(orgId)
+        .map { list -> list.associate { it.supplierId to it.balance } }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyMap())
+
+    val totalPayables: StateFlow<Double> = repo.observeTotalPayables(orgId)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), 0.0)
+
+    val purchaseOrders: StateFlow<List<PurchaseOrderEntity>> = repo.observePurchaseOrders(orgId)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
+
+    private val _message = MutableStateFlow<String?>(null)
+    val message: StateFlow<String?> = _message.asStateFlow()
+
+    fun clearMessage() {
+        _message.value = null
+    }
+
+    fun observeSupplierLedger(supplierId: String): Flow<List<SupplierLedgerEntity>> =
+        repo.observeSupplierLedger(orgId, supplierId)
+
+    fun saveProduct(branchId: String, actor: EmployeeEntity, input: ProductInput, onSaved: () -> Unit = {}) {
+        viewModelScope.launch {
+            repo.saveProduct(orgId, branchId, actor, input)
+                .onSuccess {
+                    _message.value = if (input.existingId == null) "Added '${it.name}'" else "Updated '${it.name}'"
+                    onSaved()
+                }
+                .onFailure { _message.value = it.message ?: "Failed to save product" }
+        }
+    }
+
+    fun archiveProduct(branchId: String, actor: EmployeeEntity, product: ProductEntity) {
+        viewModelScope.launch {
+            repo.archiveProduct(orgId, branchId, actor, product)
+                .onSuccess { _message.value = "Archived '${product.name}'" }
+                .onFailure { _message.value = it.message ?: "Failed to archive" }
+        }
+    }
+
+    fun adjustStock(
+        branchId: String,
+        actor: EmployeeEntity,
+        product: ProductEntity,
+        refType: String,
+        qtyDelta: Double,
+        note: String,
+        onDone: () -> Unit = {}
+    ) {
+        viewModelScope.launch {
+            repo.adjustStock(orgId, branchId, actor, product.id, refType, qtyDelta, note)
+                .onSuccess { newBal ->
+                    _message.value = "Updated ${product.name} balance to $newBal ${product.unit}"
+                    onDone()
+                }
+                .onFailure { _message.value = it.message ?: "Adjustment failed" }
+        }
+    }
+
+    fun saveSupplier(branchId: String, actor: EmployeeEntity, input: SupplierInput, onSaved: () -> Unit = {}) {
+        viewModelScope.launch {
+            repo.saveSupplier(orgId, branchId, actor, input)
+                .onSuccess {
+                    _message.value = "Saved supplier '${it.name}'"
+                    onSaved()
+                }
+                .onFailure { _message.value = it.message ?: "Failed to save supplier" }
+        }
+    }
+
+    fun createPurchaseOrder(
+        branchId: String,
+        branchCode: String,
+        actor: EmployeeEntity,
+        supplier: SupplierEntity,
+        lines: List<PoLineDraft>,
+        notes: String,
+        onCreated: () -> Unit = {}
+    ) {
+        viewModelScope.launch {
+            repo.createPurchaseOrder(orgId, branchId, branchCode, actor, supplier, lines, notes)
+                .onSuccess {
+                    _message.value = "Created ${it.poNumber}"
+                    onCreated()
+                }
+                .onFailure { _message.value = it.message ?: "Failed to create PO" }
+        }
+    }
+
+    suspend fun getPoItems(poId: String): List<PurchaseOrderItemEntity> = repo.getPoItems(poId)
+
+    fun updatePurchaseOrder(
+        branchId: String,
+        actor: EmployeeEntity,
+        poId: String,
+        supplier: SupplierEntity,
+        lines: List<PoLineDraft>,
+        notes: String,
+        onUpdated: () -> Unit = {}
+    ) {
+        viewModelScope.launch {
+            repo.updatePurchaseOrder(orgId, branchId, actor, poId, supplier, lines, notes)
+                .onSuccess {
+                    _message.value = "Updated ${it.poNumber}"
+                    onUpdated()
+                }
+                .onFailure { _message.value = it.message ?: "Failed to update PO" }
+        }
+    }
+
+    fun cancelPurchaseOrder(branchId: String, actor: EmployeeEntity, po: PurchaseOrderEntity, reason: String = "Cancelled by user") {
+        viewModelScope.launch {
+            repo.cancelPurchaseOrder(orgId, branchId, actor, po.id, reason)
+                .onSuccess { _message.value = "Cancelled ${po.poNumber}" }
+                .onFailure { _message.value = it.message ?: "Failed to cancel PO" }
+        }
+    }
+
+    fun receivePurchaseOrder(branchId: String, actor: EmployeeEntity, po: PurchaseOrderEntity) {
+        viewModelScope.launch {
+            repo.receivePurchaseOrder(orgId, branchId, actor, po.id)
+                .onSuccess { _message.value = "Received ${po.poNumber} into stock & supplier ledger" }
+                .onFailure { _message.value = it.message ?: "GRN failed" }
+        }
+    }
+
+    fun recordSupplierPayment(
+        branchId: String,
+        actor: EmployeeEntity,
+        supplier: SupplierEntity,
+        amount: Double,
+        mode: String,
+        note: String,
+        onDone: () -> Unit = {}
+    ) {
+        viewModelScope.launch {
+            repo.recordSupplierPayment(orgId, branchId, actor, supplier, amount, mode, note)
+                .onSuccess {
+                    _message.value = "Payment recorded for ${supplier.name}"
+                    onDone()
+                }
+                .onFailure { _message.value = it.message ?: "Payment failed" }
+        }
+    }
+
+    suspend fun exportCsv(): String = repo.exportProductsCsv(orgId)
+
+    fun importCsv(branchId: String, actor: EmployeeEntity, csvContent: String) {
+        viewModelScope.launch {
+            repo.importProductsCsv(orgId, branchId, actor, csvContent)
+                .onSuccess { count -> _message.value = "Imported $count new product(s) from CSV" }
+                .onFailure { _message.value = it.message ?: "CSV import failed" }
+        }
+    }
+}

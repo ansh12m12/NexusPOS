@@ -1,0 +1,753 @@
+package com.example.core.data
+
+import androidx.room.withTransaction
+import com.example.core.database.AuditLogEntity
+import com.example.core.database.BrandEntity
+import com.example.core.database.CategoryEntity
+import com.example.core.database.EmployeeEntity
+import com.example.core.database.InventoryValuationSummary
+import com.example.core.database.PriceHistoryEntity
+import com.example.core.database.ProductEntity
+import com.example.core.database.PurchaseOrderEntity
+import com.example.core.database.PurchaseOrderItemEntity
+import com.example.core.database.RetailCoreDatabase
+import com.example.core.database.StockMovementEntity
+import com.example.core.database.SupplierBalanceSummary
+import com.example.core.database.SupplierEntity
+import com.example.core.database.SupplierLedgerEntity
+import com.example.core.security.EmployeeRole
+import com.example.core.security.Permission
+import com.example.core.security.RbacPolicy
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.Flow
+import java.util.UUID
+
+data class ProductInput(
+    val existingId: String? = null,
+    val name: String,
+    val sku: String,
+    val barcode: String,
+    val imageUri: String,
+    val categoryName: String,
+    val brandName: String,
+    val supplierId: String,
+    val description: String,
+    val purchasePrice: Double,
+    val sellingPrice: Double,
+    val wholesalePrice: Double,
+    val mrp: Double,
+    val taxRatePercent: Double,
+    val hsnCode: String,
+    val unit: String,
+    val minStock: Double,
+    val maxStock: Double,
+    val openingStock: Double,
+    val batchNumber: String,
+    val expiryDateMs: Long,
+    val serialNumber: String,
+    val variantSummary: String
+)
+
+data class SupplierInput(
+    val existingId: String? = null,
+    val name: String,
+    val contactPerson: String,
+    val phone: String,
+    val email: String,
+    val address: String,
+    val gstin: String,
+    val category: String,
+    val creditTermsDays: Int,
+    val openingBalance: Double
+)
+
+data class PoLineDraft(
+    val productId: String,
+    val productName: String,
+    val orderedQty: Double,
+    val unitCost: Double,
+    val batchNumber: String = "",
+    val expiryDateMs: Long = 0L
+)
+
+/**
+ * Offline-first repository enforcing strict append-only stock_movements and supplier_ledger invariants.
+ * Every stock mutation runs inside a single SQLite transaction alongside its ledger entry and audit record.
+ */
+class InventoryRepository(private val db: RetailCoreDatabase) {
+
+    fun observeProducts(orgId: String): Flow<List<ProductEntity>> =
+        db.productDao().observeActive(orgId)
+
+    fun observeLowStock(orgId: String): Flow<List<ProductEntity>> =
+        db.productDao().observeLowStock(orgId)
+
+    fun observeExpiringProducts(orgId: String, daysAhead: Int = 30): Flow<List<ProductEntity>> {
+        val threshold = System.currentTimeMillis() + daysAhead * 86_400_000L
+        return db.productDao().observeExpiringBefore(orgId, threshold)
+    }
+
+    fun observeValuation(orgId: String): Flow<InventoryValuationSummary> =
+        db.productDao().observeValuation(orgId)
+
+    fun observeStockMovements(orgId: String): Flow<List<StockMovementEntity>> =
+        db.stockMovementDao().observeRecent(orgId)
+
+    fun observeSuppliers(orgId: String): Flow<List<SupplierEntity>> =
+        db.supplierDao().observeActive(orgId)
+
+    fun observeSupplierBalances(orgId: String): Flow<List<SupplierBalanceSummary>> =
+        db.supplierDao().observeBalances(orgId)
+
+    fun observeTotalPayables(orgId: String): Flow<Double> =
+        db.supplierDao().observeTotalPayables(orgId)
+
+    fun observeSupplierLedger(orgId: String, supplierId: String): Flow<List<SupplierLedgerEntity>> =
+        db.supplierDao().observeLedger(orgId, supplierId)
+
+    fun observePurchaseOrders(orgId: String): Flow<List<PurchaseOrderEntity>> =
+        db.purchaseOrderDao().observeAll(orgId)
+
+    fun observePoItems(poId: String): Flow<List<PurchaseOrderItemEntity>> =
+        db.purchaseOrderDao().observeItems(poId)
+
+    suspend fun getPoItems(poId: String): List<PurchaseOrderItemEntity> =
+        db.purchaseOrderDao().getItems(poId)
+
+    suspend fun findByBarcodeOrSku(orgId: String, code: String): ProductEntity? =
+        db.productDao().findByBarcodeOrSku(orgId, code.trim())
+
+    suspend fun saveProduct(
+        orgId: String,
+        branchId: String,
+        actor: EmployeeEntity,
+        input: ProductInput
+    ): Result<ProductEntity> = runGuarded {
+        requirePermission(actor, Permission.EDIT_CATALOG_AND_STOCK)
+        require(input.name.trim().length >= 2) { "Product name must be at least 2 characters." }
+        val skuClean = input.sku.trim().uppercase()
+        require(skuClean.length >= 2) { "SKU must be at least 2 characters." }
+        require(input.sellingPrice >= 0.0 && input.purchasePrice >= 0.0) { "Prices cannot be negative." }
+        require(input.taxRatePercent in 0.0..100.0) { "Tax rate must be between 0 and 100%." }
+
+        val now = System.currentTimeMillis()
+        val catName = input.categoryName.trim().ifBlank { "General" }
+        val brandName = input.brandName.trim()
+
+        db.withTransaction {
+            val excludeId = input.existingId.orEmpty()
+            val skuConflict = db.productDao().findBySkuAnyStatus(orgId, skuClean, excludeId)
+            require(skuConflict == null) {
+                val stateHint = if (skuConflict?.status == "ARCHIVED") " (archived)" else ""
+                "SKU '$skuClean' is already used by '${skuConflict?.name}'$stateHint."
+            }
+            val cleanBarcode = input.barcode.trim().ifBlank { skuClean }
+            val barcodeConflict = db.productDao().findByBarcodeActive(orgId, cleanBarcode, excludeId)
+            require(barcodeConflict == null) {
+                "Barcode '$cleanBarcode' is already assigned to '${barcodeConflict?.name}'."
+            }
+
+            db.productDao().insertCategory(CategoryEntity("cat_${UUID.randomUUID().toString().take(10)}", orgId, catName, now))
+            if (brandName.isNotBlank()) {
+                db.productDao().insertBrand(BrandEntity("brd_${UUID.randomUUID().toString().take(10)}", orgId, brandName, now))
+            }
+
+            if (input.existingId == null) {
+                val productId = "prd_${UUID.randomUUID().toString().replace("-", "").take(12)}"
+                val initialQty = input.openingStock.coerceAtLeast(0.0)
+                val product = ProductEntity(
+                    id = productId,
+                    orgId = orgId,
+                    name = input.name.trim(),
+                    sku = skuClean,
+                    barcode = input.barcode.trim().ifBlank { skuClean },
+                    imageUri = input.imageUri,
+                    categoryName = catName,
+                    brandName = brandName,
+                    supplierId = input.supplierId,
+                    description = input.description.trim(),
+                    purchasePrice = input.purchasePrice,
+                    sellingPrice = input.sellingPrice,
+                    wholesalePrice = input.wholesalePrice.coerceAtLeast(0.0),
+                    mrp = input.mrp.coerceAtLeast(input.sellingPrice),
+                    taxRatePercent = input.taxRatePercent,
+                    hsnCode = input.hsnCode.trim().uppercase(),
+                    unit = input.unit.trim().uppercase().ifBlank { "PCS" },
+                    minStock = input.minStock.coerceAtLeast(0.0),
+                    maxStock = input.maxStock.coerceAtLeast(input.minStock.coerceAtLeast(1.0)),
+                    stockQty = initialQty,
+                    batchNumber = input.batchNumber.trim(),
+                    expiryDateMs = input.expiryDateMs,
+                    serialNumber = input.serialNumber.trim(),
+                    variantSummary = input.variantSummary.trim(),
+                    status = "ACTIVE",
+                    createdAtMs = now,
+                    updatedAtMs = now
+                )
+                db.productDao().insert(product)
+                if (initialQty > 0.0) {
+                    db.stockMovementDao().append(
+                        StockMovementEntity(
+                            id = "mv_${UUID.randomUUID().toString().replace("-", "").take(14)}",
+                            idempotencyKey = "opening_$productId",
+                            orgId = orgId,
+                            branchId = branchId,
+                            productId = productId,
+                            productName = product.name,
+                            batchNumber = product.batchNumber,
+                            refType = "OPENING",
+                            refId = productId,
+                            qtyDelta = initialQty,
+                            balanceAfter = initialQty,
+                            unitCost = product.purchasePrice,
+                            note = "Opening stock balance",
+                            employeeId = actor.id,
+                            employeeName = actor.displayName,
+                            createdAtMs = now
+                        )
+                    )
+                }
+                appendAudit(orgId, branchId, actor, "PRODUCT_CREATED", "PRODUCT", productId, "Created '${product.name}' (SKU: $skuClean, opening qty: $initialQty)", now)
+                product
+            } else {
+                val existing = db.productDao().getById(input.existingId)
+                    ?: error("Product not found.")
+                val updated = existing.copy(
+                    name = input.name.trim(),
+                    sku = skuClean,
+                    barcode = input.barcode.trim().ifBlank { skuClean },
+                    imageUri = input.imageUri,
+                    categoryName = catName,
+                    brandName = brandName,
+                    supplierId = input.supplierId,
+                    description = input.description.trim(),
+                    purchasePrice = input.purchasePrice,
+                    sellingPrice = input.sellingPrice,
+                    wholesalePrice = input.wholesalePrice.coerceAtLeast(0.0),
+                    mrp = input.mrp.coerceAtLeast(input.sellingPrice),
+                    taxRatePercent = input.taxRatePercent,
+                    hsnCode = input.hsnCode.trim().uppercase(),
+                    unit = input.unit.trim().uppercase().ifBlank { "PCS" },
+                    minStock = input.minStock.coerceAtLeast(0.0),
+                    maxStock = input.maxStock.coerceAtLeast(input.minStock.coerceAtLeast(1.0)),
+                    batchNumber = input.batchNumber.trim(),
+                    expiryDateMs = input.expiryDateMs,
+                    serialNumber = input.serialNumber.trim(),
+                    variantSummary = input.variantSummary.trim(),
+                    updatedAtMs = now
+                )
+                db.productDao().update(updated)
+                if (existing.purchasePrice != updated.purchasePrice || existing.sellingPrice != updated.sellingPrice) {
+                    db.productDao().insertPriceHistory(
+                        PriceHistoryEntity(
+                            id = "ph_${UUID.randomUUID().toString().replace("-", "").take(12)}",
+                            orgId = orgId,
+                            productId = existing.id,
+                            oldPurchasePrice = existing.purchasePrice,
+                            newPurchasePrice = updated.purchasePrice,
+                            oldSellingPrice = existing.sellingPrice,
+                            newSellingPrice = updated.sellingPrice,
+                            changedBy = actor.displayName,
+                            createdAtMs = now
+                        )
+                    )
+                }
+                appendAudit(orgId, branchId, actor, "PRODUCT_UPDATED", "PRODUCT", updated.id, "Updated '${updated.name}' (SKU: $skuClean)", now)
+                updated
+            }
+        }
+    }
+
+    suspend fun adjustStock(
+        orgId: String,
+        branchId: String,
+        actor: EmployeeEntity,
+        productId: String,
+        refType: String,
+        qtyDelta: Double,
+        note: String,
+        batchNumber: String = "",
+        idempotencyKey: String = "adj_${productId}_${UUID.randomUUID().toString().take(10)}"
+    ): Result<Double> = runGuarded {
+        requirePermission(actor, Permission.EDIT_CATALOG_AND_STOCK)
+        require(qtyDelta != 0.0) { "Adjustment quantity cannot be zero." }
+        val now = System.currentTimeMillis()
+        db.withTransaction {
+            val product = db.productDao().getById(productId) ?: error("Product not found.")
+            val newQty = (product.stockQty + qtyDelta).coerceAtLeast(0.0)
+            val actualDelta = newQty - product.stockQty
+            require(actualDelta != 0.0) { "Stock is already at 0." }
+            db.productDao().updateStockQty(productId, newQty, now)
+            db.stockMovementDao().append(
+                StockMovementEntity(
+                    id = "mv_${UUID.randomUUID().toString().replace("-", "").take(14)}",
+                    idempotencyKey = idempotencyKey,
+                    orgId = orgId,
+                    branchId = branchId,
+                    productId = productId,
+                    productName = product.name,
+                    batchNumber = batchNumber.ifBlank { product.batchNumber },
+                    refType = refType,
+                    refId = idempotencyKey,
+                    qtyDelta = actualDelta,
+                    balanceAfter = newQty,
+                    unitCost = product.purchasePrice,
+                    note = note.trim().ifBlank { refType.replace("_", " ") },
+                    employeeId = actor.id,
+                    employeeName = actor.displayName,
+                    createdAtMs = now
+                )
+            )
+            appendAudit(
+                orgId, branchId, actor, "STOCK_ADJUSTED", "PRODUCT", productId,
+                "${product.name}: ${if (actualDelta > 0) "+" else ""}$actualDelta ${product.unit} ($refType -> bal $newQty)", now
+            )
+            newQty
+        }
+    }
+
+    suspend fun archiveProduct(
+        orgId: String,
+        branchId: String,
+        actor: EmployeeEntity,
+        product: ProductEntity
+    ): Result<Unit> = runGuarded {
+        requirePermission(actor, Permission.EDIT_CATALOG_AND_STOCK)
+        val now = System.currentTimeMillis()
+        db.withTransaction {
+            db.productDao().archive(product.id, now)
+            appendAudit(orgId, branchId, actor, "PRODUCT_ARCHIVED", "PRODUCT", product.id, "Archived '${product.name}' (${product.sku})", now)
+        }
+    }
+
+    suspend fun saveSupplier(
+        orgId: String,
+        branchId: String,
+        actor: EmployeeEntity,
+        input: SupplierInput
+    ): Result<SupplierEntity> = runGuarded {
+        requirePermission(actor, Permission.EDIT_CATALOG_AND_STOCK)
+        require(input.name.trim().length >= 2) { "Supplier name is required." }
+        val now = System.currentTimeMillis()
+        val isNew = input.existingId == null
+        val id = input.existingId ?: "sup_${UUID.randomUUID().toString().replace("-", "").take(12)}"
+        val cleanPhone = input.phone.trim()
+        val cleanPhoneDigits = normalizePhoneDigits(cleanPhone)
+        val cleanGstin = input.gstin.trim().uppercase()
+        db.withTransaction {
+            val activeSuppliers = db.supplierDao().getAllActive(orgId).filter { it.id != id }
+            if (cleanPhoneDigits.length >= 6) {
+                val phoneDup = activeSuppliers.firstOrNull { normalizePhoneDigits(it.phone) == cleanPhoneDigits }
+                require(phoneDup == null) { "Phone '$cleanPhone' is already used by supplier '${phoneDup?.name}'." }
+            }
+            if (cleanGstin.isNotBlank()) {
+                val gstinDup = activeSuppliers.firstOrNull { it.gstin.equals(cleanGstin, ignoreCase = true) }
+                require(gstinDup == null) { "GSTIN '$cleanGstin' is already assigned to supplier '${gstinDup?.name}'." }
+            }
+            val existing = if (!isNew) db.supplierDao().getById(id) else null
+            val supplier = SupplierEntity(
+                id = id,
+                orgId = orgId,
+                name = input.name.trim(),
+                contactPerson = input.contactPerson.trim(),
+                phone = cleanPhone,
+                email = input.email.trim(),
+                address = input.address.trim(),
+                gstin = cleanGstin,
+                category = input.category.trim().ifBlank { "General" },
+                creditTermsDays = input.creditTermsDays.coerceAtLeast(0),
+                openingBalance = existing?.openingBalance ?: input.openingBalance.coerceAtLeast(0.0),
+                status = existing?.status ?: "ACTIVE",
+                createdAtMs = existing?.createdAtMs ?: now,
+                updatedAtMs = now
+            )
+            db.supplierDao().upsert(supplier)
+            if (isNew && supplier.openingBalance > 0.0) {
+                db.supplierDao().appendLedger(
+                    SupplierLedgerEntity(
+                        id = "sl_${UUID.randomUUID().toString().replace("-", "").take(14)}",
+                        idempotencyKey = "sup_opening_$id",
+                        orgId = orgId,
+                        branchId = branchId,
+                        supplierId = id,
+                        entryType = "OPENING",
+                        refId = id,
+                        debit = supplier.openingBalance,
+                        credit = 0.0,
+                        note = "Opening payable balance",
+                        employeeName = actor.displayName,
+                        createdAtMs = now
+                    )
+                )
+            }
+            appendAudit(orgId, branchId, actor, if (isNew) "SUPPLIER_ADDED" else "SUPPLIER_UPDATED", "SUPPLIER", id, "${supplier.name} (terms ${supplier.creditTermsDays}d)", now)
+            supplier
+        }
+    }
+
+    suspend fun createPurchaseOrder(
+        orgId: String,
+        branchId: String,
+        branchCode: String,
+        actor: EmployeeEntity,
+        supplier: SupplierEntity,
+        lines: List<PoLineDraft>,
+        notes: String
+    ): Result<PurchaseOrderEntity> = runGuarded {
+        requirePermission(actor, Permission.EDIT_CATALOG_AND_STOCK)
+        require(lines.isNotEmpty()) { "Add at least one product line." }
+        require(lines.all { it.orderedQty > 0 && it.unitCost >= 0 }) { "Invalid line quantities or costs." }
+
+        val now = System.currentTimeMillis()
+        val poId = "po_${UUID.randomUUID().toString().replace("-", "").take(12)}"
+        val total = round2(lines.sumOf { it.orderedQty * it.unitCost })
+        val items = lines.map { line ->
+            PurchaseOrderItemEntity(
+                id = "poi_${UUID.randomUUID().toString().replace("-", "").take(12)}",
+                poId = poId,
+                productId = line.productId,
+                productName = line.productName,
+                orderedQty = line.orderedQty,
+                receivedQty = 0.0,
+                unitCost = line.unitCost,
+                batchNumber = line.batchNumber.trim(),
+                expiryDateMs = line.expiryDateMs
+            )
+        }
+        db.withTransaction {
+            val existingNumbers = db.purchaseOrderDao().getAllPoNumbers(orgId)
+            val maxSeq = existingNumbers.mapNotNull { it.substringAfterLast('-').toIntOrNull() }.maxOrNull() ?: 0
+            val seq = maxSeq + 1
+            val poNumber = "PO-${branchCode.uppercase()}-${seq.toString().padStart(4, '0')}"
+            val po = PurchaseOrderEntity(
+                id = poId,
+                orgId = orgId,
+                branchId = branchId,
+                poNumber = poNumber,
+                supplierId = supplier.id,
+                supplierName = supplier.name,
+                status = "ORDERED",
+                totalAmount = total,
+                paidAmount = 0.0,
+                notes = notes.trim(),
+                createdBy = actor.displayName,
+                createdAtMs = now,
+                updatedAtMs = now
+            )
+            db.purchaseOrderDao().insertPo(po)
+            db.purchaseOrderDao().insertItems(items)
+            appendAudit(orgId, branchId, actor, "PO_CREATED", "PURCHASE_ORDER", poId, "$poNumber for ${supplier.name} (total $total)", now)
+            po
+        }
+    }
+
+    suspend fun updatePurchaseOrder(
+        orgId: String,
+        branchId: String,
+        actor: EmployeeEntity,
+        poId: String,
+        supplier: SupplierEntity,
+        lines: List<PoLineDraft>,
+        notes: String
+    ): Result<PurchaseOrderEntity> = runGuarded {
+        requirePermission(actor, Permission.EDIT_CATALOG_AND_STOCK)
+        require(lines.isNotEmpty()) { "Keep at least one product line, or cancel the PO." }
+        require(lines.all { it.orderedQty > 0 && it.unitCost >= 0 }) { "Invalid line quantities or costs." }
+
+        val now = System.currentTimeMillis()
+        val total = round2(lines.sumOf { it.orderedQty * it.unitCost })
+        db.withTransaction {
+            val existing = db.purchaseOrderDao().getById(poId) ?: error("Purchase order not found.")
+            check(existing.status == "ORDERED") { "Only open ORDERED purchase orders can be edited." }
+            db.purchaseOrderDao().updatePoDetails(poId, supplier.id, supplier.name, total, notes.trim(), now)
+            db.purchaseOrderDao().deleteItemsForPo(poId)
+            val items = lines.map { line ->
+                PurchaseOrderItemEntity(
+                    id = "poi_${UUID.randomUUID().toString().replace("-", "").take(12)}",
+                    poId = poId,
+                    productId = line.productId,
+                    productName = line.productName,
+                    orderedQty = line.orderedQty,
+                    receivedQty = 0.0,
+                    unitCost = line.unitCost,
+                    batchNumber = line.batchNumber.trim(),
+                    expiryDateMs = line.expiryDateMs
+                )
+            }
+            db.purchaseOrderDao().insertItems(items)
+            appendAudit(
+                orgId, branchId, actor, "PO_UPDATED", "PURCHASE_ORDER", poId,
+                "Updated ${existing.poNumber} (${lines.size} lines, total $total)", now
+            )
+            existing.copy(
+                supplierId = supplier.id,
+                supplierName = supplier.name,
+                totalAmount = total,
+                notes = notes.trim(),
+                updatedAtMs = now
+            )
+        }
+    }
+
+    suspend fun cancelPurchaseOrder(
+        orgId: String,
+        branchId: String,
+        actor: EmployeeEntity,
+        poId: String,
+        reason: String = "Cancelled by user"
+    ): Result<Unit> = runGuarded {
+        requirePermission(actor, Permission.EDIT_CATALOG_AND_STOCK)
+        val now = System.currentTimeMillis()
+        db.withTransaction {
+            val existing = db.purchaseOrderDao().getById(poId) ?: error("Purchase order not found.")
+            check(existing.status == "ORDERED") { "Cannot cancel a PO that is already ${existing.status}." }
+            db.purchaseOrderDao().updateStatus(poId, "CANCELLED", now)
+            appendAudit(
+                orgId, branchId, actor, "PO_CANCELLED", "PURCHASE_ORDER", poId,
+                "Cancelled ${existing.poNumber}: ${reason.trim().ifBlank { "Cancelled" }}", now
+            )
+        }
+    }
+
+    /**
+     * Goods Receipt Note (GRN): atomically receives remaining PO quantities into stock,
+     * appends stock_movements entries, and posts the invoice debit into the supplier credit ledger.
+     */
+    suspend fun receivePurchaseOrder(
+        orgId: String,
+        branchId: String,
+        actor: EmployeeEntity,
+        poId: String
+    ): Result<Unit> = runGuarded {
+        requirePermission(actor, Permission.EDIT_CATALOG_AND_STOCK)
+        val now = System.currentTimeMillis()
+        db.withTransaction {
+            val po = db.purchaseOrderDao().getById(poId) ?: error("Purchase order not found.")
+            check(po.status == "ORDERED" || po.status == "PARTIAL") { "PO is already ${po.status}." }
+            val items = db.purchaseOrderDao().getItems(poId)
+            var invoiceTotal = 0.0
+
+            items.forEach { item ->
+                val remaining = (item.orderedQty - item.receivedQty).coerceAtLeast(0.0)
+                if (remaining > 0.0) {
+                    val product = db.productDao().getById(item.productId) ?: error("Missing product ${item.productName}")
+                    val newQty = product.stockQty + remaining
+                    db.productDao().updateStockQty(product.id, newQty, now)
+                    db.stockMovementDao().append(
+                        StockMovementEntity(
+                            id = "mv_${UUID.randomUUID().toString().replace("-", "").take(14)}",
+                            idempotencyKey = "grn_${poId}_${item.id}",
+                            orgId = orgId,
+                            branchId = branchId,
+                            productId = product.id,
+                            productName = product.name,
+                            batchNumber = item.batchNumber.ifBlank { product.batchNumber },
+                            refType = "PURCHASE_GRN",
+                            refId = po.poNumber,
+                            qtyDelta = remaining,
+                            balanceAfter = newQty,
+                            unitCost = item.unitCost,
+                            note = "Received against ${po.poNumber} from ${po.supplierName}",
+                            employeeId = actor.id,
+                            employeeName = actor.displayName,
+                            createdAtMs = now
+                        )
+                    )
+                    db.purchaseOrderDao().updateReceivedQty(item.id, item.orderedQty)
+                    invoiceTotal += remaining * item.unitCost
+                }
+            }
+
+            db.purchaseOrderDao().updateStatus(poId, "RECEIVED", now)
+            if (invoiceTotal > 0.0) {
+                db.supplierDao().appendLedger(
+                    SupplierLedgerEntity(
+                        id = "sl_${UUID.randomUUID().toString().replace("-", "").take(14)}",
+                        idempotencyKey = "po_inv_$poId",
+                        orgId = orgId,
+                        branchId = branchId,
+                        supplierId = po.supplierId,
+                        entryType = "PURCHASE_INVOICE",
+                        refId = po.poNumber,
+                        debit = invoiceTotal,
+                        credit = 0.0,
+                        note = "GRN received for ${po.poNumber}",
+                        employeeName = actor.displayName,
+                        createdAtMs = now
+                    )
+                )
+            }
+            appendAudit(orgId, branchId, actor, "GRN_RECEIVED", "PURCHASE_ORDER", poId, "Received ${po.poNumber} (invoice $invoiceTotal)", now)
+        }
+    }
+
+    suspend fun recordSupplierPayment(
+        orgId: String,
+        branchId: String,
+        actor: EmployeeEntity,
+        supplier: SupplierEntity,
+        amount: Double,
+        paymentMode: String,
+        note: String
+    ): Result<Unit> = runGuarded {
+        requirePermission(actor, Permission.EDIT_CATALOG_AND_STOCK)
+        require(amount > 0.0) { "Payment amount must be greater than zero." }
+        val now = System.currentTimeMillis()
+        db.withTransaction {
+            val id = "sl_${UUID.randomUUID().toString().replace("-", "").take(14)}"
+            db.supplierDao().appendLedger(
+                SupplierLedgerEntity(
+                    id = id,
+                    idempotencyKey = "sup_pay_${supplier.id}_${UUID.randomUUID().toString().take(8)}",
+                    orgId = orgId,
+                    branchId = branchId,
+                    supplierId = supplier.id,
+                    entryType = "PAYMENT",
+                    refId = id,
+                    debit = 0.0,
+                    credit = amount,
+                    paymentMode = paymentMode,
+                    note = note.trim().ifBlank { "Payment via $paymentMode" },
+                    employeeName = actor.displayName,
+                    createdAtMs = now
+                )
+            )
+            appendAudit(orgId, branchId, actor, "SUPPLIER_PAYMENT", "SUPPLIER", supplier.id, "Paid $amount to ${supplier.name} via $paymentMode", now)
+        }
+    }
+
+    suspend fun exportProductsCsv(orgId: String): String {
+        val products = db.productDao().getAllActive(orgId)
+        val sb = StringBuilder()
+        sb.appendLine("name,sku,barcode,category,brand,purchasePrice,sellingPrice,mrp,taxRate,hsn,unit,minStock,stockQty")
+        products.forEach { p ->
+            sb.appendLine(
+                listOf(
+                    csvEsc(p.name), csvEsc(p.sku), csvEsc(p.barcode),
+                    csvEsc(p.categoryName), csvEsc(p.brandName),
+                    p.purchasePrice, p.sellingPrice, p.mrp, p.taxRatePercent,
+                    csvEsc(p.hsnCode), csvEsc(p.unit), p.minStock, p.stockQty
+                ).joinToString(",")
+            )
+        }
+        return sb.toString()
+    }
+
+    suspend fun importProductsCsv(
+        orgId: String,
+        branchId: String,
+        actor: EmployeeEntity,
+        csvContent: String
+    ): Result<Int> = runGuarded {
+        requirePermission(actor, Permission.EDIT_CATALOG_AND_STOCK)
+        val lines = csvContent.lineSequence().map { it.trim() }.filter { it.isNotEmpty() }.toList()
+        require(lines.size >= 2) { "CSV must include a header row and at least one product row." }
+        var imported = 0
+        for (line in lines.drop(1)) {
+            val cols = parseCsvLine(line)
+            if (cols.size < 7) continue
+            val name = cols[0].trim()
+            val sku = cols[1].trim().uppercase()
+            if (name.length < 2 || sku.length < 2) continue
+            val existing = db.productDao().findBySkuAnyStatus(orgId, sku)
+            if (existing != null) continue
+            val input = ProductInput(
+                name = name,
+                sku = sku,
+                barcode = cols.getOrNull(2).orEmpty().ifBlank { sku },
+                imageUri = "",
+                categoryName = cols.getOrNull(3).orEmpty().ifBlank { "General" },
+                brandName = cols.getOrNull(4).orEmpty(),
+                supplierId = "",
+                description = "",
+                purchasePrice = cols.getOrNull(5)?.toDoubleOrNull() ?: 0.0,
+                sellingPrice = cols.getOrNull(6)?.toDoubleOrNull() ?: 0.0,
+                wholesalePrice = 0.0,
+                mrp = cols.getOrNull(7)?.toDoubleOrNull() ?: (cols.getOrNull(6)?.toDoubleOrNull() ?: 0.0),
+                taxRatePercent = cols.getOrNull(8)?.toDoubleOrNull() ?: 0.0,
+                hsnCode = cols.getOrNull(9).orEmpty(),
+                unit = cols.getOrNull(10).orEmpty().ifBlank { "PCS" },
+                minStock = cols.getOrNull(11)?.toDoubleOrNull() ?: 5.0,
+                maxStock = 500.0,
+                openingStock = cols.getOrNull(12)?.toDoubleOrNull() ?: 0.0,
+                batchNumber = "",
+                expiryDateMs = 0L,
+                serialNumber = "",
+                variantSummary = ""
+            )
+            if (saveProduct(orgId, branchId, actor, input).isSuccess) imported++
+        }
+        imported
+    }
+
+    private suspend fun appendAudit(
+        orgId: String,
+        branchId: String,
+        actor: EmployeeEntity,
+        action: String,
+        entityType: String,
+        entityId: String,
+        details: String,
+        now: Long
+    ) {
+        val org = db.organisationDao().getById(orgId)
+        val syncState = if (org == null || isLocalOnlyOwner(org.ownerUid)) "LOCAL" else "QUEUED"
+        db.auditLogDao().append(
+            AuditLogEntity(
+                id = "log_${UUID.randomUUID().toString().replace("-", "").take(16)}",
+                idempotencyKey = "${action}_${entityId}_$now",
+                orgId = orgId,
+                branchId = branchId,
+                employeeId = actor.id,
+                employeeName = actor.displayName,
+                action = action,
+                entityType = entityType,
+                entityId = entityId,
+                details = details,
+                syncState = syncState,
+                createdAtMs = now
+            )
+        )
+    }
+
+    private fun requirePermission(actor: EmployeeEntity, perm: Permission) {
+        val role = EmployeeRole.fromRaw(actor.role)
+        check(RbacPolicy.hasPermission(role, perm)) {
+            "Role ${role.label} does not have permission for this action."
+        }
+    }
+
+    private suspend fun <T> runGuarded(block: suspend () -> T): Result<T> = try {
+        Result.success(block())
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Result.failure(e)
+    }
+
+    private fun csvEsc(raw: String): String =
+        if (raw.contains(',') || raw.contains('"') || raw.contains('\n')) "\"${raw.replace("\"", "\"\"")}\"" else raw
+
+    private fun parseCsvLine(line: String): List<String> {
+        val result = mutableListOf<String>()
+        val cur = StringBuilder()
+        var inQuotes = false
+        var i = 0
+        while (i < line.length) {
+            val ch = line[i]
+            when {
+                ch == '"' && inQuotes && i + 1 < line.length && line[i + 1] == '"' -> {
+                    cur.append('"'); i++
+                }
+                ch == '"' -> inQuotes = !inQuotes
+                ch == ',' && !inQuotes -> {
+                    result.add(cur.toString()); cur.clear()
+                }
+                else -> cur.append(ch)
+            }
+            i++
+        }
+        result.add(cur.toString())
+        return result
+    }
+}

@@ -1,0 +1,51 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* RGB channels so tailwind.config.ts can add alpha; lib/theme.ts mirrors them as hex. iOS system colors, with the
+   accents from Apple's increased-contrast set and a darker light muted text so every pairing clears 4.5:1. */
+@layer base {
+  :root {
+    --background: 246 246 250;
+    --foreground: 18 18 31;
+    --card: 255 255 255;
+    --card-foreground: 18 18 31;
+    --primary: 55 48 163;
+    --primary-foreground: 255 255 255;
+    --secondary: 234 234 242;
+    --secondary-foreground: 18 18 31;
+    --muted: 234 234 242;
+    --muted-foreground: 91 91 110;
+    --destructive: 190 18 30;
+    --destructive-foreground: 255 255 255;
+    --border: 226 226 235;
+    --input: 234 234 242;
+    --success: 21 128 61;
+    --warning: 171 82 6;
+  }
+
+  .dark:root {
+    --background: 12 12 20;
+    --foreground: 244 244 250;
+    --card: 25 25 36;
+    --card-foreground: 244 244 250;
+    --primary: 165 168 255;
+    --primary-foreground: 20 18 58;
+    --secondary: 38 38 52;
+    --secondary-foreground: 244 244 250;
+    --muted: 38 38 52;
+    --muted-foreground: 160 160 180;
+    --destructive: 255 107 107;
+    --destructive-foreground: 40 6 8;
+    --border: 48 48 64;
+    --input: 38 38 52;
+    --success: 74 222 128;
+    --warning: 251 191 36;
+  }
+}
+
+/* react-native-web lets Text flex-shrink (native Yoga does not), so a one-line
+   tab label in the fixed-height tab item gets squeezed and clips its glyphs. */
+[role="tablist"] [role="tab"] > div[dir] {
+  flex-shrink: 0;
+}

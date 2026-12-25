@@ -1,0 +1,180 @@
+package com.example.core.cloud
+
+import android.content.Context
+import com.example.R
+import com.example.core.database.AuditLogEntity
+import com.example.core.database.BranchEntity
+import com.example.core.database.OrganisationEntity
+import com.google.firebase.Firebase
+import com.google.firebase.auth.auth
+import com.google.firebase.firestore.FieldValue
+import com.google.firebase.firestore.FirebaseFirestore
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.tasks.await
+
+/**
+ * Firebase Firestore implementation of [CloudSyncBackend].
+ * Always connects to the provisioned named database ID from R.string.firestore_database_id.
+ */
+class FirebaseCloudSyncBackend(private val db: FirebaseFirestore) : CloudSyncBackend {
+    constructor(context: Context) : this(
+        FirebaseFirestore.getInstance(
+            context.applicationContext.getString(R.string.firestore_database_id)
+        )
+    )
+
+    override val providerName: String = "Firebase Firestore (Spark)"
+
+    private fun requireUid(): String =
+        Firebase.auth.currentUser?.uid
+            ?: throw IllegalStateException("Google Sign-In required before cloud sync.")
+
+    override suspend fun upsertOrganisation(org: OrganisationEntity, ownerUid: String): Result<Unit> {
+        val path = "orgs/${org.id}"
+        return try {
+            val uid = requireUid()
+            check(uid == ownerUid) { "Owner UID mismatch" }
+            val payload = mutableMapOf<String, Any?>(
+                "ownerUid" to ownerUid,
+                "memberUids" to listOf(ownerUid),
+                "businessName" to org.businessName.take(120),
+                "businessType" to org.businessType,
+                "currencyCode" to org.currencyCode.take(6),
+                "taxScheme" to org.taxScheme,
+                "gstin" to org.gstin.takeIf { it.isNotBlank() }?.take(32),
+                "phone" to org.phone.takeIf { it.isNotBlank() }?.take(32),
+                "address" to org.address.takeIf { it.isNotBlank() }?.take(300),
+                "defaultLanguage" to org.defaultLanguage,
+                "syncVersion" to org.syncVersion,
+                "createdAt" to FieldValue.serverTimestamp(),
+                "updatedAt" to FieldValue.serverTimestamp()
+            ).filterValues { it != null }
+            db.collection("orgs").document(org.id).set(payload).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.CREATE, path)
+            Result.failure(e)
+        }
+    }
+
+    override suspend fun updateOrganisation(org: OrganisationEntity, ownerUid: String): Result<Unit> {
+        val path = "orgs/${org.id}"
+        return try {
+            requireUid()
+            val payload = mutableMapOf<String, Any?>(
+                "businessName" to org.businessName.take(120),
+                "businessType" to org.businessType,
+                "currencyCode" to org.currencyCode.take(6),
+                "taxScheme" to org.taxScheme,
+                "gstin" to org.gstin.takeIf { it.isNotBlank() }?.take(32),
+                "phone" to org.phone.takeIf { it.isNotBlank() }?.take(32),
+                "address" to org.address.takeIf { it.isNotBlank() }?.take(300),
+                "defaultLanguage" to org.defaultLanguage,
+                "syncVersion" to org.syncVersion,
+                "updatedAt" to FieldValue.serverTimestamp()
+            ).filterValues { it != null }
+            db.collection("orgs").document(org.id).update(payload).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    override suspend fun upsertUserOrgLink(userId: String, orgId: String, role: String): Result<Unit> {
+        val path = "users/$userId"
+        return try {
+            val uid = requireUid()
+            check(uid == userId) { "User UID mismatch" }
+            val payload = mapOf(
+                "userId" to userId,
+                "orgId" to orgId,
+                "role" to role,
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+            db.collection("users").document(userId).set(payload).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, path)
+            Result.failure(e)
+        }
+    }
+
+    override suspend fun upsertBranch(branch: BranchEntity, ownerUid: String): Result<Unit> {
+        val path = "orgs/${branch.orgId}/branches/${branch.id}"
+        return try {
+            requireUid()
+            val payload = mutableMapOf<String, Any?>(
+                "orgId" to branch.orgId,
+                "ownerUid" to ownerUid,
+                "memberUids" to listOf(ownerUid),
+                "branchCode" to branch.branchCode.take(16),
+                "name" to branch.name.take(120),
+                "address" to branch.address.takeIf { it.isNotBlank() }?.take(300),
+                "phone" to branch.phone.takeIf { it.isNotBlank() }?.take(32),
+                "active" to branch.active,
+                "syncVersion" to branch.syncVersion,
+                "createdAt" to FieldValue.serverTimestamp(),
+                "updatedAt" to FieldValue.serverTimestamp()
+            ).filterValues { it != null }
+            db.collection("orgs").document(branch.orgId)
+                .collection("branches").document(branch.id)
+                .set(payload).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.CREATE, path)
+            Result.failure(e)
+        }
+    }
+
+    override suspend fun pushAuditLog(entry: AuditLogEntity, ownerUid: String): Result<Unit> {
+        val path = "orgs/${entry.orgId}/audit_logs/${entry.id}"
+        return try {
+            requireUid()
+            val payload = mutableMapOf<String, Any?>(
+                "orgId" to entry.orgId,
+                "ownerUid" to ownerUid,
+                "memberUids" to listOf(ownerUid),
+                "branchId" to entry.branchId,
+                "employeeId" to entry.employeeId,
+                "employeeName" to entry.employeeName.take(100),
+                "action" to entry.action.take(64),
+                "entityType" to entry.entityType.take(64),
+                "entityId" to entry.entityId.takeIf { it.isNotBlank() }?.take(128),
+                "details" to entry.details.take(1000),
+                "createdAt" to FieldValue.serverTimestamp()
+            ).filterValues { it != null }
+            db.collection("orgs").document(entry.orgId)
+                .collection("audit_logs").document(entry.id)
+                .set(payload).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.CREATE, path)
+            Result.failure(e)
+        }
+    }
+
+    override suspend fun fetchUserOrgId(userId: String): Result<String?> {
+        val path = "users/$userId"
+        return try {
+            requireUid()
+            val snapshot = db.collection("users").document(userId).get().await()
+            Result.success(snapshot.getString("orgId"))
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.GET, path)
+            Result.failure(e)
+        }
+    }
+}

@@ -1,0 +1,172 @@
+package com.example.core.database
+
+import androidx.room.ColumnInfo
+import androidx.room.Dao
+import androidx.room.Insert
+import androidx.room.OnConflictStrategy
+import androidx.room.Query
+import androidx.room.Update
+import kotlinx.coroutines.flow.Flow
+
+data class SupplierBalanceSummary(
+    @ColumnInfo(name = "supplier_id") val supplierId: String,
+    val balance: Double
+)
+
+data class InventoryValuationSummary(
+    @ColumnInfo(name = "total_value") val totalValue: Double,
+    @ColumnInfo(name = "product_count") val productCount: Int,
+    @ColumnInfo(name = "low_stock_count") val lowStockCount: Int,
+    @ColumnInfo(name = "out_of_stock_count") val outOfStockCount: Int
+)
+
+@Dao
+interface ProductDao {
+    @Query("SELECT * FROM products WHERE org_id = :orgId AND status = 'ACTIVE' ORDER BY name ASC")
+    fun observeActive(orgId: String): Flow<List<ProductEntity>>
+
+    @Query("SELECT * FROM products WHERE org_id = :orgId AND status = 'ACTIVE' AND stock_qty <= min_stock ORDER BY stock_qty ASC")
+    fun observeLowStock(orgId: String): Flow<List<ProductEntity>>
+
+    @Query("SELECT * FROM products WHERE org_id = :orgId AND status = 'ACTIVE' AND expiry_date_ms > 0 AND expiry_date_ms <= :thresholdMs ORDER BY expiry_date_ms ASC")
+    fun observeExpiringBefore(orgId: String, thresholdMs: Long): Flow<List<ProductEntity>>
+
+    @Query("SELECT * FROM products WHERE id = :productId LIMIT 1")
+    suspend fun getById(productId: String): ProductEntity?
+
+    @Query("SELECT * FROM products WHERE org_id = :orgId AND (barcode = :code OR sku = :code) AND status = 'ACTIVE' LIMIT 1")
+    suspend fun findByBarcodeOrSku(orgId: String, code: String): ProductEntity?
+
+    @Query("SELECT * FROM products WHERE org_id = :orgId AND UPPER(sku) = UPPER(:sku) AND id != :excludeId LIMIT 1")
+    suspend fun findBySkuAnyStatus(orgId: String, sku: String, excludeId: String = ""): ProductEntity?
+
+    @Query("SELECT * FROM products WHERE org_id = :orgId AND barcode != '' AND UPPER(barcode) = UPPER(:barcode) AND status = 'ACTIVE' AND id != :excludeId LIMIT 1")
+    suspend fun findByBarcodeActive(orgId: String, barcode: String, excludeId: String = ""): ProductEntity?
+
+    @Query("SELECT * FROM products WHERE org_id = :orgId AND status = 'ACTIVE' ORDER BY name ASC")
+    suspend fun getAllActive(orgId: String): List<ProductEntity>
+
+    @Query("""
+        SELECT COALESCE(SUM(stock_qty * purchase_price), 0.0) AS total_value,
+               COUNT(*) AS product_count,
+               COALESCE(SUM(CASE WHEN stock_qty > 0 AND stock_qty <= min_stock THEN 1 ELSE 0 END), 0) AS low_stock_count,
+               COALESCE(SUM(CASE WHEN stock_qty <= 0 THEN 1 ELSE 0 END), 0) AS out_of_stock_count
+        FROM products
+        WHERE org_id = :orgId AND status = 'ACTIVE'
+    """)
+    fun observeValuation(orgId: String): Flow<InventoryValuationSummary>
+
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    suspend fun insert(product: ProductEntity)
+
+    @Update
+    suspend fun update(product: ProductEntity)
+
+    @Query("UPDATE products SET stock_qty = :newQty, updated_at_ms = :updatedAtMs WHERE id = :productId")
+    suspend fun updateStockQty(productId: String, newQty: Double, updatedAtMs: Long)
+
+    @Query("UPDATE products SET status = 'ARCHIVED', updated_at_ms = :updatedAtMs WHERE id = :productId")
+    suspend fun archive(productId: String, updatedAtMs: Long)
+
+    @Query("SELECT DISTINCT category_name FROM products WHERE org_id = :orgId AND status = 'ACTIVE' ORDER BY category_name ASC")
+    fun observeCategories(orgId: String): Flow<List<String>>
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertCategory(category: CategoryEntity)
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertBrand(brand: BrandEntity)
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertPriceHistory(entry: PriceHistoryEntity)
+
+    @Query("SELECT * FROM price_history WHERE product_id = :productId ORDER BY created_at_ms DESC")
+    fun observePriceHistory(productId: String): Flow<List<PriceHistoryEntity>>
+}
+
+@Dao
+interface StockMovementDao {
+    @Query("SELECT * FROM stock_movements WHERE org_id = :orgId ORDER BY created_at_ms DESC LIMIT :limit")
+    fun observeRecent(orgId: String, limit: Int = 250): Flow<List<StockMovementEntity>>
+
+    @Query("SELECT * FROM stock_movements WHERE product_id = :productId ORDER BY created_at_ms DESC")
+    fun observeByProduct(productId: String): Flow<List<StockMovementEntity>>
+
+    @Query("SELECT COALESCE(SUM(qty_delta), 0.0) FROM stock_movements WHERE product_id = :productId")
+    suspend fun sumMovementsForProduct(productId: String): Double
+
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    suspend fun append(movement: StockMovementEntity)
+}
+
+@Dao
+interface SupplierDao {
+    @Query("SELECT * FROM suppliers WHERE org_id = :orgId AND status = 'ACTIVE' ORDER BY name ASC")
+    fun observeActive(orgId: String): Flow<List<SupplierEntity>>
+
+    @Query("SELECT * FROM suppliers WHERE org_id = :orgId AND status = 'ACTIVE' ORDER BY name ASC")
+    suspend fun getAllActive(orgId: String): List<SupplierEntity>
+
+    @Query("SELECT * FROM suppliers WHERE id = :supplierId LIMIT 1")
+    suspend fun getById(supplierId: String): SupplierEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(supplier: SupplierEntity)
+
+    @Query("SELECT COALESCE(SUM(debit - credit), 0.0) FROM supplier_ledger WHERE org_id = :orgId")
+    fun observeTotalPayables(orgId: String): Flow<Double>
+
+    @Query("SELECT supplier_id, COALESCE(SUM(debit - credit), 0.0) AS balance FROM supplier_ledger WHERE org_id = :orgId GROUP BY supplier_id")
+    fun observeBalances(orgId: String): Flow<List<SupplierBalanceSummary>>
+
+    @Query("SELECT * FROM supplier_ledger WHERE org_id = :orgId AND supplier_id = :supplierId ORDER BY created_at_ms DESC")
+    fun observeLedger(orgId: String, supplierId: String): Flow<List<SupplierLedgerEntity>>
+
+    @Query("SELECT COALESCE(SUM(debit - credit), 0.0) FROM supplier_ledger WHERE org_id = :orgId AND supplier_id = :supplierId")
+    suspend fun getSupplierBalance(orgId: String, supplierId: String): Double
+
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    suspend fun appendLedger(entry: SupplierLedgerEntity)
+}
+
+@Dao
+interface PurchaseOrderDao {
+    @Query("SELECT * FROM purchase_orders WHERE org_id = :orgId ORDER BY created_at_ms DESC")
+    fun observeAll(orgId: String): Flow<List<PurchaseOrderEntity>>
+
+    @Query("SELECT * FROM purchase_orders WHERE id = :poId LIMIT 1")
+    suspend fun getById(poId: String): PurchaseOrderEntity?
+
+    @Query("SELECT * FROM purchase_order_items WHERE po_id = :poId")
+    suspend fun getItems(poId: String): List<PurchaseOrderItemEntity>
+
+    @Query("SELECT * FROM purchase_order_items WHERE po_id = :poId")
+    fun observeItems(poId: String): Flow<List<PurchaseOrderItemEntity>>
+
+    @Query("SELECT COUNT(*) FROM purchase_orders WHERE org_id = :orgId")
+    suspend fun countByOrg(orgId: String): Int
+
+    @Query("SELECT po_number FROM purchase_orders WHERE org_id = :orgId")
+    suspend fun getAllPoNumbers(orgId: String): List<String>
+
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    suspend fun insertPo(po: PurchaseOrderEntity)
+
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    suspend fun insertItems(items: List<PurchaseOrderItemEntity>)
+
+    @Query("DELETE FROM purchase_order_items WHERE po_id = :poId")
+    suspend fun deleteItemsForPo(poId: String)
+
+    @Query("UPDATE purchase_orders SET supplier_id = :supplierId, supplier_name = :supplierName, total_amount = :totalAmount, notes = :notes, updated_at_ms = :updatedAtMs WHERE id = :poId")
+    suspend fun updatePoDetails(poId: String, supplierId: String, supplierName: String, totalAmount: Double, notes: String, updatedAtMs: Long)
+
+    @Query("UPDATE purchase_orders SET status = :status, updated_at_ms = :updatedAtMs WHERE id = :poId")
+    suspend fun updateStatus(poId: String, status: String, updatedAtMs: Long)
+
+    @Query("UPDATE purchase_orders SET paid_amount = paid_amount + :amount, updated_at_ms = :updatedAtMs WHERE id = :poId")
+    suspend fun addPaidAmount(poId: String, amount: Double, updatedAtMs: Long)
+
+    @Query("UPDATE purchase_order_items SET received_qty = :receivedQty WHERE id = :itemId")
+    suspend fun updateReceivedQty(itemId: String, receivedQty: Double)
+}

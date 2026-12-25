@@ -1,0 +1,91 @@
+<resources>
+    <string name="app_name">NexusPOS</string>
+    <string name="tagline">ऑफ़लाइन-फ़र्स्ट पीओएस, क्रेडिट लेज़र और रिटेल ओएस</string>
+
+    <!-- Onboarding -->
+    <string name="onboarding_skip">छोड़ें</string>
+    <string name="onboarding_next">आगे</string>
+    <string name="onboarding_start">शुरू करें</string>
+    <string name="onboarding_title_1">बिना इंटरनेट बिलिंग</string>
+    <string name="onboarding_body_1">तेज़ बिलिंग, QR कार्ड स्कैन और उधार वसूली ऑफ़लाइन करें। इंटरनेट आने पर डेटा सुरक्षित सिंक हो जाएगा।</string>
+    <string name="onboarding_title_2">सुरक्षित लेज़र रिकॉर्ड</string>
+    <string name="onboarding_body_2">हर क्रेडिट प्रविष्टि, स्टॉक मूवमेंट और लॉयल्टी पॉइंट स्थायी रूप से दर्ज रहता है।</string>
+    <string name="onboarding_title_3">हर दुकान के लिए</string>
+    <string name="onboarding_body_3">सुरक्षित पिन से कर्मचारियों के बीच तुरंत स्विच करें और भूमिका आधारित अनुमति लागू करें।</string>
+
+    <!-- Auth -->
+    <string name="auth_title">NexusPOS में साइन इन करें</string>
+    <string name="auth_subtitle">क्लाउड सिंक और बैकअप के लिए दुकान स्वामी का Google खाता जोड़ें।</string>
+    <string name="auth_google_button">Google से साइन इन करें</string>
+    <string name="auth_local_only_button">ऑफ़लाइन जारी रखें (केवल लोकल)</string>
+    <string name="auth_local_only_note">किसी खाते की आवश्यकता नहीं। सारा डेटा केवल इसी डिवाइस पर सुरक्षित रहेगा।</string>
+    <string name="auth_offline_note">प्रारंभिक साइन-इन के बाद रोज़ की बिलिंग ऑफ़लाइन चलती है।</string>
+    <string name="auth_error_prefix">साइन-इन त्रुटि:</string>
+
+    <!-- Business Setup -->
+    <string name="setup_title">अपनी दुकान सेट अप करें</string>
+    <string name="setup_subtitle">मुख्य शाखा, कर प्रणाली और स्वामी पिन सेट करें।</string>
+    <string name="setup_business_name">दुकान का नाम</string>
+    <string name="setup_branch_name">मुख्य शाखा का नाम</string>
+    <string name="setup_branch_code">शाखा कोड</string>
+    <string name="setup_business_type">दुकान की श्रेणी</string>
+    <string name="setup_currency">मुद्रा</string>
+    <string name="setup_tax_scheme">कर प्रणाली</string>
+    <string name="setup_gstin">GSTIN / कर आईडी (वैकल्पिक)</string>
+    <string name="setup_phone">दुकान का फ़ोन</string>
+    <string name="setup_address">दुकान का पता</string>
+    <string name="setup_owner_name">स्वामी का नाम</string>
+    <string name="setup_owner_pin">4–6 अंकों का पिन</string>
+    <string name="setup_complete_cta">NexusPOS शुरू करें</string>
+
+    <!-- PIN Lock -->
+    <string name="pin_title">काउंटर अनलॉक करें</string>
+    <string name="pin_subtitle">शिफ्ट शुरू करने के लिए कर्मचारी चुनें और पिन दर्ज करें।</string>
+    <string name="pin_invalid">गलत पिन। कृपया पुनः प्रयास करें।</string>
+    <string name="pin_enter_button">अनलॉक करें</string>
+    <string name="pin_switch_account">Google खाता साइन आउट करें</string>
+
+    <!-- Navigation -->
+    <string name="nav_home">होम</string>
+    <string name="nav_pos">बिलिंग</string>
+    <string name="nav_customers">ग्राहक</string>
+    <string name="nav_stock">स्टॉक</string>
+    <string name="nav_more">अधिक</string>
+
+    <!-- Dashboard -->
+    <string name="dash_today_sales">आज की बिक्री</string>
+    <string name="dash_gross_profit">सकल लाभ</string>
+    <string name="dash_receivables">ग्राहक बकाया</string>
+    <string name="dash_payables">आपूर्तिकर्ता देय</string>
+    <string name="dash_inventory_val">स्टॉक मूल्य</string>
+    <string name="dash_cash_upi">भुगतान विभाजन</string>
+    <string name="dash_alerts">स्टोर अलर्ट</string>
+    <string name="dash_quick_actions">त्वरित कार्य</string>
+    <string name="dash_recent_activity">हाल की गतिविधि</string>
+    <string name="dash_sync_synced">क्लाउड तैयार</string>
+    <string name="dash_sync_offline">ऑफ़लाइन मोड</string>
+    <string name="dash_sync_queued">%1$d कतारबद्ध</string>
+    <string name="dash_customize">विजेट बदलें</string>
+    <string name="dash_no_transactions">आज अभी कोई लेन-देन दर्ज नहीं हुआ है। बिक्री, खरीद और भुगतान यहाँ स्वतः दिखेंगे।</string>
+
+    <!-- More / Settings / Audit -->
+    <string name="more_title">संचालन और व्यवस्था</string>
+    <string name="menu_settings">व्यापार सेटिंग्स</string>
+    <string name="menu_audit">ऑडिट लॉग</string>
+    <string name="menu_staff">कर्मचारी और भूमिकाएँ</string>
+    <string name="menu_branches">शाखा जानकारी</string>
+    <string name="menu_sync">क्लाउड और सिंक स्थिति</string>
+    <string name="menu_lock">लॉक / स्टाफ बदलें</string>
+    <string name="settings_title">व्यापार सेटिंग्स</string>
+    <string name="settings_theme">थीम</string>
+    <string name="settings_language">भाषा</string>
+    <string name="settings_pharmacy_mode">फ़ार्मेसी नियम सुरक्षा</string>
+    <string name="settings_save">सहेजें</string>
+    <string name="settings_saved">सेटिंग्स सहेजी और दर्ज की गईं</string>
+    <string name="audit_title">सुरक्षा ऑडिट लॉग</string>
+    <string name="audit_empty">अभी कोई ऑडिट घटना दर्ज नहीं हुई है।</string>
+    <string name="staff_title">कर्मचारी और पहुँच</string>
+    <string name="staff_add">कर्मचारी जोड़ें</string>
+    <string name="access_restricted">अनुमति प्रतिबंधित</string>
+    <string name="access_restricted_desc">इस मॉड्यूल के लिए स्टोर मैनेजर या स्वामी से संपर्क करें।</string>
+</resources>

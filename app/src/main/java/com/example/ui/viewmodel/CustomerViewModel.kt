@@ -1,0 +1,201 @@
+package com.example.ui.viewmodel
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.example.core.data.AgeingBuckets
+import com.example.core.data.CreditAgeingCalculator
+import com.example.core.data.CustomerAgeingSummary
+import com.example.core.data.CustomerInput
+import com.example.core.data.CustomerRepository
+import com.example.core.data.toProxy
+import com.example.core.database.CreditLedgerEntity
+import com.example.core.database.CreditReminderEntity
+import com.example.core.database.CustomerEntity
+import com.example.core.database.EmployeeEntity
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+
+class CustomerViewModel(
+    private val repo: CustomerRepository,
+    val orgId: String
+) : ViewModel() {
+
+    val customers: StateFlow<List<CustomerEntity>> = repo.observeCustomers(orgId)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
+
+    val balances: StateFlow<Map<String, Double>> = repo.observeBalances(orgId)
+        .map { list -> list.associate { it.customerId to it.balance } }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyMap())
+
+    val totalReceivables: StateFlow<Double> = repo.observeTotalReceivables(orgId)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), 0.0)
+
+    private val ageingComputation = repo.observeAllLedgerAsc(orgId)
+        .map { entries -> CreditAgeingCalculator.computePerCustomer(entries) }
+
+    val overallAgeing: StateFlow<AgeingBuckets> = ageingComputation
+        .map { it.first }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), AgeingBuckets())
+
+    val customerAgeingMap: StateFlow<Map<String, CustomerAgeingSummary>> = ageingComputation
+        .map { it.second }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyMap())
+
+    val overdueCustomerCount: StateFlow<Int> = customerAgeingMap
+        .map { map -> map.values.count { it.overdueAmount > 0.01 } }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), 0)
+
+    val reminders: StateFlow<List<CreditReminderEntity>> = repo.observeReminders(orgId)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
+
+    private val _message = MutableStateFlow<String?>(null)
+    val message: StateFlow<String?> = _message.asStateFlow()
+
+    fun clearMessage() {
+        _message.value = null
+    }
+
+    fun observeCustomerLedger(customerId: String): Flow<List<CreditLedgerEntity>> =
+        repo.observeCustomerLedger(orgId, customerId)
+
+    suspend fun getCustomerLedgerAsc(customerId: String): List<CreditLedgerEntity> =
+        repo.getCustomerLedgerAsc(orgId, customerId)
+
+    fun saveCustomer(branchId: String, actor: EmployeeEntity, input: CustomerInput, onSaved: () -> Unit = {}) {
+        viewModelScope.launch {
+            repo.saveCustomer(orgId, branchId, actor.toProxy(), input)
+                .onSuccess {
+                    _message.value = if (input.existingId == null) "Added '${it.name}'" else "Updated '${it.name}'"
+                    onSaved()
+                }
+                .onFailure { _message.value = it.message ?: "Failed to save customer" }
+        }
+    }
+
+    fun archiveCustomer(branchId: String, actor: EmployeeEntity, customer: CustomerEntity, onDone: () -> Unit = {}) {
+        viewModelScope.launch {
+            repo.archiveCustomer(orgId, branchId, actor.toProxy(), customer)
+                .onSuccess {
+                    _message.value = "Archived '${customer.name}'"
+                    onDone()
+                }
+                .onFailure { _message.value = it.message ?: "Unable to archive customer" }
+        }
+    }
+
+    fun recordCreditSale(
+        branchId: String,
+        actor: EmployeeEntity,
+        customer: CustomerEntity,
+        amount: Double,
+        invoiceRef: String,
+        dueDaysOverride: Int?,
+        note: String,
+        allowLimitOverride: Boolean,
+        onDone: () -> Unit = {}
+    ) {
+        viewModelScope.launch {
+            repo.recordCreditSale(
+                orgId = orgId,
+                branchId = branchId,
+                actor = actor.toProxy(),
+                customerId = customer.id,
+                amount = amount,
+                invoiceRef = invoiceRef,
+                dueDaysOverride = dueDaysOverride,
+                note = note,
+                allowLimitOverride = allowLimitOverride
+            ).onSuccess {
+                _message.value = "Credit debit posted for ${customer.name}"
+                onDone()
+            }.onFailure { _message.value = it.message ?: "Failed to record credit sale" }
+        }
+    }
+
+    fun recordPayment(
+        branchId: String,
+        actor: EmployeeEntity,
+        customer: CustomerEntity,
+        amount: Double,
+        mode: String,
+        isAdvance: Boolean,
+        note: String,
+        onDone: () -> Unit = {}
+    ) {
+        viewModelScope.launch {
+            repo.recordPayment(orgId, branchId, actor.toProxy(), customer.id, amount, mode, isAdvance, note)
+                .onSuccess {
+                    _message.value = "Payment recorded for ${customer.name}"
+                    onDone()
+                }
+                .onFailure { _message.value = it.message ?: "Payment failed" }
+        }
+    }
+
+    fun recordAdjustment(
+        branchId: String,
+        actor: EmployeeEntity,
+        customer: CustomerEntity,
+        entryType: String,
+        isDebit: Boolean,
+        amount: Double,
+        note: String,
+        onDone: () -> Unit = {}
+    ) {
+        viewModelScope.launch {
+            repo.recordAdjustment(orgId, branchId, actor.toProxy(), customer.id, entryType, isDebit, amount, note)
+                .onSuccess {
+                    _message.value = "$entryType posted for ${customer.name}"
+                    onDone()
+                }
+                .onFailure { _message.value = it.message ?: "Adjustment failed" }
+        }
+    }
+
+    fun reverseEntry(
+        branchId: String,
+        actor: EmployeeEntity,
+        originalEntryId: String,
+        reason: String,
+        onDone: () -> Unit = {}
+    ) {
+        viewModelScope.launch {
+            repo.reverseLedgerEntry(orgId, branchId, actor.toProxy(), originalEntryId, reason)
+                .onSuccess {
+                    _message.value = "Reversal entry appended to ledger"
+                    onDone()
+                }
+                .onFailure { _message.value = it.message ?: "Reversal failed" }
+        }
+    }
+
+    fun queueReminder(customer: CustomerEntity, amountDue: Double, message: String, channel: String = "SHARE") {
+        viewModelScope.launch {
+            repo.queueReminder(orgId, customer, amountDue, message, channel)
+                .onSuccess { _message.value = "Reminder queued for ${customer.name}" }
+                .onFailure { _message.value = it.message ?: "Could not queue reminder" }
+        }
+    }
+
+    fun updateReminderStatus(reminderId: String, status: String) {
+        viewModelScope.launch {
+            repo.updateReminderStatus(reminderId, status)
+        }
+    }
+
+    suspend fun exportCsv(): String = repo.exportCustomersCsv(orgId)
+
+    fun importCsv(branchId: String, actor: EmployeeEntity, csvContent: String) {
+        viewModelScope.launch {
+            repo.importCustomersCsv(orgId, branchId, actor.toProxy(), csvContent)
+                .onSuccess { count -> _message.value = "Imported $count new customer(s) from CSV" }
+                .onFailure { _message.value = it.message ?: "CSV import failed" }
+        }
+    }
+}
