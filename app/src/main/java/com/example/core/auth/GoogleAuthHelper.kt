@@ -1,15 +1,19 @@
 package com.example.core.auth
 
+import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
+import android.content.pm.PackageManager
+import android.os.Build
 import android.util.Log
 import androidx.credentials.ClearCredentialStateRequest
 import androidx.credentials.CredentialManager
 import androidx.credentials.CustomCredential
 import androidx.credentials.GetCredentialRequest
 import androidx.credentials.exceptions.GetCredentialCancellationException
-import com.example.R
+import androidx.credentials.exceptions.NoCredentialException
+import com.example.core.diagnostics.AppErrorLogger
 import com.google.android.libraries.identity.googleid.GetGoogleIdOption
 import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
@@ -23,11 +27,60 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
+import java.security.MessageDigest
 
 tailrec fun Context?.findActivity(): Activity? = when (this) {
     is Activity -> this
     is ContextWrapper -> baseContext.findActivity()
     else -> null
+}
+
+@SuppressLint("DiscouragedApi")
+private fun resolveWebClientId(context: Context): String? {
+    val appCtx = context.applicationContext
+    val resId = appCtx.resources.getIdentifier("default_web_client_id", "string", appCtx.packageName)
+    if (resId == 0) return null
+    return appCtx.getString(resId).trim().takeIf { it.isNotEmpty() }
+}
+
+@Suppress("DEPRECATION")
+private fun getAppSigningSha1(context: Context): String = runCatching {
+    val pm = context.packageManager
+    val pkg = context.packageName
+    val sigBytes = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+        val info = pm.getPackageInfo(pkg, PackageManager.GET_SIGNING_CERTIFICATES)
+        val signingInfo = info.signingInfo
+        val sig = if (signingInfo?.hasMultipleSigners() == true) {
+            signingInfo.apkContentsSigners.firstOrNull()
+        } else {
+            signingInfo?.signingCertificateHistory?.firstOrNull()
+        }
+        sig?.toByteArray()
+    } else {
+        pm.getPackageInfo(pkg, PackageManager.GET_SIGNATURES).signatures?.firstOrNull()?.toByteArray()
+    } ?: return@runCatching "unknown"
+    MessageDigest.getInstance("SHA-1")
+        .digest(sigBytes)
+        .joinToString(":") { "%02X".format(it) }
+}.getOrDefault("unknown")
+
+private fun buildFriendlyAuthError(context: Context, error: Throwable): String {
+    val raw = "${error.javaClass.simpleName}: ${error.message.orEmpty()}"
+    val sha1 = getAppSigningSha1(context)
+    val looksLikeShaMismatch = error is NoCredentialException ||
+        raw.contains("DEVELOPER_ERROR", ignoreCase = true) ||
+        raw.contains("28444") ||
+        raw.contains("reauth failed", ignoreCase = true) ||
+        raw.contains("Cannot find a matching credential", ignoreCase = true) ||
+        raw.contains("10:", ignoreCase = true)
+
+    return if (looksLikeShaMismatch) {
+        "Google Sign-In mismatch (likely unregistered SHA-1 fingerprint on this APK). " +
+            "Add SHA-1 $sha1 in Firebase Console → Project Settings → Your Android app, " +
+            "or sign CI builds with DEBUG_KEYSTORE_B64. (Saved to Downloads/NexusPOS)"
+    } else {
+        error.localizedMessage ?: "Sign in failed ($raw)"
+    }
 }
 
 fun attemptAutoSignIn(
@@ -45,9 +98,7 @@ fun attemptAutoSignIn(
         onUnauthenticated()
         return
     }
-    val clientId = try {
-        context.getString(R.string.default_web_client_id)
-    } catch (_: Exception) {
+    val clientId = resolveWebClientId(context) ?: run {
         onUnauthenticated()
         return
     }
@@ -86,13 +137,15 @@ fun onGoogleSignInClicked(
     onAuthCancelled: () -> Unit = {}
 ) {
     val activity = context.findActivity() ?: run {
-        onAuthError("Unable to launch Google Sign-In without an Activity context")
+        val msg = "Unable to launch Google Sign-In without an Activity context"
+        AppErrorLogger.logError("AUTH", msg, screenOrAction = "AuthScreen")
+        onAuthError(msg)
         return
     }
-    val clientId = try {
-        context.getString(R.string.default_web_client_id)
-    } catch (_: Exception) {
-        onAuthError("Google Sign-In configuration missing: default_web_client_id not found")
+    val clientId = resolveWebClientId(context) ?: run {
+        val msg = "Google Sign-In config missing: default_web_client_id not found. Check GOOGLE_SERVICES_JSON secret in GitHub."
+        AppErrorLogger.logError("AUTH", msg, screenOrAction = "AuthScreen")
+        onAuthError(msg)
         return
     }
     val signInOption = GetSignInWithGoogleOption.Builder(serverClientId = clientId).build()
@@ -107,7 +160,9 @@ fun onGoogleSignInClicked(
                 Firebase.auth.signInWithCredential(GoogleAuthProvider.getCredential(token, null)).await()
                 onAuthSuccess()
             } else {
-                onAuthError("Unexpected credential type received")
+                val msg = "Unexpected credential type received"
+                AppErrorLogger.logError("AUTH", msg, screenOrAction = "AuthScreen")
+                onAuthError(msg)
             }
         } catch (e: GetCredentialCancellationException) {
             Log.w("Auth", "Google Sign-In flow cancelled or dismissed: ${e.message}", e)
@@ -116,7 +171,14 @@ fun onGoogleSignInClicked(
             throw e
         } catch (e: Exception) {
             Log.e("Auth", "Google Sign-In failed", e)
-            onAuthError(e.localizedMessage ?: "Sign in failed")
+            val sha1 = getAppSigningSha1(context)
+            AppErrorLogger.logError(
+                category = "AUTH",
+                message = "Google Sign-In failed (pkg=${context.packageName}, SHA-1=$sha1): ${e.javaClass.simpleName}: ${e.message}",
+                screenOrAction = "AuthScreen",
+                throwable = e
+            )
+            onAuthError(buildFriendlyAuthError(context, e))
         }
     }
 }

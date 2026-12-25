@@ -1,6 +1,7 @@
 package com.example.core.cloud
 
 import android.util.Log
+import com.example.core.diagnostics.AppErrorLogger
 import com.google.firebase.Firebase
 import com.google.firebase.auth.auth
 import com.google.firebase.firestore.FirebaseFirestoreException
@@ -53,5 +54,11 @@ fun handleFirestoreError(exception: Throwable, operationType: OperationType, pat
 
     val jsonString = errorInfoJson.toString()
     Log.e("FirestoreError", "Firestore Error: $jsonString")
+    AppErrorLogger.logError(
+        category = "SYNC",
+        message = "Firestore ${operationType.value} failed at ${path ?: "unknown"}: ${rootError.message ?: rootError}",
+        screenOrAction = "Firestore:${operationType.value}",
+        throwable = rootError
+    )
     return jsonString
 }

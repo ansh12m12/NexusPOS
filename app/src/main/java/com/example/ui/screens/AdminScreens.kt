@@ -28,6 +28,7 @@ import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Assessment
+import androidx.compose.material.icons.rounded.BugReport
 import androidx.compose.material.icons.rounded.Business
 import androidx.compose.material.icons.rounded.CloudSync
 import androidx.compose.material.icons.rounded.Group
@@ -125,6 +126,8 @@ fun MoreHubScreen(
     onOpenRestaurant: () -> Unit = {},
     onOpenFeatures: () -> Unit = {},
     onOpenHelp: () -> Unit = {},
+    onOpenErrorLogs: () -> Unit = {},
+    errorCount: Int = 0,
     onTriggerSync: () -> Unit,
     onLockCounter: () -> Unit,
     onTogglePinLock: (Boolean) -> Unit = {},
@@ -317,6 +320,15 @@ fun MoreHubScreen(
                     icon = Icons.Rounded.HelpOutline,
                     onClick = onOpenHelp,
                     testTag = "menu_help_item"
+                )
+                NexusGroupedRow(
+                    title = "Error Logs & Diagnostics",
+                    subtitle = "Auto-saved to Downloads/NexusPOS",
+                    trailingValue = if (errorCount > 0) "$errorCount logged" else null,
+                    valueTone = NexusTagTone.WARNING,
+                    icon = Icons.Rounded.BugReport,
+                    onClick = onOpenErrorLogs,
+                    testTag = "menu_error_logs_item"
                 )
                 Column(
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),

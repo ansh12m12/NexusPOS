@@ -77,11 +77,13 @@ import com.example.ui.components.NexusNavDestination
 import com.example.ui.components.NexusNavigationBar
 import com.example.ui.components.NexusNavigationRail
 import com.example.ui.components.rememberReducedMotion
+import com.example.core.diagnostics.AppErrorLogger
 import com.example.ui.screens.AuditLogScreen
 import com.example.ui.screens.AuthScreen
 import com.example.ui.screens.BusinessSetupScreen
 import com.example.ui.screens.CustomersHubScreen
 import com.example.ui.screens.DashboardScreen
+import com.example.ui.screens.ErrorLogsScreen
 import com.example.ui.screens.FeatureModulesScreen
 import com.example.ui.screens.FinanceHubScreen
 import com.example.ui.screens.HelpHubScreen
@@ -125,7 +127,7 @@ private enum class AppTab(
 }
 
 private enum class MoreSubScreen {
-    HUB, FEATURES, RESTAURANT, SETTINGS, AUDIT, STAFF, LOYALTY, FINANCE, OPERATIONS, HELP
+    HUB, FEATURES, RESTAURANT, SETTINGS, AUDIT, STAFF, LOYALTY, FINANCE, OPERATIONS, HELP, ERROR_LOGS
 }
 
 class MainActivity : ComponentActivity() {
@@ -295,6 +297,13 @@ private fun AuthenticatedRetailCoreShell(
     val snackbarHostState = remember { SnackbarHostState() }
     LaunchedEffect(feedback) {
         feedback?.let {
+            if (it.isError) {
+                AppErrorLogger.logError(
+                    category = "SESSION",
+                    message = it.text,
+                    screenOrAction = "RetailCoreViewModel"
+                )
+            }
             snackbarHostState.showSnackbar(it.text)
             vm.clearFeedback()
         }
@@ -340,6 +349,7 @@ private fun AuthenticatedRetailCoreShell(
     val context = LocalContext.current
     val app = context.applicationContext as RetailCoreApp
     val scope = rememberCoroutineScope()
+    val errorEntries by AppErrorLogger.entries.collectAsStateWithLifecycle()
     val automationSettings by vm.automationSettings.collectAsStateWithLifecycle()
     val inventoryVm: InventoryViewModel = viewModel(
         key = "${vm.ownerUid}_${currentOrg.id}",
@@ -603,6 +613,7 @@ private fun AuthenticatedRetailCoreShell(
                                 branch = branch,
                                 actor = currentStaff,
                                 onShowMessage = { msg ->
+                                    AppErrorLogger.logIfFailureMessage(msg, source = "POS")
                                     scope.launch { snackbarHostState.showSnackbar(msg) }
                                 },
                                 featureFlags = featureFlags,
@@ -652,6 +663,7 @@ private fun AuthenticatedRetailCoreShell(
                                 branch = branch,
                                 actor = currentStaff,
                                 onShowMessage = { msg ->
+                                    AppErrorLogger.logIfFailureMessage(msg, source = "CUSTOMERS")
                                     scope.launch { snackbarHostState.showSnackbar(msg) }
                                 },
                                 automationSettings = automationSettings,
@@ -666,6 +678,7 @@ private fun AuthenticatedRetailCoreShell(
                                 branch = branch,
                                 actor = currentStaff,
                                 onShowMessage = { msg ->
+                                    AppErrorLogger.logIfFailureMessage(msg, source = "STOCK")
                                     scope.launch { snackbarHostState.showSnackbar(msg) }
                                 },
                                 defaultCountryCode = automationSettings.defaultCountryCode
@@ -695,6 +708,8 @@ private fun AuthenticatedRetailCoreShell(
                                     onOpenRestaurant = { moreSubScreen = MoreSubScreen.RESTAURANT },
                                     onOpenFeatures = { moreSubScreen = MoreSubScreen.FEATURES },
                                     onOpenHelp = { moreSubScreen = MoreSubScreen.HELP },
+                                    onOpenErrorLogs = { moreSubScreen = MoreSubScreen.ERROR_LOGS },
+                                    errorCount = errorEntries.size,
                                     onTriggerSync = vm::triggerManualSync,
                                     onLockCounter = vm::lockCounter,
                                     onTogglePinLock = vm::setPinLockEnabled,
@@ -755,6 +770,7 @@ private fun AuthenticatedRetailCoreShell(
                                         moreSubScreen = MoreSubScreen.HUB
                                     },
                                     onShowMessage = { msg ->
+                                        AppErrorLogger.logIfFailureMessage(msg, source = "RESTAURANT")
                                         scope.launch { snackbarHostState.showSnackbar(msg) }
                                     },
                                     onBack = { moreSubScreen = MoreSubScreen.HUB }
@@ -769,6 +785,7 @@ private fun AuthenticatedRetailCoreShell(
                                     cloudProvider = vm.cloudProviderName,
                                     onTriggerManualSync = vm::triggerManualSync,
                                     onShowMessage = { msg ->
+                                        AppErrorLogger.logIfFailureMessage(msg, source = "OPERATIONS")
                                         scope.launch { snackbarHostState.showSnackbar(msg) }
                                     },
                                     onBack = { moreSubScreen = MoreSubScreen.HUB }
@@ -778,6 +795,7 @@ private fun AuthenticatedRetailCoreShell(
                                     org = currentOrg,
                                     actor = currentStaff,
                                     onShowMessage = { msg ->
+                                        AppErrorLogger.logIfFailureMessage(msg, source = "FINANCE")
                                         scope.launch { snackbarHostState.showSnackbar(msg) }
                                     },
                                     onBack = { moreSubScreen = MoreSubScreen.HUB },
@@ -789,6 +807,13 @@ private fun AuthenticatedRetailCoreShell(
                                     org = currentOrg,
                                     branch = branch,
                                     actor = currentStaff,
+                                    onShowMessage = { msg ->
+                                        AppErrorLogger.logIfFailureMessage(msg, source = "LOYALTY")
+                                        scope.launch { snackbarHostState.showSnackbar(msg) }
+                                    },
+                                    onBack = { moreSubScreen = MoreSubScreen.HUB }
+                                )
+                                MoreSubScreen.ERROR_LOGS -> ErrorLogsScreen(
                                     onShowMessage = { msg ->
                                         scope.launch { snackbarHostState.showSnackbar(msg) }
                                     },

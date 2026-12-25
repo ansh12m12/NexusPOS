@@ -75,6 +75,7 @@ jobs:
           if [ -n "$DEBUG_KEYSTORE_B64" ]; then
             printf '%s' "$DEBUG_KEYSTORE_B64" | base64 --decode > debug.keystore
           else
+            echo "::warning::DEBUG_KEYSTORE_B64 secret not set — generating a temporary signing key. Google Sign-In will fail unless you add the printed SHA-1 below to Firebase Console or set DEBUG_KEYSTORE_B64."
             keytool -genkeypair -noprompt \
               -storetype JKS \
               -keystore debug.keystore \
@@ -86,6 +87,7 @@ jobs:
               -validity 10000 \
               -dname "CN=Android Debug,O=Android,C=US"
           fi
+          keytool -list -v -keystore debug.keystore -storepass android -alias androiddebugkey | grep -E "SHA1:|SHA256:" || true
 
       - name: Ensure gradlew is executable
         run: chmod +x gradlew
