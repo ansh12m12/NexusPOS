@@ -53,6 +53,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 import java.util.Locale
 
 private class FakeCloudSyncBackend : CloudSyncBackend {
@@ -71,6 +72,7 @@ private class FakeCloudSyncBackend : CloudSyncBackend {
 }
 
 @RunWith(RobolectricTestRunner::class)
+@Config(sdk = [36])
 class DataIntegrityAuditTest {
 
     @get:Rule

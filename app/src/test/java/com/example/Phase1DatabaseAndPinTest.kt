@@ -22,6 +22,7 @@ import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 
 private class OfflineFailingBackend : CloudSyncBackend {
     override val providerName: String = "FakeOffline"
@@ -40,6 +41,7 @@ private class OfflineFailingBackend : CloudSyncBackend {
 }
 
 @RunWith(RobolectricTestRunner::class)
+@Config(sdk = [36])
 class Phase1DatabaseAndPinTest {
 
     private lateinit var db: RetailCoreDatabase
