@@ -1,7 +1,7 @@
 package com.example.core.cloud
 
+import android.annotation.SuppressLint
 import android.content.Context
-import com.example.R
 import com.example.core.database.AuditLogEntity
 import com.example.core.database.BranchEntity
 import com.example.core.database.OrganisationEntity
@@ -14,14 +14,32 @@ import kotlinx.coroutines.tasks.await
 
 /**
  * Firebase Firestore implementation of [CloudSyncBackend].
- * Always connects to the provisioned named database ID from R.string.firestore_database_id.
+ * Connects to the provisioned named database ID from `firestore_database_id` when
+ * `firebase_applet_config.xml` is present, falling back to the default database otherwise
+ * so CI builds without the optional XML config still compile cleanly.
  */
 class FirebaseCloudSyncBackend(private val db: FirebaseFirestore) : CloudSyncBackend {
-    constructor(context: Context) : this(
-        FirebaseFirestore.getInstance(
-            context.applicationContext.getString(R.string.firestore_database_id)
-        )
-    )
+    constructor(context: Context) : this(resolveFirestore(context))
+
+    companion object {
+        private const val PLACEHOLDER_DB_ID = "YOUR_FIRESTORE_DATABASE_ID"
+
+        @SuppressLint("DiscouragedApi")
+        private fun resolveFirestore(context: Context): FirebaseFirestore {
+            val appCtx = context.applicationContext
+            val resId = appCtx.resources.getIdentifier(
+                "firestore_database_id",
+                "string",
+                appCtx.packageName
+            )
+            val dbId = if (resId != 0) appCtx.getString(resId).trim() else ""
+            return if (dbId.isNotEmpty() && dbId != PLACEHOLDER_DB_ID) {
+                FirebaseFirestore.getInstance(dbId)
+            } else {
+                FirebaseFirestore.getInstance()
+            }
+        }
+    }
 
     override val providerName: String = "Firebase Firestore (Spark)"
 

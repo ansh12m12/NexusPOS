@@ -66,6 +66,9 @@ interface CreditLedgerDao {
     @Query("SELECT * FROM credit_ledger WHERE org_id = :orgId ORDER BY created_at_ms ASC")
     fun observeAllAsc(orgId: String): Flow<List<CreditLedgerEntity>>
 
+    @Query("SELECT * FROM credit_ledger WHERE org_id = :orgId ORDER BY created_at_ms ASC")
+    suspend fun getAllAsc(orgId: String): List<CreditLedgerEntity>
+
     @Query("SELECT * FROM credit_ledger WHERE id = :entryId LIMIT 1")
     suspend fun getById(entryId: String): CreditLedgerEntity?
 

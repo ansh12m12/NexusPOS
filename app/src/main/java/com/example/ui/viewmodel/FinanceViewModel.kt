@@ -3,6 +3,7 @@ package com.example.ui.viewmodel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.core.data.AnalyticsSnapshot
+import com.example.core.data.BusinessInsightsSnapshot
 import com.example.core.data.FinanceRepository
 import com.example.core.data.LiveCashSnapshot
 import com.example.core.data.ReportPeriod
@@ -41,8 +42,15 @@ class FinanceViewModel(
     private val _analytics = MutableStateFlow<AnalyticsSnapshot?>(null)
     val analytics: StateFlow<AnalyticsSnapshot?> = _analytics.asStateFlow()
 
+    private val _insights = MutableStateFlow<BusinessInsightsSnapshot?>(null)
+    val insights: StateFlow<BusinessInsightsSnapshot?> = _insights.asStateFlow()
+
     private val _liveCash = MutableStateFlow<LiveCashSnapshot?>(null)
     val liveCash: StateFlow<LiveCashSnapshot?> = _liveCash.asStateFlow()
+
+    private var lastBusinessName: String = "My Store"
+    private var lastCurrencySymbol: String = "₹"
+    private var lastIncludeProfit: Boolean = true
 
     init {
         refreshAnalytics()
@@ -51,11 +59,31 @@ class FinanceViewModel(
     fun selectPeriod(period: ReportPeriod) {
         _selectedPeriod.value = period
         refreshAnalytics()
+        refreshInsights()
     }
 
     fun refreshAnalytics() {
         viewModelScope.launch {
             _analytics.value = repo.loadAnalytics(orgId, _selectedPeriod.value)
+        }
+    }
+
+    fun refreshInsights(
+        businessName: String = lastBusinessName,
+        currencySymbol: String = lastCurrencySymbol,
+        includeProfit: Boolean = lastIncludeProfit
+    ) {
+        lastBusinessName = businessName
+        lastCurrencySymbol = currencySymbol
+        lastIncludeProfit = includeProfit
+        viewModelScope.launch {
+            _insights.value = repo.loadInsights(
+                orgId = orgId,
+                businessName = businessName,
+                period = _selectedPeriod.value,
+                currencySymbol = currencySymbol,
+                includeProfit = includeProfit
+            )
         }
     }
 
@@ -79,6 +107,7 @@ class FinanceViewModel(
             val res = repo.recordExpense(orgId, branchId, actor.toProxy(), category, title, amount, paymentMode, vendor, "", note)
             if (res.isSuccess) {
                 refreshAnalytics()
+                refreshInsights()
                 refreshLiveCash(openDrawer.value)
             }
             onResult(res)
@@ -90,6 +119,7 @@ class FinanceViewModel(
             val res = repo.deleteExpense(orgId, branchId, actor.toProxy(), expenseId)
             if (res.isSuccess) {
                 refreshAnalytics()
+                refreshInsights()
                 refreshLiveCash(openDrawer.value)
             }
             onResult(res)

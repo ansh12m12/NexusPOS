@@ -24,6 +24,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AccountBalanceWallet
 import androidx.compose.material.icons.rounded.AdminPanelSettings
 import androidx.compose.material.icons.rounded.Assessment
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.CloudSync
 import androidx.compose.material.icons.rounded.DashboardCustomize
 import androidx.compose.material.icons.rounded.Group
@@ -124,6 +125,7 @@ fun DashboardScreen(
     onNavigateCustomers: () -> Unit = {},
     onNavigateLoyalty: () -> Unit = {},
     onNavigateFinance: () -> Unit = {},
+    onNavigateInsights: () -> Unit = onNavigateFinance,
     onNavigateRestaurant: () -> Unit = {},
     onNavigateFeatures: () -> Unit = {},
     onNavigateSettings: () -> Unit,
@@ -512,6 +514,14 @@ fun DashboardScreen(
                             modifier = Modifier
                                 .width(88.dp)
                                 .testTag("quick_reports_tile")
+                        )
+                        QuickActionTile(
+                            label = "Insights",
+                            icon = Icons.Rounded.AutoAwesome,
+                            onClick = onNavigateInsights,
+                            modifier = Modifier
+                                .width(88.dp)
+                                .testTag("quick_insights_tile")
                         )
                     }
                     QuickActionTile(

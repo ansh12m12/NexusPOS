@@ -263,6 +263,53 @@ class FinanceRepository(private val db: RetailCoreDatabase) {
         )
     }
 
+    suspend fun loadInsights(
+        orgId: String,
+        businessName: String,
+        period: ReportPeriod,
+        currencySymbol: String,
+        includeProfit: Boolean = true,
+        nowMs: Long = System.currentTimeMillis()
+    ): BusinessInsightsSnapshot {
+        val windowStartMs = period.startTimestampMs(nowMs)
+        val durationMs = (nowMs - windowStartMs).coerceAtLeast(BusinessIntelligenceEngine.DAY_MS)
+        val prevStartMs = windowStartMs - durationMs
+        val last30StartMs = nowMs - (BusinessIntelligenceEngine.VELOCITY_WINDOW_DAYS * BusinessIntelligenceEngine.DAY_MS)
+
+        val currentMetrics = db.cashDrawerDao().getSalesMetricsSince(orgId, windowStartMs)
+        val previousMetrics = db.cashDrawerDao().getSalesMetricsBetween(orgId, prevStartMs, windowStartMs)
+        val currentExpenses = round2(db.expenseDao().getTotalSince(orgId, windowStartMs))
+        val previousExpenses = round2(db.expenseDao().getTotalBetween(orgId, prevStartMs, windowStartMs))
+        val periodSales = db.cashDrawerDao().getSalesSinceAsc(orgId, windowStartMs)
+        val periodLineRows = db.cashDrawerDao().getSalesLineRowsSince(orgId, windowStartMs)
+        val last30LineRows = if (last30StartMs >= windowStartMs) {
+            periodLineRows
+        } else {
+            db.cashDrawerDao().getSalesLineRowsSince(orgId, last30StartMs)
+        }
+        val products = db.productDao().getAllActive(orgId)
+        val customers = db.customerDao().getAllActive(orgId)
+        val creditEntries = db.creditLedgerDao().getAllAsc(orgId)
+
+        return BusinessIntelligenceEngine.compute(
+            businessName = businessName,
+            period = period,
+            currencySymbol = currencySymbol,
+            nowMs = nowMs,
+            currentMetrics = currentMetrics,
+            previousMetrics = previousMetrics,
+            currentExpenses = currentExpenses,
+            previousExpenses = previousExpenses,
+            periodSales = periodSales,
+            periodLineRows = periodLineRows,
+            last30DaysLineRows = last30LineRows,
+            products = products,
+            customers = customers,
+            creditEntriesAsc = creditEntries,
+            includeProfit = includeProfit
+        )
+    }
+
     fun exportAnalyticsCsv(snap: AnalyticsSnapshot): String {
         val sb = StringBuilder()
         sb.appendLine("Period,${snap.period.label}")

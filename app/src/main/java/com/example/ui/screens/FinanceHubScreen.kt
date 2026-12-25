@@ -100,7 +100,9 @@ fun FinanceHubScreen(
     org: OrganisationEntity,
     actor: EmployeeEntity,
     onShowMessage: (String) -> Unit,
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    initialTab: Int = 0,
+    defaultCountryCode: String = "91"
 ) {
     BackHandler { onBack() }
 
@@ -130,6 +132,7 @@ fun FinanceHubScreen(
     val scope = rememberCoroutineScope()
     val period by vm.selectedPeriod.collectAsStateWithLifecycle()
     val analytics by vm.analytics.collectAsStateWithLifecycle()
+    val insights by vm.insights.collectAsStateWithLifecycle()
     val expenses by vm.expenses.collectAsStateWithLifecycle()
     val openDrawer by vm.openDrawer.collectAsStateWithLifecycle()
     val liveCash by vm.liveCash.collectAsStateWithLifecycle()
@@ -150,7 +153,15 @@ fun FinanceHubScreen(
         }
     }
 
-    var selectedTab by remember { mutableIntStateOf(0) }
+    LaunchedEffect(period, org.businessName, currencySymbol, canSeeProfit) {
+        vm.refreshInsights(
+            businessName = org.businessName,
+            currencySymbol = currencySymbol,
+            includeProfit = canSeeProfit
+        )
+    }
+
+    var selectedTab by remember(initialTab) { mutableIntStateOf(initialTab.coerceIn(0, 3)) }
     var expenseFilter by remember { mutableStateOf("ALL") }
     var showAddExpense by remember { mutableStateOf(false) }
     var showOpenDrawer by remember { mutableStateOf(false) }
@@ -199,14 +210,18 @@ fun FinanceHubScreen(
                     }
                 },
                 actions = {
-                    IconButton(onClick = { vm.refreshAnalytics(); vm.refreshLiveCash(openDrawer) }) {
+                    IconButton(onClick = {
+                        vm.refreshAnalytics()
+                        vm.refreshInsights(org.businessName, currencySymbol, canSeeProfit)
+                        vm.refreshLiveCash(openDrawer)
+                    }) {
                         Icon(Icons.Rounded.Refresh, contentDescription = "Refresh reports")
                     }
                 }
             )
 
             PrimaryTabRow(selectedTabIndex = selectedTab) {
-                listOf("Analytics", "Expenses", "Cash Register").forEachIndexed { idx, label ->
+                listOf("Analytics", "Insights", "Expenses", "Cash").forEachIndexed { idx, label ->
                     Tab(
                         selected = selectedTab == idx,
                         onClick = { selectedTab = idx },
@@ -228,7 +243,20 @@ fun FinanceHubScreen(
                     modifier = Modifier.weight(1f)
                 )
 
-                1 -> {
+                1 -> BusinessInsightsTab(
+                    period = period,
+                    snapshot = insights,
+                    businessName = org.businessName,
+                    ownerPhone = org.phone,
+                    defaultCountryCode = defaultCountryCode,
+                    canSeeProfit = canSeeProfit,
+                    currencySymbol = currencySymbol,
+                    onSelectPeriod = vm::selectPeriod,
+                    onShowMessage = onShowMessage,
+                    modifier = Modifier.weight(1f)
+                )
+
+                2 -> {
                     val fmt = remember { SimpleDateFormat("dd MMM, hh:mm a", Locale.getDefault()) }
                     val filtered = remember(expenses, expenseFilter) {
                         if (expenseFilter == "ALL") expenses else expenses.filter { it.category == expenseFilter }
@@ -296,7 +324,7 @@ fun FinanceHubScreen(
                     }
                 }
 
-                2 -> {
+                3 -> {
                     val fmt = remember { SimpleDateFormat("dd MMM, hh:mm a", Locale.getDefault()) }
                     LazyColumn(
                         modifier = Modifier.weight(1f).fillMaxWidth(),
@@ -378,7 +406,7 @@ fun FinanceHubScreen(
             }
         }
 
-        if (selectedTab == 1) {
+        if (selectedTab == 2) {
             FloatingActionButton(
                 onClick = { showAddExpense = true },
                 modifier = Modifier

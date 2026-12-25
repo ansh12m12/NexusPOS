@@ -7,7 +7,7 @@ import android.content.res.Resources
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.room.Room
@@ -232,9 +232,11 @@ class TabCrashReproTest {
             }
         }
         composeRule.waitForIdle()
+        composeRule.onNodeWithTag("finance_tab_insights").performClick()
+        composeRule.waitForIdle()
         composeRule.onNodeWithTag("finance_tab_expenses").performClick()
         composeRule.waitForIdle()
-        composeRule.onNodeWithTag("finance_tab_cash_register").performClick()
+        composeRule.onNodeWithTag("finance_tab_cash").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("finance_tab_analytics").performClick()
         composeRule.waitForIdle()

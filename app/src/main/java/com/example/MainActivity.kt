@@ -469,6 +469,7 @@ private fun AuthenticatedRetailCoreShell(
 
     var currentTab by remember { mutableStateOf(AppTab.HOME) }
     var moreSubScreen by remember { mutableStateOf(MoreSubScreen.HUB) }
+    var financeInitialTab by remember { mutableStateOf(0) }
 
     LaunchedEffect(visibleTabs) {
         if (currentTab !in visibleTabs) {
@@ -559,6 +560,12 @@ private fun AuthenticatedRetailCoreShell(
                                     moreSubScreen = MoreSubScreen.LOYALTY
                                 },
                                 onNavigateFinance = {
+                                    financeInitialTab = 0
+                                    currentTab = AppTab.MORE
+                                    moreSubScreen = MoreSubScreen.FINANCE
+                                },
+                                onNavigateInsights = {
+                                    financeInitialTab = 1
                                     currentTab = AppTab.MORE
                                     moreSubScreen = MoreSubScreen.FINANCE
                                 },
@@ -680,7 +687,10 @@ private fun AuthenticatedRetailCoreShell(
                                     onOpenAudit = { moreSubScreen = MoreSubScreen.AUDIT },
                                     onOpenStaff = { moreSubScreen = MoreSubScreen.STAFF },
                                     onOpenLoyalty = { moreSubScreen = MoreSubScreen.LOYALTY },
-                                    onOpenFinance = { moreSubScreen = MoreSubScreen.FINANCE },
+                                    onOpenFinance = {
+                                        financeInitialTab = 0
+                                        moreSubScreen = MoreSubScreen.FINANCE
+                                    },
                                     onOpenOperations = { moreSubScreen = MoreSubScreen.OPERATIONS },
                                     onOpenRestaurant = { moreSubScreen = MoreSubScreen.RESTAURANT },
                                     onOpenFeatures = { moreSubScreen = MoreSubScreen.FEATURES },
@@ -770,7 +780,9 @@ private fun AuthenticatedRetailCoreShell(
                                     onShowMessage = { msg ->
                                         scope.launch { snackbarHostState.showSnackbar(msg) }
                                     },
-                                    onBack = { moreSubScreen = MoreSubScreen.HUB }
+                                    onBack = { moreSubScreen = MoreSubScreen.HUB },
+                                    initialTab = financeInitialTab,
+                                    defaultCountryCode = automationSettings.defaultCountryCode
                                 )
                                 MoreSubScreen.LOYALTY -> LoyaltyHubScreen(
                                     vm = loyaltyVm,

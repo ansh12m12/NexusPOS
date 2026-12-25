@@ -31,6 +31,16 @@ data class PeriodSalesMetrics(
     val averageBill: Double get() = if (billCount > 0) grossSales / billCount else 0.0
 }
 
+data class SaleLineAnalyticsRow(
+    @ColumnInfo(name = "sale_id") val saleId: String,
+    @ColumnInfo(name = "product_id") val productId: String,
+    @ColumnInfo(name = "product_name") val productName: String,
+    @ColumnInfo(name = "qty_net") val qtyNet: Double,
+    @ColumnInfo(name = "line_revenue") val lineRevenue: Double,
+    @ColumnInfo(name = "line_cost") val lineCost: Double,
+    @ColumnInfo(name = "created_at_ms") val createdAtMs: Long
+)
+
 @Dao
 interface ExpenseDao {
     @Query("SELECT * FROM expenses WHERE org_id = :orgId ORDER BY incurred_at_ms DESC LIMIT :limit")
@@ -41,6 +51,9 @@ interface ExpenseDao {
 
     @Query("SELECT COALESCE(SUM(amount), 0.0) FROM expenses WHERE org_id = :orgId AND incurred_at_ms >= :startMs")
     suspend fun getTotalSince(orgId: String, startMs: Long): Double
+
+    @Query("SELECT COALESCE(SUM(amount), 0.0) FROM expenses WHERE org_id = :orgId AND incurred_at_ms >= :startMs AND incurred_at_ms < :endMs")
+    suspend fun getTotalBetween(orgId: String, startMs: Long, endMs: Long): Double
 
     @Query("SELECT COALESCE(SUM(amount), 0.0) FROM expenses WHERE org_id = :orgId AND branch_id = :branchId AND payment_mode = 'CASH' AND incurred_at_ms >= :startMs")
     suspend fun getCashExpensesSince(orgId: String, branchId: String, startMs: Long): Double
@@ -140,4 +153,35 @@ interface CashDrawerDao {
         ORDER BY created_at_ms ASC
     """)
     suspend fun getSalesSinceAsc(orgId: String, startMs: Long): List<SaleEntity>
+
+    @Query("""
+        SELECT
+            COALESCE(SUM(CASE WHEN status IN ('COMPLETED', 'PARTIAL_RETURN') THEN grand_total ELSE 0.0 END), 0.0) AS gross_sales,
+            COALESCE(SUM(CASE WHEN status IN ('COMPLETED', 'PARTIAL_RETURN') THEN tax_total ELSE 0.0 END), 0.0) AS tax_total,
+            COALESCE(SUM(CASE WHEN status IN ('COMPLETED', 'PARTIAL_RETURN') THEN cost_total ELSE 0.0 END), 0.0) AS cost_total,
+            COALESCE(SUM(CASE WHEN status IN ('COMPLETED', 'PARTIAL_RETURN') THEN discount_total ELSE 0.0 END), 0.0) AS discount_total,
+            COALESCE(SUM(CASE WHEN status IN ('COMPLETED', 'PARTIAL_RETURN') THEN 1 ELSE 0 END), 0) AS bill_count
+        FROM sales
+        WHERE org_id = :orgId AND doc_type = 'INVOICE'
+          AND created_at_ms >= :startMs AND created_at_ms < :endMs
+    """)
+    suspend fun getSalesMetricsBetween(orgId: String, startMs: Long, endMs: Long): PeriodSalesMetrics
+
+    @Query("""
+        SELECT si.sale_id,
+               si.product_id,
+               si.product_name,
+               (si.qty - si.returned_qty) AS qty_net,
+               (si.line_total * CASE WHEN si.qty > 0 THEN (si.qty - si.returned_qty) / si.qty ELSE 0 END) AS line_revenue,
+               ((si.qty - si.returned_qty) * si.unit_cost_snapshot) AS line_cost,
+               s.created_at_ms
+        FROM sale_items si
+        INNER JOIN sales s ON s.id = si.sale_id
+        WHERE s.org_id = :orgId AND s.doc_type = 'INVOICE'
+          AND s.status IN ('COMPLETED', 'PARTIAL_RETURN')
+          AND s.created_at_ms >= :startMs
+          AND (si.qty - si.returned_qty) > 0
+        ORDER BY s.created_at_ms ASC
+    """)
+    suspend fun getSalesLineRowsSince(orgId: String, startMs: Long): List<SaleLineAnalyticsRow>
 }
