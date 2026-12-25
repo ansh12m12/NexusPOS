@@ -277,6 +277,9 @@ class PosRepository(private val db: RetailCoreDatabase) {
     fun observeTodayCashierSummaries(orgId: String, startMs: Long = startOfTodayMs()): Flow<List<CashierSalesSummary>> =
         db.saleDao().observeTodayCashierSummaries(orgId, startMs)
 
+    fun observeRecentTopProductIds(orgId: String, limit: Int = 10): Flow<List<String>> =
+        db.saleDao().observeRecentTopProductIds(orgId, limit)
+
     suspend fun getSaleDetail(saleId: String): SaleDetail? {
         val sale = db.saleDao().getSaleById(saleId) ?: return null
         val items = db.saleDao().getItemsForSale(saleId)

@@ -290,6 +290,7 @@ private fun AuthenticatedRetailCoreShell(
     val pinError by vm.pinError.collectAsStateWithLifecycle()
     val feedback by vm.feedback.collectAsStateWithLifecycle()
     val featureFlags by vm.featureFlags.collectAsStateWithLifecycle()
+    val settingsLoaded by vm.settingsLoaded.collectAsStateWithLifecycle()
 
     val snackbarHostState = remember { SnackbarHostState() }
     LaunchedEffect(feedback) {
@@ -299,7 +300,7 @@ private fun AuthenticatedRetailCoreShell(
         }
     }
 
-    if (!orgLoaded) {
+    if (!orgLoaded || (org != null && !settingsLoaded)) {
         SplashScreen()
         return
     }
@@ -320,6 +321,10 @@ private fun AuthenticatedRetailCoreShell(
 
     val currentStaff = activeEmployee
     if (currentStaff == null) {
+        if (!featureFlags.pinLockEnabled) {
+            SplashScreen()
+            return
+        }
         PinLockScreen(
             businessName = currentOrg.businessName,
             employees = employees,
@@ -335,6 +340,7 @@ private fun AuthenticatedRetailCoreShell(
     val context = LocalContext.current
     val app = context.applicationContext as RetailCoreApp
     val scope = rememberCoroutineScope()
+    val automationSettings by vm.automationSettings.collectAsStateWithLifecycle()
     val inventoryVm: InventoryViewModel = viewModel(
         key = "${vm.ownerUid}_${currentOrg.id}",
         factory = viewModelFactory {
@@ -630,7 +636,8 @@ private fun AuthenticatedRetailCoreShell(
                                             }
                                         }
                                     }
-                                }
+                                },
+                                automationSettings = automationSettings
                             )
                             AppTab.CUSTOMERS -> CustomersHubScreen(
                                 vm = customerVm,
@@ -639,6 +646,11 @@ private fun AuthenticatedRetailCoreShell(
                                 actor = currentStaff,
                                 onShowMessage = { msg ->
                                     scope.launch { snackbarHostState.showSnackbar(msg) }
+                                },
+                                automationSettings = automationSettings,
+                                onOpenSettings = {
+                                    currentTab = AppTab.MORE
+                                    moreSubScreen = MoreSubScreen.SETTINGS
                                 }
                             )
                             AppTab.STOCK -> StockHubScreen(
@@ -648,7 +660,8 @@ private fun AuthenticatedRetailCoreShell(
                                 actor = currentStaff,
                                 onShowMessage = { msg ->
                                     scope.launch { snackbarHostState.showSnackbar(msg) }
-                                }
+                                },
+                                defaultCountryCode = automationSettings.defaultCountryCode
                             )
                             AppTab.MORE -> when (moreSubScreen) {
                                 MoreSubScreen.HUB -> MoreHubScreen(
@@ -674,6 +687,7 @@ private fun AuthenticatedRetailCoreShell(
                                     onOpenHelp = { moreSubScreen = MoreSubScreen.HELP },
                                     onTriggerSync = vm::triggerManualSync,
                                     onLockCounter = vm::lockCounter,
+                                    onTogglePinLock = vm::setPinLockEnabled,
                                     onSignOutGoogle = onSignOutGoogle,
                                     isLocalOnly = vm.isLocalOnly,
                                     featureFlags = featureFlags
@@ -779,6 +793,12 @@ private fun AuthenticatedRetailCoreShell(
                                     onSave = { bName, gstin, phone, addr, tax, cur, pharm, lang ->
                                         vm.saveBusinessSettings(bName, gstin, phone, addr, tax, cur, pharm, lang)
                                     },
+                                    automationSettings = automationSettings,
+                                    onSaveAutomationSettings = { updated ->
+                                        vm.saveAutomationSettings(updated)
+                                    },
+                                    pinLockEnabled = featureFlags.pinLockEnabled,
+                                    onTogglePinLock = vm::setPinLockEnabled,
                                     onBack = { moreSubScreen = MoreSubScreen.HUB }
                                 )
                                 MoreSubScreen.AUDIT -> AuditLogScreen(

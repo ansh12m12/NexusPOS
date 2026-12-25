@@ -269,8 +269,25 @@ fun ProductCategoryGlyph(
 fun NexusInitialAvatar(
     name: String,
     modifier: Modifier = Modifier,
-    size: Dp = 44.dp
+    size: Dp = 44.dp,
+    photoPath: String = ""
 ) {
+    val photoFile = remember(photoPath) {
+        if (photoPath.isBlank()) null
+        else java.io.File(photoPath).takeIf { it.exists() && it.length() > 0L }
+    }
+    if (photoFile != null) {
+        coil.compose.AsyncImage(
+            model = photoFile,
+            contentDescription = "$name photo",
+            contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+            modifier = modifier
+                .size(size)
+                .clip(CircleShape)
+                .background(MaterialTheme.colorScheme.primaryContainer)
+        )
+        return
+    }
     val initials = remember(name) {
         val parts = name.trim().split(Regex("\\s+")).filter { it.isNotBlank() }
         when {

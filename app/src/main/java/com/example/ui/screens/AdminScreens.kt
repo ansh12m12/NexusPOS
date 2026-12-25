@@ -69,6 +69,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.core.config.AutomationSettings
 import com.example.core.config.FeatureFlags
 import com.example.core.database.AuditLogEntity
 import com.example.core.database.BranchEntity
@@ -126,6 +127,7 @@ fun MoreHubScreen(
     onOpenHelp: () -> Unit = {},
     onTriggerSync: () -> Unit,
     onLockCounter: () -> Unit,
+    onTogglePinLock: (Boolean) -> Unit = {},
     onSignOutGoogle: () -> Unit,
     isLocalOnly: Boolean = false,
     featureFlags: FeatureFlags = FeatureFlags()
@@ -355,13 +357,24 @@ fun MoreHubScreen(
 
             // Session actions
             NexusGroupedSection(modifier = Modifier.staggeredEntrance(5, reducedMotion)) {
-                NexusGroupedRow(
-                    title = stringResource(R.string.menu_lock),
-                    subtitle = "Switch staff with PIN",
-                    icon = Icons.Rounded.Lock,
-                    onClick = onLockCounter,
-                    testTag = "menu_lock_item"
-                )
+                val canManagePinLock = RbacPolicy.hasPermission(EmployeeRole.fromRaw(employee.role), Permission.MANAGE_SETTINGS)
+                if (featureFlags.pinLockEnabled) {
+                    NexusGroupedRow(
+                        title = stringResource(R.string.menu_lock),
+                        subtitle = "Switch staff with PIN",
+                        icon = Icons.Rounded.Lock,
+                        onClick = onLockCounter,
+                        testTag = "menu_lock_item"
+                    )
+                } else if (canManagePinLock) {
+                    NexusGroupedRow(
+                        title = "PIN Lock is Off",
+                        subtitle = "Tap to turn on staff PIN lock",
+                        icon = Icons.Rounded.Lock,
+                        onClick = { onTogglePinLock(true) },
+                        testTag = "menu_enable_pin_lock_item"
+                    )
+                }
                 NexusGroupedRow(
                     title = if (isLocalOnly) "Sign in with Google" else "Sign out",
                     icon = Icons.AutoMirrored.Rounded.Logout,
@@ -434,6 +447,10 @@ fun SettingsScreen(
         pharmacyMode: Boolean,
         language: AppLanguage
     ) -> Unit,
+    automationSettings: AutomationSettings = AutomationSettings(),
+    onSaveAutomationSettings: (AutomationSettings) -> Unit = {},
+    pinLockEnabled: Boolean = true,
+    onTogglePinLock: (Boolean) -> Unit = {},
     onBack: () -> Unit
 ) {
     BackHandler { onBack() }
@@ -590,6 +607,36 @@ fun SettingsScreen(
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
+                            Text("Counter PIN Lock", style = MaterialTheme.typography.titleSmall)
+                            Text(
+                                if (pinLockEnabled) {
+                                    "Requires a 4–6 digit staff PIN when opening or locking the app."
+                                } else {
+                                    "Turned off. App opens directly to the owner workspace with no PIN prompt."
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Switch(
+                            checked = pinLockEnabled,
+                            onCheckedChange = onTogglePinLock,
+                            modifier = Modifier.testTag("settings_pin_lock_switch")
+                        )
+                    }
+                }
+                Surface(
+                    shape = MaterialTheme.shapes.medium,
+                    color = MaterialTheme.colorScheme.surface,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
                             Text(stringResource(R.string.settings_pharmacy_mode), style = MaterialTheme.typography.titleSmall)
                             Text(
                                 "Enables batch/expiry alerts, expired-stock block & Schedule H/H1 dispense register.",
@@ -607,6 +654,20 @@ fun SettingsScreen(
                         onSave(businessName, gstin, phone, address, taxScheme, currencyCode, pharmacyMode, selectedLang)
                     },
                     modifier = Modifier.testTag("settings_save_button")
+                )
+                Spacer(Modifier.height(6.dp))
+                AutomationSettingsSection(
+                    businessName = businessName,
+                    currencySymbol = when (currencyCode) {
+                        "INR" -> "₹"
+                        "USD" -> "$"
+                        "EUR" -> "€"
+                        "GBP" -> "£"
+                        "AED" -> "AED "
+                        else -> "$currencyCode "
+                    },
+                    current = automationSettings,
+                    onSave = onSaveAutomationSettings
                 )
             }
         }

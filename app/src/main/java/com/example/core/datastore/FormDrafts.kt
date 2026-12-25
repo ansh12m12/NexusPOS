@@ -113,6 +113,8 @@ data class CustomerFormDraft(
     val dueDays: String = "15",
     val openingBal: String = "0",
     val consent: Boolean = true,
+    val overdueChargeEnabled: Boolean = true,
+    val photoPath: String = "",
     val notes: String = "",
     val updatedAtMs: Long = 0L
 ) {
@@ -124,12 +126,14 @@ data class CustomerFormDraft(
             address.isNotBlank() ||
             gstin.isNotBlank() ||
             notes.isNotBlank() ||
+            photoPath.isNotBlank() ||
             segment != "REGULAR" ||
             creditLimit != "0" ||
             discount != "0" ||
             dueDays != "15" ||
             openingBal != "0" ||
-            !consent
+            !consent ||
+            !overdueChargeEnabled
 
     fun toJson(): String = JSONObject().apply {
         put("customerCode", customerCode)
@@ -144,6 +148,8 @@ data class CustomerFormDraft(
         put("dueDays", dueDays)
         put("openingBal", openingBal)
         put("consent", consent)
+        put("overdueChargeEnabled", overdueChargeEnabled)
+        put("photoPath", photoPath)
         put("notes", notes)
         put("updatedAtMs", updatedAtMs)
     }.toString()
@@ -166,6 +172,8 @@ data class CustomerFormDraft(
                     dueDays = obj.optString("dueDays", "15"),
                     openingBal = obj.optString("openingBal", "0"),
                     consent = obj.optBoolean("consent", true),
+                    overdueChargeEnabled = obj.optBoolean("overdueChargeEnabled", true),
+                    photoPath = obj.optString("photoPath", ""),
                     notes = obj.optString("notes", ""),
                     updatedAtMs = obj.optLong("updatedAtMs", 0L)
                 ).takeIf { it.hasContent() }

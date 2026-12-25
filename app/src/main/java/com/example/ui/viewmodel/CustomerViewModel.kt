@@ -2,11 +2,13 @@ package com.example.ui.viewmodel
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.core.automation.OverdueChargePreview
 import com.example.core.data.AgeingBuckets
 import com.example.core.data.CreditAgeingCalculator
 import com.example.core.data.CustomerAgeingSummary
 import com.example.core.data.CustomerInput
 import com.example.core.data.CustomerRepository
+import com.example.core.data.OverduePostSummary
 import com.example.core.data.toProxy
 import com.example.core.database.CreditLedgerEntity
 import com.example.core.database.CreditReminderEntity
@@ -36,7 +38,10 @@ class CustomerViewModel(
     val totalReceivables: StateFlow<Double> = repo.observeTotalReceivables(orgId)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), 0.0)
 
-    private val ageingComputation = repo.observeAllLedgerAsc(orgId)
+    val allLedgerAsc: StateFlow<List<CreditLedgerEntity>> = repo.observeAllLedgerAsc(orgId)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
+
+    private val ageingComputation = allLedgerAsc
         .map { entries -> CreditAgeingCalculator.computePerCustomer(entries) }
 
     val overallAgeing: StateFlow<AgeingBuckets> = ageingComputation
@@ -126,13 +131,13 @@ class CustomerViewModel(
         mode: String,
         isAdvance: Boolean,
         note: String,
-        onDone: () -> Unit = {}
+        onDone: (newBalance: Double) -> Unit = {}
     ) {
         viewModelScope.launch {
             repo.recordPayment(orgId, branchId, actor.toProxy(), customer.id, amount, mode, isAdvance, note)
-                .onSuccess {
+                .onSuccess { newBal ->
                     _message.value = "Payment recorded for ${customer.name}"
-                    onDone()
+                    onDone(newBal)
                 }
                 .onFailure { _message.value = it.message ?: "Payment failed" }
         }
@@ -175,9 +180,94 @@ class CustomerViewModel(
         }
     }
 
-    fun queueReminder(customer: CustomerEntity, amountDue: Double, message: String, channel: String = "SHARE") {
+    fun updateCustomerPhoto(
+        branchId: String,
+        actor: EmployeeEntity,
+        customerId: String,
+        photoPath: String,
+        onDone: () -> Unit = {}
+    ) {
         viewModelScope.launch {
-            repo.queueReminder(orgId, customer, amountDue, message, channel)
+            repo.updateCustomerPhoto(orgId, branchId, actor.toProxy(), customerId, photoPath)
+                .onSuccess {
+                    _message.value = if (photoPath.isBlank()) "Profile photo removed" else "Profile photo updated"
+                    onDone()
+                }
+                .onFailure { _message.value = it.message ?: "Unable to update photo" }
+        }
+    }
+
+    fun setCustomerOverdueChargeEnabled(
+        branchId: String,
+        actor: EmployeeEntity,
+        customerId: String,
+        enabled: Boolean,
+        onDone: () -> Unit = {}
+    ) {
+        viewModelScope.launch {
+            repo.setCustomerOverdueChargeEnabled(orgId, branchId, actor.toProxy(), customerId, enabled)
+                .onSuccess {
+                    _message.value = if (enabled) "Overdue charges enabled" else "Customer exempted from overdue charges"
+                    onDone()
+                }
+                .onFailure { _message.value = it.message ?: "Unable to update overdue setting" }
+        }
+    }
+
+    fun postOverdueChargesBatch(
+        branchId: String,
+        actor: EmployeeEntity,
+        previews: List<OverdueChargePreview>,
+        currencySymbol: String,
+        onDone: (OverduePostSummary) -> Unit = {}
+    ) {
+        viewModelScope.launch {
+            repo.postOverdueChargesBatch(orgId, branchId, actor.toProxy(), previews, currencySymbol)
+                .onSuccess { summary ->
+                    _message.value = if (summary.postedCount > 0) {
+                        "Posted ${summary.postedCount} late fee(s) totalling $currencySymbol${String.format(java.util.Locale.getDefault(), "%.2f", summary.totalCharged)}"
+                    } else {
+                        "No new overdue charges were posted (${summary.skippedCount} skipped)."
+                    }
+                    onDone(summary)
+                }
+                .onFailure { _message.value = it.message ?: "Failed to post overdue charges" }
+        }
+    }
+
+    suspend fun findRecentSentReminder(customerId: String, cooldownHours: Int): CreditReminderEntity? =
+        repo.findRecentSentReminder(orgId, customerId, cooldownHours)
+
+    suspend fun recordReminderEntry(
+        customer: CustomerEntity,
+        amountDue: Double,
+        message: String,
+        channel: String,
+        upiLink: String = "",
+        status: String = "QUEUED",
+        errorDetail: String = "",
+        sentAtMs: Long = 0L
+    ): CreditReminderEntity? = repo.queueReminder(
+        orgId = orgId,
+        customer = customer,
+        amountDue = amountDue,
+        message = message,
+        channel = channel,
+        upiLink = upiLink,
+        status = status,
+        errorDetail = errorDetail,
+        sentAtMs = sentAtMs
+    ).getOrNull()
+
+    fun queueReminder(
+        customer: CustomerEntity,
+        amountDue: Double,
+        message: String,
+        channel: String = "SHARE",
+        upiLink: String = ""
+    ) {
+        viewModelScope.launch {
+            repo.queueReminder(orgId, customer, amountDue, message, channel, upiLink)
                 .onSuccess { _message.value = "Reminder queued for ${customer.name}" }
                 .onFailure { _message.value = it.message ?: "Could not queue reminder" }
         }
@@ -186,6 +276,12 @@ class CustomerViewModel(
     fun updateReminderStatus(reminderId: String, status: String) {
         viewModelScope.launch {
             repo.updateReminderStatus(reminderId, status)
+        }
+    }
+
+    fun updateReminderStatusDetailed(reminderId: String, status: String, errorDetail: String = "") {
+        viewModelScope.launch {
+            repo.updateReminderStatusDetailed(reminderId, status, errorDetail)
         }
     }
 

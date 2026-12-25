@@ -61,11 +61,26 @@ class Phase8RegressionAndMigrationTest {
         val helper = FrameworkSQLiteOpenHelperFactory().create(config)
         val sqlite = helper.writableDatabase
 
-        // Apply every explicit migration sequentially in order
-        assertEquals(7, RetailCoreDatabase.ALL_MIGRATIONS.size)
+        // Apply every explicit migration sequentially in order (v1 -> v9)
+        assertEquals(8, RetailCoreDatabase.ALL_MIGRATIONS.size)
         for (migration in RetailCoreDatabase.ALL_MIGRATIONS) {
             migration.migrate(sqlite)
         }
+
+        val customerCols = mutableSetOf<String>()
+        sqlite.query("PRAGMA table_info(`customers`)").use { c ->
+            while (c.moveToNext()) customerCols.add(c.getString(1))
+        }
+        assertTrue(customerCols.contains("photo_path"))
+        assertTrue(customerCols.contains("overdue_charge_enabled"))
+
+        val reminderCols = mutableSetOf<String>()
+        sqlite.query("PRAGMA table_info(`credit_reminders`)").use { c ->
+            while (c.moveToNext()) reminderCols.add(c.getString(1))
+        }
+        assertTrue(reminderCols.contains("upi_link"))
+        assertTrue(reminderCols.contains("error_detail"))
+        assertTrue(reminderCols.contains("sent_at_ms"))
 
         val tableNames = mutableSetOf<String>()
         sqlite.query("SELECT name FROM sqlite_master WHERE type='table'").use { cursor ->

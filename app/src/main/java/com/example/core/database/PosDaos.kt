@@ -87,6 +87,19 @@ interface SaleDao {
     """)
     fun observeTodayCashierSummaries(orgId: String, startMs: Long): Flow<List<CashierSalesSummary>>
 
+    @Query("""
+        SELECT si.product_id
+        FROM sale_items si
+        INNER JOIN sales s ON s.id = si.sale_id
+        WHERE s.org_id = :orgId
+          AND s.doc_type = 'INVOICE'
+          AND s.status IN ('COMPLETED', 'PARTIAL_RETURN')
+        GROUP BY si.product_id
+        ORDER BY SUM(si.qty) DESC
+        LIMIT :limit
+    """)
+    fun observeRecentTopProductIds(orgId: String, limit: Int = 10): Flow<List<String>>
+
     @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insertSale(sale: SaleEntity)
 

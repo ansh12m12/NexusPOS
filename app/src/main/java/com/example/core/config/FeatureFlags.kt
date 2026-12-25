@@ -44,6 +44,7 @@ object FeatureKeys {
     const val REST_ORDER_TYPES = "feature.rest_order_types"
     const val REST_SPLIT_TRANSFER = "feature.rest_split_transfer"
     const val REST_SERVICE_TIP = "feature.rest_service_tip"
+    const val PIN_LOCK_ENABLED = "feature.pin_lock_enabled"
 }
 
 @Immutable
@@ -60,7 +61,8 @@ data class FeatureFlags(
     val restModifiers: Boolean = true,
     val restOrderTypes: Boolean = true,
     val restSplitTransfer: Boolean = true,
-    val restServiceTip: Boolean = true
+    val restServiceTip: Boolean = true,
+    val pinLockEnabled: Boolean = true
 ) {
     val tablesEnabled: Boolean get() = restaurantMode && restTables
     val kotEnabled: Boolean get() = restaurantMode && restKot
@@ -95,7 +97,8 @@ data class FeatureFlags(
         entry(orgId, FeatureKeys.REST_MODIFIERS, restModifiers, nowMs),
         entry(orgId, FeatureKeys.REST_ORDER_TYPES, restOrderTypes, nowMs),
         entry(orgId, FeatureKeys.REST_SPLIT_TRANSFER, restSplitTransfer, nowMs),
-        entry(orgId, FeatureKeys.REST_SERVICE_TIP, restServiceTip, nowMs)
+        entry(orgId, FeatureKeys.REST_SERVICE_TIP, restServiceTip, nowMs),
+        entry(orgId, FeatureKeys.PIN_LOCK_ENABLED, pinLockEnabled, nowMs)
     )
 
     private fun entry(orgId: String, key: String, value: Boolean, nowMs: Long) = BusinessSettingEntity(
@@ -169,7 +172,8 @@ data class FeatureFlags(
                 restModifiers = map[FeatureKeys.REST_MODIFIERS] ?: true,
                 restOrderTypes = map[FeatureKeys.REST_ORDER_TYPES] ?: true,
                 restSplitTransfer = map[FeatureKeys.REST_SPLIT_TRANSFER] ?: true,
-                restServiceTip = map[FeatureKeys.REST_SERVICE_TIP] ?: true
+                restServiceTip = map[FeatureKeys.REST_SERVICE_TIP] ?: true,
+                pinLockEnabled = map[FeatureKeys.PIN_LOCK_ENABLED] ?: true
             )
         }
     }

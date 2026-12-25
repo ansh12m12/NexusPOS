@@ -2,6 +2,7 @@ package com.example.core.data
 
 import androidx.room.withTransaction
 import com.example.core.cloud.CloudSyncBackend
+import com.example.core.config.AutomationSettings
 import com.example.core.config.FeatureFlags
 import com.example.core.database.AuditLogEntity
 import com.example.core.database.BranchEntity
@@ -110,6 +111,43 @@ class RetailCoreRepository(
             }
             if (org.pharmacyMode != flags.pharmacyMode) {
                 db.organisationDao().update(org.copy(pharmacyMode = flags.pharmacyMode, updatedAtMs = now))
+            }
+            db.auditLogDao().append(audit)
+        }
+        if (!isLocalOnlyOwner(org.ownerUid)) {
+            pushOrQueueAudit(audit, org.ownerUid)
+        }
+    }
+
+    suspend fun saveAutomationSettings(
+        org: OrganisationEntity,
+        branchId: String,
+        actor: EmployeeEntity,
+        settings: AutomationSettings
+    ): Result<Unit> = runCatching {
+        val role = EmployeeRole.fromRaw(actor.role)
+        if (!RbacPolicy.hasPermission(role, Permission.MANAGE_SETTINGS)) {
+            error("Only Owner or authorized Manager can update payment & overdue automation settings.")
+        }
+        val now = System.currentTimeMillis()
+        val syncState = if (isLocalOnlyOwner(org.ownerUid)) "LOCAL" else "QUEUED"
+        val audit = AuditLogEntity(
+            id = "log_${UUID.randomUUID().toString().replace("-", "").take(16)}",
+            idempotencyKey = "AUTOMATION_UPDATED_${org.id}_$now",
+            orgId = org.id,
+            branchId = branchId,
+            employeeId = actor.id,
+            employeeName = actor.displayName,
+            action = "AUTOMATION_UPDATED",
+            entityType = "SETTINGS",
+            entityId = org.id,
+            details = "UPI=${settings.upiVpa.ifBlank { "none" }} · Overdue=${settings.overdueEnabled} (${settings.overdueMode.name}, flat=${settings.overdueFlatFee}, pct=${settings.overduePercentRate}%, grace=${settings.overdueGraceDays}d)",
+            syncState = syncState,
+            createdAtMs = now
+        )
+        db.withTransaction {
+            settings.toSettingEntries(org.id, now).forEach { entry ->
+                db.settingDao().put(entry)
             }
             db.auditLogDao().append(audit)
         }

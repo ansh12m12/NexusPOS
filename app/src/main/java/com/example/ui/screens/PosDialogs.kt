@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -27,10 +28,13 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AccountBalanceWallet
 import androidx.compose.material.icons.rounded.Bluetooth
+import androidx.compose.material.icons.rounded.CallSplit
 import androidx.compose.material.icons.rounded.CardGiftcard
+import androidx.compose.material.icons.rounded.Chat
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.PictureAsPdf
 import androidx.compose.material.icons.rounded.Print
+import androidx.compose.material.icons.rounded.QrCode2
 import androidx.compose.material.icons.rounded.ReceiptLong
 import androidx.compose.material.icons.rounded.Restore
 import androidx.compose.material.icons.rounded.Share
@@ -65,7 +69,12 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
+import com.example.core.automation.MessageDispatcher
+import com.example.core.automation.UpiLinkBuilder
+import com.example.core.config.AutomationSettings
+import com.example.core.data.BillSplitCalculator
 import com.example.core.data.CartLine
+import com.example.core.data.ComputedLine
 import com.example.core.data.DiscountType
 import com.example.core.data.PaymentTenderInput
 import com.example.core.data.SaleDetail
@@ -293,9 +302,14 @@ fun CustomerPickerDialog(
                         ) {
                             Row(
                                 modifier = Modifier.padding(12.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
+                                com.example.ui.components.NexusInitialAvatar(
+                                    name = c.name,
+                                    photoPath = c.photoPath,
+                                    size = 36.dp
+                                )
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(c.name, style = MaterialTheme.typography.titleSmall)
                                     Text("${c.customerCode} · ${c.phone.ifBlank { "No phone" }}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -327,6 +341,11 @@ fun CheckoutPaymentDialog(
     minRedeemPoints: Int = 10,
     maxRedeemablePoints: Int = 0,
     pointValue: Double = 1.0,
+    automationSettings: AutomationSettings = AutomationSettings(),
+    orgName: String = "",
+    currencyCode: String = "INR",
+    cartLines: List<ComputedLine> = emptyList(),
+    onConfirmWithNote: ((docType: String, payments: List<PaymentTenderInput>, allowCreditOverride: Boolean, redeemPointsCount: Int, extraNote: String) -> Unit)? = null,
     onConfirm: (docType: String, payments: List<PaymentTenderInput>, allowCreditOverride: Boolean, redeemPointsCount: Int) -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -349,6 +368,9 @@ fun CheckoutPaymentDialog(
     }
     var overrideCredit by remember { mutableStateOf(false) }
     var showDiscardConfirm by remember { mutableStateOf(false) }
+    var showSplitSheet by remember { mutableStateOf(false) }
+    var showUpiQr by remember { mutableStateOf(false) }
+    var appliedSplitNote by remember { mutableStateOf("") }
 
     val parsedPayments = amounts.entries.mapNotNull { (method, raw) ->
         val amt = raw.toDoubleOrNull() ?: 0.0
@@ -450,7 +472,13 @@ fun CheckoutPaymentDialog(
                         enabled = canSubmit,
                         fullWidth = false,
                         height = 52.dp,
-                        onClick = { onConfirm(docType, parsedPayments, overrideCredit, validRedeem) },
+                        onClick = {
+                            if (onConfirmWithNote != null) {
+                                onConfirmWithNote(docType, parsedPayments, overrideCredit, validRedeem, appliedSplitNote)
+                            } else {
+                                onConfirm(docType, parsedPayments, overrideCredit, validRedeem)
+                            }
+                        },
                         modifier = Modifier.testTag("checkout_confirm_button")
                     )
                 }
@@ -568,11 +596,50 @@ fun CheckoutPaymentDialog(
             }
 
             // Section 3: Quick Tenders & Split Payments
+            val upiEntered = amounts["UPI"]?.toDoubleOrNull()?.coerceAtLeast(0.0) ?: 0.0
+            val qrTargetAmount = if (upiEntered > 0.0) upiEntered else effectiveTotal
+            val suggestedCash = remember(effectiveTotal) { BillSplitCalculator.suggestCashTenders(effectiveTotal) }
+            val liveUpiLink = remember(automationSettings, qrTargetAmount, currencyCode, orgName) {
+                if (automationSettings.hasValidUpi && qrTargetAmount > 0.0) {
+                    UpiLinkBuilder.buildPayUri(
+                        vpa = automationSettings.upiVpa,
+                        payeeName = automationSettings.upiPayeeName.ifBlank { orgName },
+                        amount = qrTargetAmount,
+                        currencyCode = currencyCode,
+                        note = "POS Bill"
+                    )
+                } else ""
+            }
+
             FormSectionCard(
                 icon = Icons.Rounded.AccountBalanceWallet,
                 title = "Quick Tenders & Split Payments",
-                subtitle = "Pay with one tap or combine multiple payment modes"
+                subtitle = if (appliedSplitNote.isNotBlank()) "Split applied · ready to complete" else "Pay with one tap or combine multiple payment modes",
+                headerTrailing = {
+                    OutlinedButton(
+                        onClick = { showSplitSheet = true },
+                        modifier = Modifier.height(48.dp).testTag("checkout_split_bill_button")
+                    ) {
+                        Icon(Icons.Rounded.CallSplit, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("Split")
+                    }
+                }
             ) {
+                if (appliedSplitNote.isNotBlank()) {
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = MaterialTheme.colorScheme.secondaryContainer,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = appliedSplitNote,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSecondaryContainer,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)
+                        )
+                    }
+                }
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     modifier = Modifier.horizontalScroll(rememberScrollState())
@@ -580,9 +647,14 @@ fun CheckoutPaymentDialog(
                     listOf("CASH", "UPI", "CARD", "CREDIT").forEach { m ->
                         OutlinedButton(
                             onClick = {
+                                appliedSplitNote = ""
                                 amounts.keys.forEach { amounts[it] = "" }
                                 amounts[m] = String.format(Locale.US, "%.2f", effectiveTotal)
-                            }
+                                if (m == "UPI" && automationSettings.hasValidUpi) {
+                                    showUpiQr = true
+                                }
+                            },
+                            modifier = Modifier.height(48.dp).testTag("quick_tender_${m.lowercase()}")
                         ) { Text("All $m") }
                     }
                 }
@@ -593,20 +665,57 @@ fun CheckoutPaymentDialog(
                     FilterChip(
                         selected = amounts["CASH"] == String.format(Locale.US, "%.2f", effectiveTotal),
                         onClick = {
+                            appliedSplitNote = ""
                             amounts.keys.forEach { amounts[it] = "" }
                             amounts["CASH"] = String.format(Locale.US, "%.2f", effectiveTotal)
                         },
                         label = { Text("Exact Cash") }
                     )
-                    listOf(100, 500, 1000).forEach { add ->
+                    suggestedCash.forEach { noteAmt ->
                         FilterChip(
-                            selected = false,
+                            selected = amounts["CASH"] == String.format(Locale.US, "%.2f", noteAmt),
                             onClick = {
-                                val base = amounts["CASH"]?.toDoubleOrNull() ?: 0.0
-                                val next = round2(if (base < effectiveTotal) kotlin.math.ceil(effectiveTotal / add) * add else base + add)
-                                amounts["CASH"] = String.format(Locale.US, "%.2f", next)
+                                appliedSplitNote = ""
+                                amounts.keys.forEach { amounts[it] = "" }
+                                amounts["CASH"] = String.format(Locale.US, "%.2f", noteAmt)
                             },
-                            label = { Text("+$currencySymbol$add") }
+                            label = { Text("$currencySymbol${if (noteAmt % 1.0 == 0.0) noteAmt.toLong() else String.format(Locale.US, "%.0f", noteAmt)}") }
+                        )
+                    }
+                }
+
+                if (automationSettings.hasValidUpi && liveUpiLink.isNotBlank()) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "UPI QR (${fmtMoney(currencySymbol, qrTargetAmount)})",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        TextButton(
+                            onClick = { showUpiQr = !showUpiQr },
+                            modifier = Modifier.testTag("checkout_toggle_upi_qr")
+                        ) {
+                            Icon(Icons.Rounded.QrCode2, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text(if (showUpiQr || upiEntered > 0.0) "Hide QR" else "Show QR")
+                        }
+                    }
+                    if (showUpiQr || upiEntered > 0.0) {
+                        LiveUpiQrCard(
+                            upiLink = liveUpiLink,
+                            vpa = automationSettings.upiVpa,
+                            amountLabel = fmtMoney(currencySymbol, qrTargetAmount),
+                            onMarkPaid = {
+                                amounts["UPI"] = String.format(Locale.US, "%.2f", qrTargetAmount)
+                                if (qrTargetAmount >= effectiveTotal) {
+                                    listOf("CASH", "CARD", "BANK", "CREDIT").forEach { amounts[it] = "" }
+                                }
+                                showUpiQr = false
+                            }
                         )
                     }
                 }
@@ -683,6 +792,27 @@ fun CheckoutPaymentDialog(
         }
     }
 
+    if (showSplitSheet) {
+        BillSplitSheet(
+            totalAmount = effectiveTotal,
+            cartLines = cartLines,
+            currencySymbol = currencySymbol,
+            currencyCode = currencyCode,
+            orgName = orgName,
+            automationSettings = automationSettings,
+            hasCustomerSelected = selectedCustomer != null,
+            onApplySplit = { tenders, summaryNote ->
+                amounts.keys.forEach { amounts[it] = "" }
+                tenders.forEach { t ->
+                    amounts[t.method.uppercase()] = String.format(Locale.US, "%.2f", t.amount)
+                }
+                appliedSplitNote = summaryNote
+                showSplitSheet = false
+            },
+            onDismiss = { showSplitSheet = false }
+        )
+    }
+
     if (showDiscardConfirm) {
         UnsavedChangesDialog(
             onKeepEditing = { showDiscardConfirm = false },
@@ -746,6 +876,8 @@ fun ReceiptPreviewAndPrintDialog(
     detail: SaleDetail,
     changeDue: Double,
     currencySymbol: String,
+    customerPhone: String = "",
+    defaultCountryCode: String = "91",
     onShowMessage: (String) -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -880,11 +1012,44 @@ fun ReceiptPreviewAndPrintDialog(
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                     OutlinedButton(
                         onClick = { pdfLauncher.launch("${detail.sale.invoiceNo}.pdf") },
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier.weight(1f).height(48.dp)
                     ) {
-                        Icon(Icons.Rounded.PictureAsPdf, contentDescription = null)
+                        Icon(Icons.Rounded.PictureAsPdf, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(4.dp))
-                        Text("PDF")
+                        Text("PDF", maxLines = 1)
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            if (customerPhone.isNotBlank()) {
+                                val opened = MessageDispatcher.openWhatsApp(
+                                    context = context,
+                                    phone = customerPhone,
+                                    defaultCountryCode = defaultCountryCode,
+                                    message = receiptText
+                                )
+                                if (!opened) {
+                                    onShowMessage("WhatsApp not available — opening share sheet")
+                                    val send = Intent(Intent.ACTION_SEND).apply {
+                                        type = "text/plain"
+                                        putExtra(Intent.EXTRA_SUBJECT, "Invoice ${detail.sale.invoiceNo}")
+                                        putExtra(Intent.EXTRA_TEXT, receiptText)
+                                    }
+                                    context.startActivity(Intent.createChooser(send, "Share Receipt"))
+                                }
+                            } else {
+                                val send = Intent(Intent.ACTION_SEND).apply {
+                                    type = "text/plain"
+                                    putExtra(Intent.EXTRA_SUBJECT, "Invoice ${detail.sale.invoiceNo}")
+                                    putExtra(Intent.EXTRA_TEXT, receiptText)
+                                }
+                                context.startActivity(Intent.createChooser(send, "Send via WhatsApp"))
+                            }
+                        },
+                        modifier = Modifier.weight(1f).height(48.dp).testTag("receipt_whatsapp_button")
+                    ) {
+                        Icon(Icons.Rounded.Chat, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("WhatsApp", maxLines = 1)
                     }
                     OutlinedButton(
                         onClick = {
@@ -895,11 +1060,11 @@ fun ReceiptPreviewAndPrintDialog(
                             }
                             context.startActivity(Intent.createChooser(send, "Share Receipt"))
                         },
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier.weight(1f).height(48.dp)
                     ) {
-                        Icon(Icons.Rounded.Share, contentDescription = null)
+                        Icon(Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(4.dp))
-                        Text("Share")
+                        Text("Share", maxLines = 1)
                     }
                 }
 

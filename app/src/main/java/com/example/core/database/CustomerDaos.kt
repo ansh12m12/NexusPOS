@@ -44,6 +44,12 @@ interface CustomerDao {
 
     @Query("UPDATE customers SET status = 'ARCHIVED', updated_at_ms = :updatedAtMs WHERE id = :customerId")
     suspend fun archive(customerId: String, updatedAtMs: Long)
+
+    @Query("UPDATE customers SET photo_path = :photoPath, updated_at_ms = :updatedAtMs WHERE id = :customerId")
+    suspend fun updatePhotoPath(customerId: String, photoPath: String, updatedAtMs: Long)
+
+    @Query("UPDATE customers SET overdue_charge_enabled = :enabled, updated_at_ms = :updatedAtMs WHERE id = :customerId")
+    suspend fun updateOverdueChargeEnabled(customerId: String, enabled: Boolean, updatedAtMs: Long)
 }
 
 @Dao
@@ -74,6 +80,12 @@ interface CreditLedgerDao {
 
     @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun append(entry: CreditLedgerEntity)
+
+    @Query("SELECT EXISTS(SELECT 1 FROM credit_ledger WHERE idempotency_key = :key)")
+    suspend fun existsByIdempotencyKey(key: String): Boolean
+
+    @Query("SELECT COUNT(*) FROM credit_ledger WHERE org_id = :orgId AND customer_id = :customerId AND entry_type = 'OVERDUE_CHARGE' AND created_at_ms >= :sinceMs")
+    suspend fun countOverdueChargesSince(orgId: String, customerId: String, sinceMs: Long): Int
 }
 
 @Dao
@@ -86,4 +98,10 @@ interface CreditReminderDao {
 
     @Query("UPDATE credit_reminders SET status = :status WHERE id = :reminderId")
     suspend fun updateStatus(reminderId: String, status: String)
+
+    @Query("UPDATE credit_reminders SET status = :status, error_detail = :errorDetail, sent_at_ms = :sentAtMs WHERE id = :reminderId")
+    suspend fun updateStatusDetailed(reminderId: String, status: String, errorDetail: String, sentAtMs: Long)
+
+    @Query("SELECT * FROM credit_reminders WHERE org_id = :orgId AND customer_id = :customerId AND status IN ('SENT', 'DELIVERED', 'SHARED') AND created_at_ms >= :sinceMs ORDER BY created_at_ms DESC LIMIT 1")
+    suspend fun findRecentSentForCustomer(orgId: String, customerId: String, sinceMs: Long): CreditReminderEntity?
 }

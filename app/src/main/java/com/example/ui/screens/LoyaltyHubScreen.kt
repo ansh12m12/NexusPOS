@@ -193,7 +193,12 @@ fun LoyaltyHubScreen(
                                     modifier = Modifier.fillMaxWidth()
                                 ) {
                                     Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                                            com.example.ui.components.NexusInitialAvatar(
+                                                name = cust.name,
+                                                photoPath = cust.photoPath,
+                                                size = 40.dp
+                                            )
                                             Column(modifier = Modifier.weight(1f)) {
                                                 Text(cust.name, style = MaterialTheme.typography.titleSmall)
                                                 Text(

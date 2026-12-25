@@ -73,6 +73,21 @@ class PosViewModel(
     val todayCashierSummaries: StateFlow<List<CashierSalesSummary>> = posRepo.observeTodayCashierSummaries(orgId)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
+    val quickTopProducts: StateFlow<List<ProductEntity>> = combine(
+        posRepo.observeRecentTopProductIds(orgId, 10),
+        products
+    ) { topIds, catalog ->
+        val inStock = catalog.filter { it.stockQty > 0.0 }
+        val byId = inStock.associateBy { it.id }
+        val ranked = topIds.mapNotNull { byId[it] }
+        if (ranked.isNotEmpty()) {
+            val remaining = inStock.filterNot { p -> ranked.any { it.id == p.id } }
+            (ranked + remaining).take(8)
+        } else {
+            inStock.take(8)
+        }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
     val customerBalances: StateFlow<Map<String, Double>> = custRepo.observeBalances(orgId)
         .combine(MutableStateFlow(Unit)) { list, _ -> list.associate { it.customerId to it.balance } }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyMap())
@@ -257,6 +272,7 @@ class PosViewModel(
         payments: List<PaymentTenderInput>,
         allowCreditOverride: Boolean,
         redeemPointsCount: Int = 0,
+        extraNote: String = "",
         onResult: (Result<CheckoutResult>) -> Unit
     ) {
         viewModelScope.launch {
@@ -273,6 +289,12 @@ class PosViewModel(
                 round2(baseTotals.invoiceDiscountTotal + redeemDiscount)
             } else _invoiceDiscountValue.value
 
+            val composedNotes = buildList {
+                if (_cartNotes.value.isNotBlank()) add(_cartNotes.value.trim())
+                if (extraNote.isNotBlank()) add(extraNote.trim())
+                if (redeemPointsCount > 0) add("[Redeemed $redeemPointsCount pts]")
+            }.joinToString(" · ")
+
             val result = posRepo.completeSale(
                 orgId = orgId,
                 branchId = branchId,
@@ -287,7 +309,7 @@ class PosViewModel(
                 taxInclusive = _taxInclusive.value,
                 payments = payments,
                 allowCreditOverride = allowCreditOverride,
-                notes = if (redeemPointsCount > 0) "${_cartNotes.value} [Redeemed $redeemPointsCount pts]".trim() else _cartNotes.value
+                notes = composedNotes
             )
             result.onSuccess { res ->
                 if (docType == "INVOICE" && cust != null && loyaltyRepo != null) {
@@ -380,6 +402,58 @@ class PosViewModel(
     }
 
     suspend fun loadSaleDetail(saleId: String): SaleDetail? = posRepo.getSaleDetail(saleId)
+
+    fun repeatInvoiceIntoCart(saleId: String, onMessage: (String) -> Unit) {
+        viewModelScope.launch {
+            val detail = posRepo.getSaleDetail(saleId)
+            if (detail == null) {
+                onMessage("Could not load invoice items.")
+                return@launch
+            }
+            val catalogById = products.value.associateBy { it.id }
+            var added = 0
+            var skipped = 0
+            val newLines = _cartLines.value.toMutableList()
+            for (item in detail.items) {
+                val live = catalogById[item.productId]
+                if (live == null || live.stockQty <= 0.0) {
+                    skipped++
+                    continue
+                }
+                val qty = item.qty.coerceAtLeast(1.0)
+                val idx = newLines.indexOfFirst { it.productId == live.id }
+                if (idx >= 0) {
+                    val old = newLines[idx]
+                    newLines[idx] = old.copy(qty = old.qty + qty, maxAvailableStock = live.stockQty)
+                } else {
+                    newLines.add(
+                        CartLine(
+                            productId = live.id,
+                            productName = live.name,
+                            sku = live.sku,
+                            hsnCode = live.hsnCode,
+                            unit = live.unit,
+                            qty = qty,
+                            unitCost = live.purchasePrice,
+                            unitPrice = live.sellingPrice,
+                            taxRatePercent = live.taxRatePercent,
+                            maxAvailableStock = live.stockQty
+                        )
+                    )
+                }
+                added++
+            }
+            _cartLines.value = newLines
+            if (detail.sale.customerId.isNotBlank()) {
+                customers.value.firstOrNull { it.id == detail.sale.customerId }?.let { selectCustomer(it) }
+            }
+            when {
+                added == 0 -> onMessage("No items from ${detail.sale.invoiceNo} are currently in stock.")
+                skipped > 0 -> onMessage("Added $added item(s) to cart ($skipped out of stock).")
+                else -> onMessage("Repeated ${detail.sale.invoiceNo} ($added items added to cart).")
+            }
+        }
+    }
 
     fun convertToInvoice(
         branchId: String,

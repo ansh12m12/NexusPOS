@@ -1,6 +1,7 @@
 package com.example.core.data
 
 import androidx.room.withTransaction
+import com.example.core.automation.OverdueChargePreview
 import com.example.core.database.AuditLogEntity
 import com.example.core.database.CreditLedgerEntity
 import com.example.core.database.CreditReminderEntity
@@ -28,8 +29,16 @@ data class CustomerInput(
     val defaultDiscountPercent: Double = 0.0,
     val defaultDueDays: Int = 15,
     val reminderConsent: Boolean = true,
+    val photoPath: String = "",
+    val overdueChargeEnabled: Boolean = true,
     val openingBalance: Double = 0.0,
     val notes: String = ""
+)
+
+data class OverduePostSummary(
+    val postedCount: Int,
+    val skippedCount: Int,
+    val totalCharged: Double
 )
 
 fun normalizePhoneDigits(raw: String): String = raw.filter { it.isDigit() }
@@ -235,6 +244,8 @@ class CustomerRepository(private val db: RetailCoreDatabase) {
                     defaultDiscountPercent = input.defaultDiscountPercent,
                     defaultDueDays = input.defaultDueDays,
                     reminderConsent = input.reminderConsent,
+                    photoPath = input.photoPath,
+                    overdueChargeEnabled = input.overdueChargeEnabled,
                     notes = input.notes.trim(),
                     status = "ACTIVE",
                     createdAtMs = now,
@@ -294,6 +305,8 @@ class CustomerRepository(private val db: RetailCoreDatabase) {
                     defaultDiscountPercent = input.defaultDiscountPercent,
                     defaultDueDays = input.defaultDueDays,
                     reminderConsent = input.reminderConsent,
+                    photoPath = input.photoPath,
+                    overdueChargeEnabled = input.overdueChargeEnabled,
                     notes = input.notes.trim(),
                     updatedAtMs = now
                 )
@@ -524,14 +537,136 @@ class CustomerRepository(private val db: RetailCoreDatabase) {
         }
     }
 
+    suspend fun updateCustomerPhoto(
+        orgId: String,
+        branchId: String,
+        actor: EmployeeEntityProxy,
+        customerId: String,
+        photoPath: String
+    ): Result<Unit> = runGuarded {
+        requirePermission(actor.role, Permission.CREDIT_SALE_AND_COLLECT)
+        val now = System.currentTimeMillis()
+        db.withTransaction {
+            db.customerDao().updatePhotoPath(customerId, photoPath, now)
+            appendAudit(
+                orgId, branchId, actor,
+                if (photoPath.isBlank()) "CUSTOMER_PHOTO_REMOVED" else "CUSTOMER_PHOTO_UPDATED",
+                "CUSTOMER", customerId,
+                if (photoPath.isBlank()) "Removed profile photo" else "Updated profile photo",
+                now
+            )
+        }
+    }
+
+    suspend fun setCustomerOverdueChargeEnabled(
+        orgId: String,
+        branchId: String,
+        actor: EmployeeEntityProxy,
+        customerId: String,
+        enabled: Boolean
+    ): Result<Unit> = runGuarded {
+        requirePermission(actor.role, Permission.CREDIT_LIMIT_OVERRIDE)
+        val now = System.currentTimeMillis()
+        db.withTransaction {
+            val cust = db.customerDao().getById(customerId) ?: error("Customer not found.")
+            db.customerDao().updateOverdueChargeEnabled(customerId, enabled, now)
+            appendAudit(
+                orgId, branchId, actor, "OVERDUE_TOGGLE_UPDATED", "CUSTOMER", customerId,
+                "Overdue charges ${if (enabled) "enabled" else "exempted"} for ${cust.name}", now
+            )
+        }
+    }
+
+    /**
+     * Atomically appends immutable `OVERDUE_CHARGE` debit rows for each eligible preview.
+     * Protected by unique `OVERDUE:<customerId>:<cycleKey>` idempotency keys so the same
+     * billing cycle can never be double-charged.
+     */
+    suspend fun postOverdueChargesBatch(
+        orgId: String,
+        branchId: String,
+        actor: EmployeeEntityProxy,
+        previews: List<OverdueChargePreview>,
+        currencySymbol: String = "₹",
+        createdAtMs: Long = System.currentTimeMillis()
+    ): Result<OverduePostSummary> = runGuarded {
+        requirePermission(actor.role, Permission.CREDIT_LIMIT_OVERRIDE)
+        var posted = 0
+        var skipped = 0
+        var total = 0.0
+        db.withTransaction {
+            for (p in previews) {
+                if (!p.canPost) {
+                    skipped++
+                    continue
+                }
+                val freshCustomer = db.customerDao().getById(p.customer.id)
+                if (freshCustomer == null || !freshCustomer.overdueChargeEnabled) {
+                    skipped++
+                    continue
+                }
+                if (db.creditLedgerDao().existsByIdempotencyKey(p.idempotencyKey)) {
+                    skipped++
+                    continue
+                }
+                val capNote = if (p.wasCapped) " (capped)" else ""
+                val note = "Late fee [${p.cycleKey}] · ${p.daysPastDue}d past due$capNote: " +
+                    "flat $currencySymbol${String.format(java.util.Locale.US, "%.2f", p.flatComponent)} + " +
+                    "% $currencySymbol${String.format(java.util.Locale.US, "%.2f", p.percentComponent)}"
+                db.creditLedgerDao().append(
+                    CreditLedgerEntity(
+                        id = "cl_${UUID.randomUUID().toString().replace("-", "").take(14)}",
+                        idempotencyKey = p.idempotencyKey,
+                        orgId = orgId,
+                        branchId = branchId,
+                        customerId = freshCustomer.id,
+                        customerName = freshCustomer.name,
+                        entryType = "OVERDUE_CHARGE",
+                        refId = p.cycleKey,
+                        debit = p.cappedTotal,
+                        credit = 0.0,
+                        paymentMode = "",
+                        dueDateMs = 0L,
+                        note = note,
+                        employeeId = actor.id,
+                        employeeName = actor.displayName,
+                        createdAtMs = createdAtMs
+                    )
+                )
+                appendAudit(
+                    orgId, branchId, actor, "OVERDUE_CHARGE_POSTED", "CUSTOMER", freshCustomer.id,
+                    "Charged $currencySymbol${String.format(java.util.Locale.US, "%.2f", p.cappedTotal)} (${p.cycleKey}) to ${freshCustomer.name}",
+                    createdAtMs
+                )
+                posted++
+                total += p.cappedTotal
+            }
+        }
+        OverduePostSummary(postedCount = posted, skippedCount = skipped, totalCharged = total)
+    }
+
+    suspend fun findRecentSentReminder(
+        orgId: String,
+        customerId: String,
+        cooldownHours: Int,
+        nowMs: Long = System.currentTimeMillis()
+    ): CreditReminderEntity? {
+        val sinceMs = nowMs - cooldownHours.coerceAtLeast(1).toLong() * 3_600_000L
+        return db.creditReminderDao().findRecentSentForCustomer(orgId, customerId, sinceMs)
+    }
+
     suspend fun queueReminder(
         orgId: String,
         customer: CustomerEntity,
         amountDue: Double,
         message: String,
-        channel: String = "SHARE"
+        channel: String = "SHARE",
+        upiLink: String = "",
+        status: String = "QUEUED",
+        errorDetail: String = "",
+        sentAtMs: Long = 0L
     ): Result<CreditReminderEntity> = runGuarded {
-        require(amountDue > 0.0) { "Customer has no outstanding due to remind." }
+        require(amountDue > 0.0 || channel.startsWith("RECEIPT")) { "Customer has no outstanding due to remind." }
         val now = System.currentTimeMillis()
         val reminder = CreditReminderEntity(
             id = "rem_${UUID.randomUUID().toString().replace("-", "").take(12)}",
@@ -542,7 +677,10 @@ class CustomerRepository(private val db: RetailCoreDatabase) {
             amountDue = amountDue,
             message = message.trim(),
             channel = channel,
-            status = "QUEUED",
+            status = status,
+            upiLink = upiLink,
+            errorDetail = errorDetail,
+            sentAtMs = sentAtMs,
             scheduledAtMs = now,
             createdAtMs = now
         )
@@ -554,16 +692,26 @@ class CustomerRepository(private val db: RetailCoreDatabase) {
         db.creditReminderDao().updateStatus(reminderId, status)
     }
 
+    suspend fun updateReminderStatusDetailed(
+        reminderId: String,
+        status: String,
+        errorDetail: String = "",
+        sentAtMs: Long = if (status == "SENT" || status == "DELIVERED" || status == "SHARED") System.currentTimeMillis() else 0L
+    ) {
+        db.creditReminderDao().updateStatusDetailed(reminderId, status, errorDetail, sentAtMs)
+    }
+
     suspend fun exportCustomersCsv(orgId: String): String {
         val customers = db.customerDao().getAllActive(orgId)
         val sb = StringBuilder()
-        sb.appendLine("name,customerCode,phone,email,segment,creditLimit,discountPercent,dueDays,gstin,address")
+        sb.appendLine("name,customerCode,phone,email,segment,creditLimit,discountPercent,dueDays,gstin,address,overdueChargeEnabled")
         customers.forEach { c ->
             sb.appendLine(
                 listOf(
                     csvEsc(c.name), csvEsc(c.customerCode), csvEsc(c.phone),
                     csvEsc(c.email), csvEsc(c.segment), c.creditLimit,
-                    c.defaultDiscountPercent, c.defaultDueDays, csvEsc(c.gstin), csvEsc(c.address)
+                    c.defaultDiscountPercent, c.defaultDueDays, csvEsc(c.gstin),
+                    csvEsc(c.address), c.overdueChargeEnabled
                 ).joinToString(",")
             )
         }
@@ -603,7 +751,8 @@ class CustomerRepository(private val db: RetailCoreDatabase) {
                 defaultDiscountPercent = cols.getOrNull(6)?.toDoubleOrNull() ?: 0.0,
                 defaultDueDays = cols.getOrNull(7)?.toIntOrNull() ?: 15,
                 gstin = cols.getOrNull(8).orEmpty().trim(),
-                address = cols.getOrNull(9).orEmpty().trim()
+                address = cols.getOrNull(9).orEmpty().trim(),
+                overdueChargeEnabled = cols.getOrNull(10)?.toBooleanStrictOrNull() ?: true
             )
             if (saveCustomer(orgId, branchId, actor, input).isSuccess) imported++
         }

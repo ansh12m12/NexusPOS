@@ -28,6 +28,8 @@ data class CustomerEntity(
     @ColumnInfo(name = "default_discount_percent") val defaultDiscountPercent: Double = 0.0,
     @ColumnInfo(name = "default_due_days") val defaultDueDays: Int = 15,
     @ColumnInfo(name = "reminder_consent") val reminderConsent: Boolean = true,
+    @ColumnInfo(name = "photo_path") val photoPath: String = "",
+    @ColumnInfo(name = "overdue_charge_enabled") val overdueChargeEnabled: Boolean = true,
     val notes: String = "",
     val status: String = "ACTIVE", // ACTIVE, ARCHIVED
     @ColumnInfo(name = "created_at_ms") val createdAtMs: Long,
@@ -68,7 +70,8 @@ data class CreditLedgerEntity(
 
 /**
  * Honest reminder queue — never fakes "DELIVERED".
- * Tracks QUEUED -> SHARED_INTENT (opened Android share sheet) or DISMISSED.
+ * Tracks QUEUED -> SENDING -> SENT / DELIVERED (via SmsManager receiver),
+ * SHARED (opened WhatsApp/share sheet), FAILED (with errorDetail), or DISMISSED.
  */
 @Entity(
     tableName = "credit_reminders",
@@ -85,8 +88,11 @@ data class CreditReminderEntity(
     val phone: String = "",
     @ColumnInfo(name = "amount_due") val amountDue: Double,
     val message: String,
-    val channel: String = "SHARE", // SHARE, WHATSAPP_INTENT, SMS_INTENT
-    val status: String = "QUEUED", // QUEUED, SHARED, DISMISSED
+    val channel: String = "SHARE", // SHARE, WHATSAPP_INTENT, SMS_AUTO, SMS_INTENT, RECEIPT_WA, RECEIPT_SMS
+    val status: String = "QUEUED", // QUEUED, SENDING, SENT, DELIVERED, FAILED, SHARED, DISMISSED
+    @ColumnInfo(name = "upi_link") val upiLink: String = "",
+    @ColumnInfo(name = "error_detail") val errorDetail: String = "",
+    @ColumnInfo(name = "sent_at_ms") val sentAtMs: Long = 0L,
     @ColumnInfo(name = "scheduled_at_ms") val scheduledAtMs: Long,
     @ColumnInfo(name = "created_at_ms") val createdAtMs: Long
 )

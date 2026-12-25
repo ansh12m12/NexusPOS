@@ -15,7 +15,38 @@
 .cxx
 local.properties
 .env
+.env.*
+!.env.example
+
+# Signing keys & keystores (never commit)
 debug.keystore
+debug.keystore.base64
+*.jks
+*.keystore
+*.p12
+*.pem
+*.key
+
+# Firebase client & admin credentials (use GitHub Secrets / CI injection)
+google-services.json
+app/google-services.json
+app/src/main/res/values/firebase_applet_config.xml
+*firebase-adminsdk*.json
+*firebase-secret*.json
+*service-account*.json
+*service_account*.json
+*credentials*.json
+
+# Local runtime data & generated artifacts
+.build-outputs/
+*.apk
+*.aab
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
+customer_photos/
+
 .android-preview/
 *-debug.log
-

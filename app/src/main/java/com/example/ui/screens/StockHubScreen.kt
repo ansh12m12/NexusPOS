@@ -26,6 +26,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Archive
+import androidx.compose.material.icons.rounded.Chat
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Inventory2
@@ -113,6 +114,7 @@ fun StockHubScreen(
     org: OrganisationEntity,
     branch: BranchEntity?,
     actor: EmployeeEntity,
+    defaultCountryCode: String = "91",
     onShowMessage: (String) -> Unit
 ) {
     val context = LocalContext.current
@@ -161,6 +163,8 @@ fun StockHubScreen(
     var adjustingProduct by remember { mutableStateOf<ProductEntity?>(null) }
     var labelProduct by remember { mutableStateOf<ProductEntity?>(null) }
     var archiveTarget by remember { mutableStateOf<ProductEntity?>(null) }
+    var showRestockSheet by remember { mutableStateOf(false) }
+    var restockSupplierId by remember { mutableStateOf<String?>(null) }
 
     val expiringIds by remember(expiringProducts) {
         derivedStateOf { expiringProducts.map { it.id }.toSet() }
@@ -315,10 +319,13 @@ fun StockHubScreen(
                         modifier = Modifier.weight(1f)
                     )
                     StockQuickTile(
-                        label = "History",
-                        icon = Icons.Rounded.LocalOffer,
-                        onClick = { selectedTab = 1 },
-                        modifier = Modifier.weight(1f)
+                        label = "Restock",
+                        icon = Icons.Rounded.Chat,
+                        onClick = {
+                            restockSupplierId = null
+                            showRestockSheet = true
+                        },
+                        modifier = Modifier.weight(1f).testTag("stock_quick_restock_tile")
                     )
                 }
             }
@@ -627,6 +634,10 @@ fun StockHubScreen(
                                 onSaveSupplier = { vm.saveSupplier(branchId, actor, it) },
                                 onRecordPayment = { sup, amt, mode, note ->
                                     vm.recordSupplierPayment(branchId, actor, sup, amt, mode, note)
+                                },
+                                onSendRestock = { supId ->
+                                    restockSupplierId = supId
+                                    showRestockSheet = true
                                 }
                             )
                         }
@@ -755,6 +766,25 @@ fun StockHubScreen(
             },
             dismissButton = {
                 TextButton(onClick = { archiveTarget = null }) { Text("Cancel") }
+            }
+        )
+    }
+
+    if (showRestockSheet) {
+        SupplierRestockSheet(
+            shopName = org.businessName,
+            products = products,
+            suppliers = suppliers,
+            currencySymbol = currencySymbol,
+            defaultCountryCode = defaultCountryCode,
+            initialSupplierId = restockSupplierId,
+            onSaveDraftPo = { sup, lines, notes ->
+                vm.createPurchaseOrder(branchId, branchCode, actor, sup, lines, notes)
+            },
+            onShowMessage = onShowMessage,
+            onDismiss = {
+                showRestockSheet = false
+                restockSupplierId = null
             }
         )
     }

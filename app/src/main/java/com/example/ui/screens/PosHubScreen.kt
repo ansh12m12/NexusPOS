@@ -31,6 +31,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.FlashOn
 import androidx.compose.material.icons.rounded.LocalOffer
 import androidx.compose.material.icons.rounded.PauseCircleOutline
 import androidx.compose.material.icons.rounded.PersonAdd
@@ -39,6 +40,7 @@ import androidx.compose.material.icons.rounded.QrCodeScanner
 import androidx.compose.material.icons.rounded.Restaurant
 import androidx.compose.material.icons.rounded.ReceiptLong
 import androidx.compose.material.icons.rounded.Remove
+import androidx.compose.material.icons.rounded.Replay
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.ShoppingCart
 import androidx.compose.material.icons.rounded.Undo
@@ -74,6 +76,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.core.config.AutomationSettings
 import com.example.core.config.FeatureFlags
 import com.example.core.data.CartLine
 import com.example.core.data.CartTotals
@@ -123,10 +126,12 @@ fun PosHubScreen(
     selectedOrderType: String = "DINE_IN",
     onSelectOrderType: (String) -> Unit = {},
     onOpenTables: () -> Unit = {},
-    onSendKot: (List<CartLine>) -> Unit = {}
+    onSendKot: (List<CartLine>) -> Unit = {},
+    automationSettings: AutomationSettings = AutomationSettings()
 ) {
     val haptic = LocalHapticFeedback.current
     val products by vm.products.collectAsStateWithLifecycle()
+    val quickTopProducts by vm.quickTopProducts.collectAsStateWithLifecycle()
     val categories by vm.categories.collectAsStateWithLifecycle()
     val customers by vm.customers.collectAsStateWithLifecycle()
     val customerBalances by vm.customerBalances.collectAsStateWithLifecycle()
@@ -175,6 +180,7 @@ fun PosHubScreen(
     var showCustomerPicker by remember { mutableStateOf(false) }
     var showCheckout by remember { mutableStateOf(false) }
     var showHeldBills by remember { mutableStateOf(false) }
+    var showHoldNoteDialog by remember { mutableStateOf(false) }
     var convertSource by remember { mutableStateOf<SaleEntity?>(null) }
     var returnDetail by remember { mutableStateOf<SaleDetail?>(null) }
 
@@ -270,6 +276,7 @@ fun PosHubScreen(
                             selectedCategory = selectedCategory,
                             onCategorySelect = { selectedCategory = it },
                             products = filteredProducts,
+                            topProducts = quickTopProducts,
                             cartQtyMap = cartLines.associate { it.productId to it.qty },
                             currencySymbol = currencySymbol,
                             heldCount = heldBills.size,
@@ -300,12 +307,7 @@ fun PosHubScreen(
                             onStepQty = { line, delta -> vm.updateLineQty(line.productId, line.qty + delta) },
                             onRemoveLine = { vm.removeLine(it.productId) },
                             onOpenDiscount = { showDiscountDialog = true },
-                            onHold = {
-                                vm.holdCurrentBill(branchId, actor, "") { res ->
-                                    res.onSuccess { onShowMessage("Bill held (${it.label})") }
-                                        .onFailure { onShowMessage(it.message ?: "Could not hold bill") }
-                                }
-                            },
+                            onHold = { showHoldNoteDialog = true },
                             onClear = vm::clearCart,
                             onCheckout = { showCheckout = true },
                             modifier = Modifier.weight(0.95f).fillMaxHeight()
@@ -324,6 +326,7 @@ fun PosHubScreen(
                             selectedCategory = selectedCategory,
                             onCategorySelect = { selectedCategory = it },
                             products = filteredProducts,
+                            topProducts = quickTopProducts,
                             cartQtyMap = cartLines.associate { it.productId to it.qty },
                             currencySymbol = currencySymbol,
                             heldCount = heldBills.size,
@@ -376,6 +379,12 @@ fun PosHubScreen(
                 canReturn = canReturn,
                 currencySymbol = currencySymbol,
                 onViewReceipt = { vm.openReceipt(it.id) },
+                onRepeatInvoice = { inv ->
+                    vm.repeatInvoiceIntoCart(inv.id) { msg ->
+                        onShowMessage(msg)
+                        selectedTab = 0
+                    }
+                },
                 onOpenReturn = { inv ->
                     scope.launch {
                         returnDetail = vm.loadSaleDetail(inv.id)
@@ -418,12 +427,8 @@ fun PosHubScreen(
                         onRemoveLine = { vm.removeLine(it.productId) },
                         onOpenDiscount = { showDiscountDialog = true },
                         onHold = {
-                            vm.holdCurrentBill(branchId, actor, "") { res ->
-                                res.onSuccess {
-                                    showCartModal = false
-                                    onShowMessage("Bill held (${it.label})")
-                                }.onFailure { onShowMessage(it.message ?: "Could not hold bill") }
-                            }
+                            showCartModal = false
+                            showHoldNoteDialog = true
                         },
                         onClear = vm::clearCart,
                         onCheckout = {
@@ -509,6 +514,20 @@ fun PosHubScreen(
             minRedeemPoints = cfg?.minRedeemPoints ?: 10,
             maxRedeemablePoints = maxRedeem,
             pointValue = cfg?.redeemValuePerPoint ?: 1.0,
+            automationSettings = automationSettings,
+            orgName = org.businessName,
+            currencyCode = org.currencyCode,
+            cartLines = cartTotals.lines,
+            onConfirmWithNote = { docType, payments, overrideCredit, redeemPts, splitNote ->
+                vm.checkout(branchId, branchCode, actor, docType, payments, overrideCredit, redeemPts, splitNote) { res ->
+                    res.onSuccess {
+                        showCheckout = false
+                        onShowMessage("${it.detail.sale.invoiceNo} saved!")
+                    }.onFailure {
+                        onShowMessage(it.message ?: "Checkout failed.")
+                    }
+                }
+            },
             onConfirm = { docType, payments, overrideCredit, redeemPts ->
                 vm.checkout(branchId, branchCode, actor, docType, payments, overrideCredit, redeemPts) { res ->
                     res.onSuccess {
@@ -523,6 +542,23 @@ fun PosHubScreen(
         )
     }
 
+    if (showHoldNoteDialog && cartLines.isNotEmpty()) {
+        HoldBillNoteDialog(
+            defaultLabel = selectedCustomer?.name ?: "Counter Hold",
+            onHold = { label ->
+                vm.holdCurrentBill(branchId, actor, label) { res ->
+                    res.onSuccess {
+                        showHoldNoteDialog = false
+                        onShowMessage("Bill held (${it.label})")
+                    }.onFailure {
+                        onShowMessage(it.message ?: "Could not hold bill")
+                    }
+                }
+            },
+            onDismiss = { showHoldNoteDialog = false }
+        )
+    }
+
     convertSource?.let { doc ->
         val cust = customers.firstOrNull { it.id == doc.customerId }
         val bal = cust?.let { customerBalances[it.id] ?: 0.0 } ?: 0.0
@@ -533,6 +569,9 @@ fun PosHubScreen(
             canOverrideCreditLimit = canOverrideCredit,
             allowDocumentModeSwitch = false,
             currencySymbol = currencySymbol,
+            automationSettings = automationSettings,
+            orgName = org.businessName,
+            currencyCode = org.currencyCode,
             onConfirm = { _, payments, overrideCredit, _ ->
                 vm.convertToInvoice(branchId, branchCode, actor, doc.id, payments, overrideCredit) { res ->
                     res.onSuccess {
@@ -561,11 +600,14 @@ fun PosHubScreen(
     }
 
     activeReceipt?.let { detail ->
+        val matchedCustPhone = customers.firstOrNull { it.id == detail.sale.customerId }?.phone.orEmpty()
         ReceiptPreviewAndPrintDialog(
             org = org,
             detail = detail,
             changeDue = lastChangeDue,
             currencySymbol = currencySymbol,
+            customerPhone = matchedCustPhone,
+            defaultCountryCode = automationSettings.defaultCountryCode,
             onShowMessage = onShowMessage,
             onDismiss = vm::closeReceipt
         )
@@ -599,6 +641,7 @@ private fun CatalogPane(
     selectedCategory: String,
     onCategorySelect: (String) -> Unit,
     products: List<ProductEntity>,
+    topProducts: List<ProductEntity> = emptyList(),
     cartQtyMap: Map<String, Double>,
     currencySymbol: String,
     heldCount: Int,
@@ -693,6 +736,65 @@ private fun CatalogPane(
                     label = { Text(cat) },
                     shape = RoundedCornerShape(50)
                 )
+            }
+        }
+
+        if (searchQuery.isBlank() && selectedCategory == "ALL" && topProducts.isNotEmpty()) {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Icon(
+                        Icons.Rounded.FlashOn,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Text(
+                        text = "Quick Add · Frequent",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.horizontalScroll(rememberScrollState())
+                ) {
+                    topProducts.forEach { tp ->
+                        val qty = cartQtyMap[tp.id] ?: 0.0
+                        Surface(
+                            onClick = { onAddProduct(tp) },
+                            shape = RoundedCornerShape(12.dp),
+                            color = if (qty > 0.0) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
+                            border = BorderStroke(
+                                1.dp,
+                                if (qty > 0.0) MaterialTheme.colorScheme.primary else semantics.borderSubtle
+                            ),
+                            modifier = Modifier.height(48.dp).testTag("pos_quick_add_${tp.sku}")
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Text(
+                                    text = tp.name,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = if (qty > 0.0) "×${trimPosQty(qty)}" else fmtMoney(currencySymbol, tp.sellingPrice),
+                                    style = MaterialTheme.typography.labelSmall.merge(TabularNumberStyle),
+                                    color = if (qty > 0.0) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
+                }
             }
         }
 
@@ -995,6 +1097,7 @@ private fun InvoicesHistoryList(
     canReturn: Boolean,
     currencySymbol: String,
     onViewReceipt: (SaleEntity) -> Unit,
+    onRepeatInvoice: (SaleEntity) -> Unit,
     onOpenReturn: (SaleEntity) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -1060,17 +1163,25 @@ private fun InvoicesHistoryList(
                                 }
                             }
                         }
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                             TextButton(onClick = { onViewReceipt(inv) }) {
                                 Icon(Icons.Rounded.ReceiptLong, contentDescription = null, modifier = Modifier.size(16.dp))
                                 Spacer(Modifier.width(4.dp))
-                                Text("Receipt / PDF")
+                                Text("Receipt")
+                            }
+                            TextButton(
+                                onClick = { onRepeatInvoice(inv) },
+                                modifier = Modifier.testTag("invoice_repeat_${inv.invoiceNo}")
+                            ) {
+                                Icon(Icons.Rounded.Replay, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text("Repeat")
                             }
                             if (canReturn && (inv.status == "COMPLETED" || inv.status == "PARTIAL_RETURN")) {
                                 TextButton(onClick = { onOpenReturn(inv) }) {
                                     Icon(Icons.Rounded.Undo, contentDescription = null, tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(16.dp))
                                     Spacer(Modifier.width(4.dp))
-                                    Text("Return / Void", color = MaterialTheme.colorScheme.error)
+                                    Text("Return", color = MaterialTheme.colorScheme.error)
                                 }
                             }
                         }

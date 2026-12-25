@@ -27,7 +27,10 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AccountBalanceWallet
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AddCard
+import androidx.compose.material.icons.rounded.Campaign
+import androidx.compose.material.icons.rounded.Chat
 import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.Gavel
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.Payments
 import androidx.compose.material.icons.rounded.ReceiptLong
@@ -66,6 +69,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
+import com.example.core.automation.OverdueChargeCalculator
+import com.example.core.automation.OverdueChargePreview
+import com.example.core.config.AutomationSettings
 import com.example.core.data.CreditAgeingCalculator
 import com.example.core.database.BranchEntity
 import com.example.core.database.CustomerEntity
@@ -105,6 +111,8 @@ fun CustomersHubScreen(
     org: OrganisationEntity,
     branch: BranchEntity?,
     actor: EmployeeEntity,
+    automationSettings: AutomationSettings = AutomationSettings(),
+    onOpenSettings: () -> Unit = {},
     onShowMessage: (String) -> Unit
 ) {
     val context = LocalContext.current
@@ -126,6 +134,7 @@ fun CustomersHubScreen(
     val totalReceivables by vm.totalReceivables.collectAsStateWithLifecycle()
     val overallAgeing by vm.overallAgeing.collectAsStateWithLifecycle()
     val ageingMap by vm.customerAgeingMap.collectAsStateWithLifecycle()
+    val allLedgerAsc by vm.allLedgerAsc.collectAsStateWithLifecycle()
     val reminders by vm.reminders.collectAsStateWithLifecycle()
     val vmMessage by vm.message.collectAsStateWithLifecycle()
 
@@ -159,6 +168,11 @@ fun CustomersHubScreen(
     var paymentTarget by remember { mutableStateOf<CustomerEntity?>(null) }
     var adjustTarget by remember { mutableStateOf<CustomerEntity?>(null) }
     var pendingPdfCustomer by remember { mutableStateOf<CustomerEntity?>(null) }
+    var requestTarget by remember { mutableStateOf<CustomerEntity?>(null) }
+    var showBatchRequest by remember { mutableStateOf(false) }
+    var showBatchOverdue by remember { mutableStateOf(false) }
+    var singleOverdueTarget by remember { mutableStateOf<CustomerEntity?>(null) }
+    var receiptShareData by remember { mutableStateOf<Triple<CustomerEntity, Double, Pair<String, Double>>?>(null) }
 
     val filteredCustomers by remember(customers, searchQuery, filterMode, balances, ageingMap) {
         derivedStateOf {
@@ -253,20 +267,20 @@ fun CustomersHubScreen(
     }
 
     fun launchShareReminder(customer: CustomerEntity, amountDue: Double, reminderIdToMark: String? = null) {
-        val text = "Hello ${customer.name}, friendly reminder from ${org.businessName}: your current credit balance is $currencySymbol${String.format(Locale.getDefault(), "%.2f", amountDue)}. Thank you for shopping with us!"
-        val intent = Intent(Intent.ACTION_SEND).apply {
-            type = "text/plain"
-            putExtra(Intent.EXTRA_TEXT, text)
-        }
-        try {
-            context.startActivity(Intent.createChooser(intent, "Send Payment Reminder"))
-            if (reminderIdToMark != null) {
-                vm.updateReminderStatus(reminderIdToMark, "SHARED")
-            } else {
-                vm.queueReminder(customer, amountDue, text, "SHARE")
+        if (reminderIdToMark != null) {
+            val text = "Hello ${customer.name}, friendly reminder from ${org.businessName}: your current credit balance is $currencySymbol${String.format(Locale.getDefault(), "%.2f", amountDue)}. Thank you for shopping with us!"
+            val intent = Intent(Intent.ACTION_SEND).apply {
+                type = "text/plain"
+                putExtra(Intent.EXTRA_TEXT, text)
             }
-        } catch (e: Exception) {
-            onShowMessage("Unable to open share sheet: ${e.message}")
+            try {
+                context.startActivity(Intent.createChooser(intent, "Send Payment Reminder"))
+                vm.updateReminderStatusDetailed(reminderIdToMark, "SHARED")
+            } catch (e: Exception) {
+                onShowMessage("Unable to open share sheet: ${e.message}")
+            }
+        } else {
+            requestTarget = customer
         }
     }
 
@@ -323,6 +337,29 @@ fun CustomersHubScreen(
                         style = MaterialTheme.typography.displayLarge.copy(fontWeight = FontWeight.Bold),
                         color = if (totalReceivables > 0.01) semantics.warning else semantics.success
                     )
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OutlinedButton(
+                            onClick = { showBatchRequest = true },
+                            modifier = Modifier.weight(1f).testTag("customers_batch_remind_button")
+                        ) {
+                            Icon(Icons.Rounded.Campaign, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Batch Remind", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                        if (canOverride) {
+                            OutlinedButton(
+                                onClick = { showBatchOverdue = true },
+                                modifier = Modifier.weight(1f).testTag("customers_overdue_fees_button")
+                            ) {
+                                Icon(Icons.Rounded.Gavel, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text("Overdue Fees", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                        }
+                    }
                 }
             }
 
@@ -408,7 +445,8 @@ fun CustomersHubScreen(
                                         currencySymbol = currencySymbol,
                                         onOpenLedger = { profileCustomer = cust },
                                         onCollectClick = { paymentTarget = cust },
-                                        onCreditSaleClick = { creditSaleTarget = cust }
+                                        onCreditSaleClick = { creditSaleTarget = cust },
+                                        onRequestClick = { requestTarget = cust }
                                     )
                                 }
                             }
@@ -524,7 +562,7 @@ fun CustomersHubScreen(
                                 Row(modifier = Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     Icon(Icons.Rounded.NotificationsActive, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
                                     Text(
-                                        "Reminders open your device share sheet (WhatsApp/SMS). Status records QUEUED or SHARED — delivery is never faked.",
+                                        "Auto SMS tracks real SENDING / SENT / DELIVERED / FAILED statuses from Android. WhatsApp & Share record SHARED honestly.",
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
@@ -533,10 +571,20 @@ fun CustomersHubScreen(
                         }
                         if (reminders.isEmpty()) {
                             item {
-                                EmptyHintCard("No payment reminders queued yet. Use 'Remind' on any customer with an outstanding balance.")
+                                EmptyHintCard("No payment reminders yet. Tap 'Request' on any customer or use 'Batch Remind'.")
                             }
                         } else {
                             items(reminders, key = { it.id }) { rem ->
+                                val statusColor = when (rem.status) {
+                                    "SENT", "DELIVERED", "SHARED" -> MaterialTheme.colorScheme.primaryContainer
+                                    "FAILED" -> MaterialTheme.colorScheme.errorContainer
+                                    else -> MaterialTheme.colorScheme.tertiaryContainer
+                                }
+                                val statusTextColor = when (rem.status) {
+                                    "SENT", "DELIVERED", "SHARED" -> MaterialTheme.colorScheme.onPrimaryContainer
+                                    "FAILED" -> MaterialTheme.colorScheme.onErrorContainer
+                                    else -> MaterialTheme.colorScheme.onTertiaryContainer
+                                }
                                 Surface(
                                     shape = MaterialTheme.shapes.medium,
                                     color = MaterialTheme.colorScheme.surface,
@@ -548,17 +596,20 @@ fun CustomersHubScreen(
                                             Text(rem.customerName, style = MaterialTheme.typography.titleSmall)
                                             Surface(
                                                 shape = RoundedCornerShape(50),
-                                                color = if (rem.status == "SHARED") MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.tertiaryContainer
+                                                color = statusColor
                                             ) {
                                                 Text(
-                                                    rem.status,
+                                                    "${rem.channel.replace("_INTENT", "").replace("_", " ")} · ${rem.status}",
                                                     style = MaterialTheme.typography.labelSmall,
-                                                    color = if (rem.status == "SHARED") MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onTertiaryContainer,
+                                                    color = statusTextColor,
                                                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
                                                 )
                                             }
                                         }
                                         Text(rem.message, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        if (rem.errorDetail.isNotBlank()) {
+                                            Text(rem.errorDetail, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error)
+                                        }
                                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                                             Text(dateFmt.format(Date(rem.createdAtMs)), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                             Row {
@@ -616,26 +667,31 @@ fun CustomersHubScreen(
     }
 
     profileCustomer?.let { cust ->
+        val freshCust = customers.firstOrNull { it.id == cust.id } ?: cust
         CustomerProfileLedgerDialog(
-            customer = cust,
+            customer = freshCust,
             currencySymbol = currencySymbol,
             canOverride = canOverride,
-            ledgerFlow = vm.observeCustomerLedger(cust.id),
-            onCreditSaleClick = { creditSaleTarget = cust },
-            onPaymentClick = { paymentTarget = cust },
-            onAdjustClick = { adjustTarget = cust },
+            ledgerFlow = vm.observeCustomerLedger(freshCust.id),
+            onCreditSaleClick = { creditSaleTarget = freshCust },
+            onPaymentClick = { paymentTarget = freshCust },
+            onAdjustClick = { adjustTarget = freshCust },
             onEditClick = {
-                editingCustomer = cust
+                editingCustomer = freshCust
                 showEditor = true
             },
             onArchiveClick = {
-                vm.archiveCustomer(branchId, actor, cust) { profileCustomer = null }
+                vm.archiveCustomer(branchId, actor, freshCust) { profileCustomer = null }
             },
             onExportPdfClick = {
-                pendingPdfCustomer = cust
-                pdfLauncher.launch("${cust.customerCode}_statement.pdf")
+                pendingPdfCustomer = freshCust
+                pdfLauncher.launch("${freshCust.customerCode}_statement.pdf")
             },
-            onShareReminderClick = { due -> launchShareReminder(cust, due) },
+            onShareReminderClick = { _ -> requestTarget = freshCust },
+            onOverdueChargeClick = { singleOverdueTarget = freshCust },
+            onPhotoUpdated = { path ->
+                vm.updateCustomerPhoto(branchId, actor, freshCust.id, path)
+            },
             onReverseEntry = { entryId, reason ->
                 vm.reverseEntry(branchId, actor, entryId, reason)
             },
@@ -664,8 +720,9 @@ fun CustomersHubScreen(
             currentBalance = balances[cust.id] ?: 0.0,
             currencySymbol = currencySymbol,
             onPay = { amount, mode, isAdv, note ->
-                vm.recordPayment(branchId, actor, cust, amount, mode, isAdv, note) {
+                vm.recordPayment(branchId, actor, cust, amount, mode, isAdv, note) { newBal ->
                     paymentTarget = null
+                    receiptShareData = Triple(cust, amount, mode to newBal)
                 }
             },
             onDismiss = { paymentTarget = null }
@@ -683,6 +740,121 @@ fun CustomersHubScreen(
             onDismiss = { adjustTarget = null }
         )
     }
+
+    requestTarget?.let { cust ->
+        val due = (balances[cust.id] ?: 0.0).coerceAtLeast(0.0)
+        val overdueDays = ageingMap[cust.id]?.oldestOpenAgeDays ?: 0
+        CustomerPaymentRequestSheet(
+            customer = cust,
+            amountDue = due,
+            overdueDays = overdueDays,
+            shopName = org.businessName,
+            currencyCode = org.currencyCode,
+            currencySymbol = currencySymbol,
+            settings = automationSettings,
+            onCheckCooldown = { vm.findRecentSentReminder(cust.id, automationSettings.reminderCooldownHours) },
+            onLogReminder = { msg, ch, upi, st, err ->
+                vm.recordReminderEntry(cust, due, msg, ch, upi, st, err)?.id
+            },
+            onUpdateReminderStatus = { id, st, err ->
+                vm.updateReminderStatusDetailed(id, st, err)
+            },
+            onOpenSettings = {
+                requestTarget = null
+                onOpenSettings()
+            },
+            onShowMessage = onShowMessage,
+            onDismiss = { requestTarget = null }
+        )
+    }
+
+    if (showBatchRequest) {
+        BatchPaymentRequestSheet(
+            customers = customers,
+            balances = balances,
+            ageingMap = ageingMap,
+            shopName = org.businessName,
+            currencyCode = org.currencyCode,
+            currencySymbol = currencySymbol,
+            settings = automationSettings,
+            onCheckCooldown = { cid -> vm.findRecentSentReminder(cid, automationSettings.reminderCooldownHours) },
+            onLogReminder = { cust, due, msg, ch, upi, st, err ->
+                vm.recordReminderEntry(cust, due, msg, ch, upi, st, err)?.id
+            },
+            onUpdateReminderStatus = { id, st, err ->
+                vm.updateReminderStatusDetailed(id, st, err)
+            },
+            onShowMessage = onShowMessage,
+            onDismiss = { showBatchRequest = false }
+        )
+    }
+
+    singleOverdueTarget?.let { cust ->
+        val freshCust = customers.firstOrNull { it.id == cust.id } ?: cust
+        val entries = remember(allLedgerAsc, freshCust.id) {
+            allLedgerAsc.filter { it.customerId == freshCust.id }.sortedBy { it.createdAtMs }
+        }
+        val preview = remember(freshCust, entries, automationSettings) {
+            OverdueChargeCalculator.previewForCustomer(freshCust, entries, automationSettings)
+        }
+        IndividualOverdueChargeDialog(
+            preview = preview,
+            settings = automationSettings,
+            currencySymbol = currencySymbol,
+            canPost = canOverride,
+            onToggleExempt = { enabled ->
+                vm.setCustomerOverdueChargeEnabled(branchId, actor, freshCust.id, enabled)
+            },
+            onPostCharge = { p ->
+                vm.postOverdueChargesBatch(branchId, actor, listOf(p), currencySymbol) {
+                    singleOverdueTarget = null
+                }
+            },
+            onDismiss = { singleOverdueTarget = null }
+        )
+    }
+
+    if (showBatchOverdue) {
+        BatchOverdueChargeSheet(
+            customers = customers,
+            allLedgerAsc = allLedgerAsc,
+            settings = automationSettings,
+            currencySymbol = currencySymbol,
+            canOverride = canOverride,
+            onToggleCustomerExempt = { cust, enabled ->
+                vm.setCustomerOverdueChargeEnabled(branchId, actor, cust.id, enabled)
+            },
+            onPostBatch = { selected ->
+                vm.postOverdueChargesBatch(branchId, actor, selected, currencySymbol) {
+                    showBatchOverdue = false
+                }
+            },
+            onOpenSettings = {
+                showBatchOverdue = false
+                onOpenSettings()
+            },
+            onDismiss = { showBatchOverdue = false }
+        )
+    }
+
+    receiptShareData?.let { (cust, paidAmt, modeAndRem) ->
+        PaymentReceiptShareDialog(
+            customer = cust,
+            amountPaid = paidAmt,
+            paymentMode = modeAndRem.first,
+            remainingBalance = modeAndRem.second,
+            shopName = org.businessName,
+            currencySymbol = currencySymbol,
+            settings = automationSettings,
+            onLogReceipt = { msg, ch, st ->
+                scope.launch {
+                    vm.recordReminderEntry(cust, paidAmt, msg, ch, "", st, "")
+                }
+            },
+            onShowMessage = onShowMessage,
+            onDismiss = { receiptShareData = null }
+        )
+    }
 }
 
 @Composable
@@ -693,7 +865,8 @@ private fun CustomerCard(
     currencySymbol: String,
     onOpenLedger: () -> Unit,
     onCollectClick: () -> Unit,
-    onCreditSaleClick: () -> Unit
+    onCreditSaleClick: () -> Unit,
+    onRequestClick: () -> Unit
 ) {
     val semantics = LocalNexusSemanticColors.current
     val balColor = when {
@@ -713,7 +886,7 @@ private fun CustomerCard(
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                NexusInitialAvatar(name = customer.name, size = 44.dp)
+                NexusInitialAvatar(name = customer.name, photoPath = customer.photoPath, size = 44.dp)
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         customer.name,
@@ -777,6 +950,16 @@ private fun CustomerCard(
                     Icon(Icons.Rounded.AddCard, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(4.dp))
                     Text("Debit")
+                }
+                if (balance > 0.01) {
+                    OutlinedButton(
+                        onClick = onRequestClick,
+                        modifier = Modifier.testTag("customer_request_pay_${customer.customerCode}")
+                    ) {
+                        Icon(Icons.Rounded.Chat, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("Request")
+                    }
                 }
             }
         }

@@ -2,6 +2,7 @@ package com.example.ui.viewmodel
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.core.config.AutomationSettings
 import com.example.core.config.BusinessPreset
 import com.example.core.config.FeatureFlags
 import com.example.core.data.BusinessSetupInput
@@ -26,6 +27,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -67,11 +69,28 @@ class RetailCoreViewModel(
     private val _orgLoaded = MutableStateFlow(false)
     val orgLoaded: StateFlow<Boolean> = _orgLoaded.asStateFlow()
 
+    private val _settingsLoaded = MutableStateFlow(false)
+    val settingsLoaded: StateFlow<Boolean> = _settingsLoaded.asStateFlow()
+
     init {
         viewModelScope.launch {
-            repository.observeOrganisation(ownerUid).collect {
+            repository.observeOrganisation(ownerUid).collect { org ->
                 _orgLoaded.value = true
+                if (org == null) {
+                    _settingsLoaded.value = true
+                }
             }
+        }
+        viewModelScope.launch {
+            organisation
+                .flatMapLatest { org ->
+                    if (org == null) flowOf(null) else repository.observeSettings(org.id)
+                }
+                .collect { settings ->
+                    if (settings != null) {
+                        _settingsLoaded.value = true
+                    }
+                }
         }
     }
 
@@ -111,8 +130,37 @@ class RetailCoreViewModel(
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), FeatureFlags())
 
+    val automationSettings: StateFlow<AutomationSettings> = organisation
+        .flatMapLatest { org ->
+            if (org == null) {
+                flowOf(AutomationSettings())
+            } else {
+                repository.observeSettings(org.id).map { settings ->
+                    AutomationSettings.fromSettings(settings)
+                }
+            }
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), AutomationSettings())
+
     private val _activeEmployee = MutableStateFlow<EmployeeEntity?>(null)
     val activeEmployee: StateFlow<EmployeeEntity?> = _activeEmployee.asStateFlow()
+
+    init {
+        viewModelScope.launch {
+            combine(settingsLoaded, featureFlags, employees, _activeEmployee) { loaded, flags, staffList, active ->
+                if (loaded && !flags.pinLockEnabled && active == null && staffList.isNotEmpty()) {
+                    staffList.firstOrNull { it.active && EmployeeRole.fromRaw(it.role) == EmployeeRole.OWNER }
+                        ?: staffList.firstOrNull { it.active }
+                } else {
+                    null
+                }
+            }.collect { autoStaff ->
+                if (autoStaff != null && _activeEmployee.value == null) {
+                    _activeEmployee.value = autoStaff
+                }
+            }
+        }
+    }
 
     val activeBranch: StateFlow<BranchEntity?> = combine(branches, userPrefs) { list, prefs ->
         list.firstOrNull { it.id == prefs.activeBranchId } ?: list.firstOrNull()
@@ -174,7 +222,41 @@ class RetailCoreViewModel(
     }
 
     fun applyBusinessPreset(preset: BusinessPreset) {
-        saveFeatureFlags(FeatureFlags.forPreset(preset))
+        val currentPinLock = featureFlags.value.pinLockEnabled
+        saveFeatureFlags(FeatureFlags.forPreset(preset).copy(pinLockEnabled = currentPinLock))
+    }
+
+    fun setPinLockEnabled(enabled: Boolean) {
+        val org = organisation.value ?: return
+        val actor = _activeEmployee.value ?: return
+        val branchId = activeBranch.value?.id ?: return
+        val updated = featureFlags.value.copy(pinLockEnabled = enabled)
+        viewModelScope.launch {
+            val res = repository.saveFeatureFlags(org, branchId, actor, updated)
+            res.onSuccess {
+                _feedback.value = SessionEvent.Message(
+                    if (enabled) "Counter PIN lock turned on."
+                    else "Counter PIN lock turned off. App will open directly without asking for a PIN."
+                )
+            }.onFailure { err ->
+                _feedback.value = SessionEvent.Message(err.message ?: "Unable to update PIN lock setting", isError = true)
+            }
+        }
+    }
+
+    fun saveAutomationSettings(settings: AutomationSettings, onSaved: () -> Unit = {}) {
+        val org = organisation.value ?: return
+        val actor = _activeEmployee.value ?: return
+        val branchId = activeBranch.value?.id ?: return
+        viewModelScope.launch {
+            val res = repository.saveAutomationSettings(org, branchId, actor, settings)
+            res.onSuccess {
+                _feedback.value = SessionEvent.Message("Payment & automation settings saved.")
+                onSaved()
+            }.onFailure { err ->
+                _feedback.value = SessionEvent.Message(err.message ?: "Unable to save automation settings", isError = true)
+            }
+        }
     }
 
     fun completeBusinessSetup(
@@ -251,6 +333,10 @@ class RetailCoreViewModel(
     }
 
     fun lockCounter() {
+        if (!featureFlags.value.pinLockEnabled) {
+            _feedback.value = SessionEvent.Message("PIN lock is turned off. Enable it in Settings to lock the counter.")
+            return
+        }
         val emp = _activeEmployee.value
         val orgId = organisation.value?.id
         val branchId = activeBranch.value?.id

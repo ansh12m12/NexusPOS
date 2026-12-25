@@ -22,6 +22,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Cancel
+import androidx.compose.material.icons.rounded.Chat
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Inventory
@@ -90,7 +91,8 @@ fun SuppliersSection(
     canEdit: Boolean,
     observeLedger: (String) -> Flow<List<SupplierLedgerEntity>>,
     onSaveSupplier: (SupplierInput) -> Unit,
-    onRecordPayment: (SupplierEntity, Double, String, String) -> Unit
+    onRecordPayment: (SupplierEntity, Double, String, String) -> Unit,
+    onSendRestock: (String?) -> Unit = {}
 ) {
     var showAdd by remember { mutableStateOf(false) }
     var ledgerSupplier by remember { mutableStateOf<SupplierEntity?>(null) }
@@ -98,7 +100,18 @@ fun SuppliersSection(
 
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         if (canEdit) {
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)
+            ) {
+                OutlinedButton(
+                    onClick = { onSendRestock(null) },
+                    modifier = Modifier.testTag("suppliers_restock_list_button")
+                ) {
+                    Icon(Icons.Rounded.Chat, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text("Restock List")
+                }
                 Button(onClick = { showAdd = true }) {
                     Icon(Icons.Rounded.Add, contentDescription = null)
                     Spacer(Modifier.width(4.dp))
@@ -146,11 +159,19 @@ fun SuppliersSection(
                                 )
                             }
                         }
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(
+                            modifier = Modifier.horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
                             OutlinedButton(onClick = { ledgerSupplier = sup }) {
                                 Icon(Icons.Rounded.ReceiptLong, contentDescription = null)
                                 Spacer(Modifier.width(4.dp))
                                 Text("Ledger")
+                            }
+                            OutlinedButton(onClick = { onSendRestock(sup.id) }) {
+                                Icon(Icons.Rounded.Chat, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text("Restock")
                             }
                             if (canEdit) {
                                 Button(onClick = { paySupplier = sup }) {

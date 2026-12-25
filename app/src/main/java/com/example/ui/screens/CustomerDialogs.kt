@@ -1,5 +1,8 @@
 package com.example.ui.screens
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -25,8 +28,10 @@ import androidx.compose.material.icons.rounded.AddCard
 import androidx.compose.material.icons.rounded.Archive
 import androidx.compose.material.icons.rounded.Business
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.Gavel
 import androidx.compose.material.icons.rounded.Payments
 import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.rounded.PhotoCamera
 import androidx.compose.material.icons.rounded.PictureAsPdf
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Share
@@ -59,6 +64,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.core.automation.CustomerPhotoStorage
 import com.example.core.data.CreditAgeingCalculator
 import com.example.core.data.CustomerInput
 import com.example.core.data.normalizePhoneDigits
@@ -70,6 +76,7 @@ import com.example.ui.components.DraftRecoveredBanner
 import com.example.ui.components.DuplicateWarningBadge
 import com.example.ui.components.FormSectionCard
 import com.example.ui.components.FullPageFormScaffold
+import com.example.ui.components.NexusInitialAvatar
 import com.example.ui.components.NexusPrimaryButton
 import com.example.ui.components.NexusTextField
 import com.example.ui.components.UnsavedChangesDialog
@@ -110,11 +117,34 @@ fun CustomerEditorDialog(
     var dueDays by remember { mutableStateOf(existing?.defaultDueDays?.toString() ?: "15") }
     var openingBal by remember { mutableStateOf("0") }
     var consent by remember { mutableStateOf(existing?.reminderConsent ?: true) }
+    var overdueChargeEnabled by remember { mutableStateOf(existing?.overdueChargeEnabled ?: true) }
+    var photoPath by remember { mutableStateOf(existing?.photoPath.orEmpty()) }
     var notes by remember { mutableStateOf(existing?.notes.orEmpty()) }
     var error by remember { mutableStateOf<String?>(null) }
     var showDiscardConfirm by remember { mutableStateOf(false) }
     var draftLoaded by remember { mutableStateOf(!draftEnabled) }
     var draftRecovered by remember { mutableStateOf(false) }
+
+    val photoPickerLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) {
+            scope.launch {
+                val prevPath = photoPath
+                CustomerPhotoStorage.saveFromUri(context, uri, existing?.id ?: "draft")
+                    .onSuccess { savedPath ->
+                        if (prevPath.isNotBlank() && prevPath != savedPath && prevPath != existing?.photoPath) {
+                            CustomerPhotoStorage.deleteIfInternal(context, prevPath)
+                        }
+                        photoPath = savedPath
+                        error = null
+                    }
+                    .onFailure { err ->
+                        error = err.message ?: "Could not save photo."
+                    }
+            }
+        }
+    }
 
     val initialSnapshot = remember(existing) {
         CustomerFormDraft(
@@ -130,6 +160,8 @@ fun CustomerEditorDialog(
             dueDays = existing?.defaultDueDays?.toString() ?: "15",
             openingBal = "0",
             consent = existing?.reminderConsent ?: true,
+            overdueChargeEnabled = existing?.overdueChargeEnabled ?: true,
+            photoPath = existing?.photoPath.orEmpty(),
             notes = existing?.notes.orEmpty()
         )
     }
@@ -147,6 +179,8 @@ fun CustomerEditorDialog(
         dueDays = dueDays,
         openingBal = openingBal,
         consent = consent,
+        overdueChargeEnabled = overdueChargeEnabled,
+        photoPath = photoPath,
         notes = notes
     )
 
@@ -156,7 +190,8 @@ fun CustomerEditorDialog(
         customerCode = ""; name = ""; phone = ""; email = ""
         address = ""; gstin = ""; segment = "REGULAR"
         creditLimit = "0"; discount = "0"; dueDays = "15"
-        openingBal = "0"; consent = true; notes = ""
+        openingBal = "0"; consent = true; overdueChargeEnabled = true
+        photoPath = ""; notes = ""
         error = null
         draftRecovered = false
         if (draftEnabled) {
@@ -180,6 +215,8 @@ fun CustomerEditorDialog(
             dueDays = saved.dueDays.ifBlank { "15" }
             openingBal = saved.openingBal.ifBlank { "0" }
             consent = saved.consent
+            overdueChargeEnabled = saved.overdueChargeEnabled
+            photoPath = saved.photoPath
             notes = saved.notes
             draftRecovered = true
         }
@@ -241,6 +278,8 @@ fun CustomerEditorDialog(
                         defaultDiscountPercent = discount.toDoubleOrNull() ?: 0.0,
                         defaultDueDays = dueDays.toIntOrNull() ?: 15,
                         reminderConsent = consent,
+                        photoPath = photoPath,
+                        overdueChargeEnabled = overdueChargeEnabled,
                         openingBalance = openingBal.toDoubleOrNull() ?: 0.0,
                         notes = notes
                     )
@@ -304,8 +343,48 @@ fun CustomerEditorDialog(
         FormSectionCard(
             icon = Icons.Rounded.Person,
             title = "Profile & Contact",
-            subtitle = "Customer identity for checkout, loyalty, and Khata"
+            subtitle = "Customer identity, photo, and details for checkout & Khata"
         ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                NexusInitialAvatar(
+                    name = name.ifBlank { "C" },
+                    photoPath = photoPath,
+                    size = 64.dp
+                )
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(
+                            onClick = {
+                                photoPickerLauncher.launch(
+                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                )
+                            },
+                            modifier = Modifier.testTag("customer_pick_photo_button")
+                        ) {
+                            Icon(Icons.Rounded.PhotoCamera, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text(if (photoPath.isBlank()) "Add Photo" else "Change")
+                        }
+                        if (photoPath.isNotBlank()) {
+                            TextButton(
+                                onClick = { photoPath = "" },
+                                modifier = Modifier.testTag("customer_remove_photo_button")
+                            ) {
+                                Text("Remove")
+                            }
+                        }
+                    }
+                    Text(
+                        "Uses private Photo Picker (no storage permission).",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
             NexusTextField(
                 value = name,
                 onValueChange = { name = it; error = null },
@@ -464,6 +543,25 @@ fun CustomerEditorDialog(
                     )
                 }
                 Switch(checked = consent, onCheckedChange = { consent = it })
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                    Text("Apply overdue late fees", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                    Text(
+                        "Disable to exempt this customer from batch or individual overdue charges.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Switch(
+                    checked = overdueChargeEnabled,
+                    onCheckedChange = { overdueChargeEnabled = it },
+                    modifier = Modifier.testTag("customer_overdue_toggle")
+                )
             }
             NexusTextField(
                 value = notes,
@@ -728,15 +826,29 @@ fun CustomerProfileLedgerDialog(
     onArchiveClick: () -> Unit,
     onExportPdfClick: () -> Unit,
     onShareReminderClick: (Double) -> Unit,
+    onOverdueChargeClick: () -> Unit = {},
+    onPhotoUpdated: (String) -> Unit = {},
     onReverseEntry: (String, String) -> Unit,
     onDismiss: () -> Unit
 ) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val entries by ledgerFlow.collectAsStateWithLifecycle(initialValue = emptyList())
     val balance = remember(entries) { entries.sumOf { it.debit - it.credit } }
     val ageing = remember(entries) { CreditAgeingCalculator.compute(entries.sortedBy { it.createdAtMs }) }
     val fmt = remember { SimpleDateFormat("dd MMM, hh:mm a", Locale.getDefault()) }
     var reverseTarget by remember { mutableStateOf<CreditLedgerEntity?>(null) }
     var reverseReason by remember { mutableStateOf("") }
+    val profilePhotoPicker = rememberLauncherForActivityResult(
+        ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) {
+            scope.launch {
+                CustomerPhotoStorage.saveFromUri(context, uri, customer.id)
+                    .onSuccess { path -> onPhotoUpdated(path) }
+            }
+        }
+    }
 
     Dialog(onDismissRequest = onDismiss) {
         Surface(
@@ -747,7 +859,8 @@ fun CustomerProfileLedgerDialog(
                 .heightIn(max = 660.dp)
         ) {
             Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.Top) {
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    NexusInitialAvatar(name = customer.name, photoPath = customer.photoPath, size = 48.dp)
                     Column(modifier = Modifier.weight(1f)) {
                         Text(customer.name, style = MaterialTheme.typography.titleLarge)
                         Text(
@@ -797,8 +910,24 @@ fun CustomerProfileLedgerDialog(
                         OutlinedButton(onClick = { onShareReminderClick(balance) }) {
                             Icon(Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(4.dp))
-                            Text("Remind")
+                            Text("Request")
                         }
+                        if (canOverride) {
+                            OutlinedButton(onClick = onOverdueChargeClick) {
+                                Icon(Icons.Rounded.Gavel, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text("Late Fee")
+                            }
+                        }
+                    }
+                    IconButton(
+                        onClick = {
+                            profilePhotoPicker.launch(
+                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                            )
+                        }
+                    ) {
+                        Icon(Icons.Rounded.PhotoCamera, contentDescription = "Change customer photo")
                     }
                     if (canOverride) {
                         OutlinedButton(onClick = onAdjustClick) { Text("Adjust") }

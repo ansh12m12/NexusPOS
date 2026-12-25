@@ -1,0 +1,658 @@
+package com.example.ui.screens
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.CallSplit
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.Groups
+import androidx.compose.material.icons.rounded.PauseCircleOutline
+import androidx.compose.material.icons.rounded.QrCode2
+import androidx.compose.material.icons.rounded.ReceiptLong
+import androidx.compose.material.icons.rounded.Remove
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.example.core.automation.UpiLinkBuilder
+import com.example.core.config.AutomationSettings
+import com.example.core.data.BillSplitCalculator
+import com.example.core.data.BillSplitMode
+import com.example.core.data.ComputedLine
+import com.example.core.data.GuestSplitShare
+import com.example.core.data.PaymentTenderInput
+import com.example.core.data.round2
+import com.example.core.security.LoyaltyQrEngine
+import com.example.ui.components.DuplicateWarningBadge
+import com.example.ui.components.FormInfoPill
+import com.example.ui.components.FormSectionCard
+import com.example.ui.components.FullPageFormScaffold
+import com.example.ui.components.NexusPrimaryButton
+import com.example.ui.components.NexusSegmentedControl
+import com.example.ui.components.NexusStatusTag
+import com.example.ui.components.NexusTagTone
+import com.example.ui.components.NexusTextField
+import com.example.ui.components.confirmTick
+import com.example.ui.components.tapLight
+import com.example.ui.theme.LocalNexusSemanticColors
+import com.example.ui.theme.TabularNumberStyle
+import java.util.Locale
+import kotlin.math.abs
+
+/**
+ * Full-page interactive Bill Split sheet supporting Equal, By Items, and Custom splits.
+ * Reconciles minor-unit rounding and outputs aggregated payment tenders + audit summary note.
+ */
+@Composable
+fun BillSplitSheet(
+    totalAmount: Double,
+    cartLines: List<ComputedLine>,
+    currencySymbol: String,
+    currencyCode: String,
+    orgName: String,
+    automationSettings: AutomationSettings,
+    hasCustomerSelected: Boolean,
+    onApplySplit: (payments: List<PaymentTenderInput>, summaryNote: String) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val haptic = LocalHapticFeedback.current
+    val semantics = LocalNexusSemanticColors.current
+    val availableModes = remember(cartLines) {
+        if (cartLines.isNotEmpty()) {
+            listOf(
+                BillSplitMode.EQUAL to "Equal",
+                BillSplitMode.BY_ITEM to "By Items",
+                BillSplitMode.CUSTOM to "Custom"
+            )
+        } else {
+            listOf(
+                BillSplitMode.EQUAL to "Equal",
+                BillSplitMode.CUSTOM to "Custom"
+            )
+        }
+    }
+
+    var mode by remember { mutableStateOf(BillSplitMode.EQUAL) }
+    var guestCount by remember { mutableIntStateOf(2) }
+    val guestMethods = remember { mutableStateMapOf<Int, String>() }
+    val guestPaid = remember { mutableStateMapOf<Int, Boolean>() }
+    val customAmounts = remember(totalAmount) {
+        mutableStateMapOf<Int, String>().apply {
+            val eq = BillSplitCalculator.splitEqual(totalAmount, 2)
+            eq.forEachIndexed { idx, amt -> put(idx + 1, String.format(Locale.US, "%.2f", amt)) }
+        }
+    }
+    val itemAssignments = remember(cartLines) {
+        mutableStateMapOf<String, Int>().apply {
+            cartLines.forEachIndexed { idx, cl -> put(cl.source.productId, (idx % 2) + 1) }
+        }
+    }
+    var qrPreviewGuest by remember { mutableStateOf<GuestSplitShare?>(null) }
+
+    fun syncCustomAmountsForCount(newCount: Int) {
+        val eq = BillSplitCalculator.splitEqual(totalAmount, newCount)
+        customAmounts.clear()
+        eq.forEachIndexed { idx, amt -> customAmounts[idx + 1] = String.format(Locale.US, "%.2f", amt) }
+        itemAssignments.keys.toList().forEach { key ->
+            val current = itemAssignments[key] ?: 1
+            if (current > newCount) itemAssignments[key] = 1
+        }
+    }
+
+    val itemSplitResult = remember(mode, cartLines, totalAmount, guestCount, itemAssignments.toMap()) {
+        BillSplitCalculator.splitByWholeItem(cartLines, totalAmount, guestCount, itemAssignments)
+    }
+
+    val equalAmounts = remember(totalAmount, guestCount) {
+        BillSplitCalculator.splitEqual(totalAmount, guestCount)
+    }
+
+    val shares = (1..guestCount).map { guestIdx ->
+        val amt = when (mode) {
+            BillSplitMode.EQUAL -> equalAmounts.getOrElse(guestIdx - 1) { 0.0 }
+            BillSplitMode.BY_ITEM -> itemSplitResult.perGuestAmounts.getOrElse(guestIdx - 1) { 0.0 }
+            BillSplitMode.CUSTOM -> customAmounts[guestIdx]?.toDoubleOrNull()?.coerceAtLeast(0.0) ?: 0.0
+        }
+        GuestSplitShare(
+            guestIndex = guestIdx,
+            label = "Guest $guestIdx",
+            amount = round2(amt),
+            method = guestMethods[guestIdx] ?: "CASH",
+            paid = guestPaid[guestIdx] ?: false
+        )
+    }
+
+    val allocatedTotal = round2(shares.sumOf { it.amount })
+    val diff = round2(totalAmount - allocatedTotal)
+    val balanced = BillSplitCalculator.isBalanced(shares.map { it.amount }, totalAmount)
+    val creditWithoutCustomer = !hasCustomerSelected && shares.any { it.method == "CREDIT" && it.amount > 0.0 }
+    val canApply = balanced && allocatedTotal > 0.0 && !creditWithoutCustomer &&
+        (mode != BillSplitMode.BY_ITEM || itemSplitResult.isFullyAssigned)
+
+    val methodOptions = remember(hasCustomerSelected) {
+        if (hasCustomerSelected) listOf("CASH", "UPI", "CARD", "BANK", "CREDIT")
+        else listOf("CASH", "UPI", "CARD", "BANK")
+    }
+
+    FullPageFormScaffold(
+        title = "Split Bill",
+        subtitle = "Total ${fmtMoney(currencySymbol, totalAmount)} across $guestCount guests",
+        onBackClick = onDismiss,
+        topBarTestTag = "split_bill_back_button",
+        bottomBar = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = when {
+                        creditWithoutCustomer -> MaterialTheme.colorScheme.errorContainer
+                        balanced -> semantics.successContainer
+                        else -> semantics.warningContainer
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = when {
+                                creditWithoutCustomer -> "Attach customer for Credit"
+                                balanced -> "All shares matched"
+                                diff > 0.0 -> "Remaining to assign"
+                                else -> "Over-allocated by"
+                            },
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.SemiBold,
+                            color = when {
+                                creditWithoutCustomer -> MaterialTheme.colorScheme.onErrorContainer
+                                balanced -> semantics.success
+                                else -> semantics.warning
+                            }
+                        )
+                        Text(
+                            text = if (balanced) fmtMoney(currencySymbol, allocatedTotal) else fmtMoney(currencySymbol, abs(diff)),
+                            style = MaterialTheme.typography.titleMedium.merge(TabularNumberStyle),
+                            fontWeight = FontWeight.Bold,
+                            color = when {
+                                creditWithoutCustomer -> MaterialTheme.colorScheme.onErrorContainer
+                                balanced -> semantics.success
+                                else -> semantics.warning
+                            }
+                        )
+                    }
+                }
+
+                NexusPrimaryButton(
+                    text = "Apply Split to Checkout",
+                    enabled = canApply,
+                    height = 52.dp,
+                    onClick = {
+                        haptic.confirmTick()
+                        val tenders = BillSplitCalculator.aggregateTenders(shares)
+                        val note = BillSplitCalculator.formatSplitSummaryNote(mode, shares, currencySymbol)
+                        onApplySplit(tenders, note)
+                    },
+                    modifier = Modifier.testTag("split_apply_button")
+                )
+            }
+        }
+    ) {
+        FormSectionCard(
+            icon = Icons.Rounded.CallSplit,
+            title = "Split Method & Guests",
+            subtitle = "Choose equal division, item assignment, or custom amounts",
+            headerTrailing = {
+                FormInfoPill(
+                    label = "Bill",
+                    value = fmtMoney(currencySymbol, totalAmount)
+                )
+            }
+        ) {
+            NexusSegmentedControl(
+                options = availableModes,
+                selectedOption = mode,
+                onSelect = { mode = it },
+                testTagPrefix = "split_mode"
+            )
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(Icons.Rounded.Groups, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                    Text("Number of Guests", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                }
+                Surface(
+                    shape = RoundedCornerShape(50),
+                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f)
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        IconButton(
+                            onClick = {
+                                if (guestCount > 2) {
+                                    haptic.tapLight()
+                                    guestCount--
+                                    syncCustomAmountsForCount(guestCount)
+                                }
+                            },
+                            enabled = guestCount > 2,
+                            modifier = Modifier.size(48.dp).testTag("split_guests_dec")
+                        ) {
+                            Icon(Icons.Rounded.Remove, contentDescription = "Fewer guests", modifier = Modifier.size(18.dp))
+                        }
+                        Text(
+                            text = "$guestCount",
+                            style = MaterialTheme.typography.titleMedium.merge(TabularNumberStyle),
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.padding(horizontal = 4.dp)
+                        )
+                        IconButton(
+                            onClick = {
+                                if (guestCount < 12) {
+                                    haptic.tapLight()
+                                    guestCount++
+                                    syncCustomAmountsForCount(guestCount)
+                                }
+                            },
+                            enabled = guestCount < 12,
+                            modifier = Modifier.size(48.dp).testTag("split_guests_inc")
+                        ) {
+                            Icon(Icons.Rounded.Add, contentDescription = "More guests", modifier = Modifier.size(18.dp))
+                        }
+                    }
+                }
+            }
+        }
+
+        if (mode == BillSplitMode.BY_ITEM && cartLines.isNotEmpty()) {
+            FormSectionCard(
+                icon = Icons.Rounded.ReceiptLong,
+                title = "Assign Items to Guests",
+                subtitle = "Tap a guest chip on each line item"
+            ) {
+                if (!itemSplitResult.isFullyAssigned) {
+                    DuplicateWarningBadge(
+                        message = "Unassigned amount: ${fmtMoney(currencySymbol, itemSplitResult.unassignedTotal)}",
+                        isError = true
+                    )
+                }
+                cartLines.forEach { cl ->
+                    val line = cl.source
+                    val assigned = itemAssignments[line.productId] ?: 1
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = line.productName,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = "${trimPosQty(line.qty)} ${line.unit}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                Text(
+                                    text = fmtMoney(currencySymbol, cl.lineTotal),
+                                    style = MaterialTheme.typography.titleSmall.merge(TabularNumberStyle),
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                modifier = Modifier.horizontalScroll(rememberScrollState())
+                            ) {
+                                (1..guestCount).forEach { g ->
+                                    FilterChip(
+                                        selected = assigned == g,
+                                        onClick = {
+                                            haptic.tapLight()
+                                            itemAssignments[line.productId] = g
+                                        },
+                                        label = { Text("G$g") },
+                                        modifier = Modifier.testTag("split_assign_${line.sku.ifBlank { line.productId }}_g$g")
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        FormSectionCard(
+            icon = Icons.Rounded.CheckCircle,
+            title = "Guest Shares & Payment Modes",
+            subtitle = if (automationSettings.hasValidUpi) "Tap QR on any guest to collect exact share via UPI" else "Configure Store UPI ID in Settings to show per-guest QR"
+        ) {
+            shares.forEach { share ->
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = MaterialTheme.colorScheme.surface,
+                    border = BorderStroke(
+                        width = if (share.paid) 1.5.dp else 1.dp,
+                        color = if (share.paid) semantics.success.copy(alpha = 0.6f) else semantics.borderSubtle
+                    ),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Text(
+                                    text = share.label,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                if (share.paid) {
+                                    NexusStatusTag(label = "Paid", tone = NexusTagTone.SUCCESS)
+                                }
+                            }
+                            if (mode != BillSplitMode.CUSTOM) {
+                                Text(
+                                    text = fmtMoney(currencySymbol, share.amount),
+                                    style = MaterialTheme.typography.titleMedium.merge(TabularNumberStyle),
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                        }
+
+                        if (mode == BillSplitMode.CUSTOM) {
+                            NexusTextField(
+                                value = customAmounts[share.guestIndex].orEmpty(),
+                                onValueChange = { customAmounts[share.guestIndex] = it },
+                                label = "${share.label} Amount ($currencySymbol)",
+                                infoText = "Exact share to collect from ${share.label}. All guest shares must match the bill total.",
+                                infoExample = String.format(Locale.US, "%.2f", totalAmount / guestCount),
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                                showClearButton = false,
+                                inputTestTag = "split_custom_amt_g${share.guestIndex}",
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
+
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            modifier = Modifier.horizontalScroll(rememberScrollState())
+                        ) {
+                            methodOptions.forEach { method ->
+                                FilterChip(
+                                    selected = share.method == method,
+                                    onClick = {
+                                        haptic.tapLight()
+                                        guestMethods[share.guestIndex] = method
+                                    },
+                                    label = { Text(method) }
+                                )
+                            }
+                        }
+
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            FilterChip(
+                                selected = share.paid,
+                                onClick = {
+                                    haptic.confirmTick()
+                                    guestPaid[share.guestIndex] = !share.paid
+                                },
+                                leadingIcon = {
+                                    Icon(Icons.Rounded.CheckCircle, contentDescription = null, modifier = Modifier.size(16.dp))
+                                },
+                                label = { Text(if (share.paid) "Collected" else "Mark Collected") }
+                            )
+                            if (automationSettings.hasValidUpi && share.amount > 0.0) {
+                                OutlinedButton(
+                                    onClick = { qrPreviewGuest = share },
+                                    modifier = Modifier.height(48.dp)
+                                ) {
+                                    Icon(Icons.Rounded.QrCode2, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text("UPI QR")
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    qrPreviewGuest?.let { guest ->
+        val uri = remember(guest, automationSettings, currencyCode, orgName) {
+            UpiLinkBuilder.buildPayUri(
+                vpa = automationSettings.upiVpa,
+                payeeName = automationSettings.upiPayeeName.ifBlank { orgName },
+                amount = guest.amount,
+                currencyCode = currencyCode,
+                note = "Split ${guest.label}"
+            )
+        }
+        AlertDialog(
+            onDismissRequest = { qrPreviewGuest = null },
+            title = { Text("${guest.label} · ${fmtMoney(currencySymbol, guest.amount)}") },
+            text = {
+                LiveUpiQrCard(
+                    upiLink = uri,
+                    vpa = automationSettings.upiVpa,
+                    amountLabel = fmtMoney(currencySymbol, guest.amount),
+                    onMarkPaid = {
+                        guestMethods[guest.guestIndex] = "UPI"
+                        guestPaid[guest.guestIndex] = true
+                        qrPreviewGuest = null
+                    }
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = { qrPreviewGuest = null }) { Text("Close") }
+            }
+        )
+    }
+}
+
+/**
+ * Reusable live scannable UPI QR card for Checkout and Guest Split dialogs.
+ * Renders black-on-white for reliable scanning across GPay, PhonePe, Paytm, and BHIM.
+ */
+@Composable
+fun LiveUpiQrCard(
+    upiLink: String,
+    vpa: String,
+    amountLabel: String,
+    modifier: Modifier = Modifier,
+    onMarkPaid: (() -> Unit)? = null
+) {
+    val clipboard = LocalClipboardManager.current
+    val qrBitmap = remember(upiLink) {
+        if (upiLink.isNotBlank()) LoyaltyQrEngine.generateQrBitmap(upiLink, 420) else null
+    }
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        if (qrBitmap != null) {
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = Color.White,
+                border = BorderStroke(1.dp, LocalNexusSemanticColors.current.borderSubtle)
+            ) {
+                Box(modifier = Modifier.padding(12.dp), contentAlignment = Alignment.Center) {
+                    Image(
+                        bitmap = qrBitmap.asImageBitmap(),
+                        contentDescription = "UPI Payment QR Code for $amountLabel",
+                        modifier = Modifier.size(180.dp)
+                    )
+                }
+            }
+        }
+        Text(
+            text = "Scan with any UPI app · $amountLabel",
+            style = MaterialTheme.typography.titleSmall.merge(TabularNumberStyle),
+            fontWeight = FontWeight.SemiBold
+        )
+        Text(
+            text = vpa,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            if (upiLink.isNotBlank()) {
+                OutlinedButton(
+                    onClick = { clipboard.setText(AnnotatedString(upiLink)) },
+                    modifier = Modifier.height(48.dp)
+                ) {
+                    Icon(Icons.Rounded.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Copy Link")
+                }
+            }
+            if (onMarkPaid != null) {
+                Button(
+                    onClick = onMarkPaid,
+                    modifier = Modifier.height(48.dp)
+                ) {
+                    Icon(Icons.Rounded.CheckCircle, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Paid")
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Fast dialog allowing cashiers to attach a quick label/table/customer tag when holding a bill.
+ */
+@Composable
+fun HoldBillNoteDialog(
+    defaultLabel: String,
+    onHold: (String) -> Unit,
+    onDismiss: () -> Unit
+) {
+    var label by remember(defaultLabel) { mutableStateOf(defaultLabel) }
+    val presets = listOf("Counter Hold", "Adding More", "Call Back", "Table Wait")
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        icon = { Icon(Icons.Rounded.PauseCircleOutline, contentDescription = null) },
+        title = { Text("Hold Current Bill") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    "Save this cart so you can serve the next customer and resume later.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                NexusTextField(
+                    value = label,
+                    onValueChange = { label = it },
+                    label = "Hold label / customer note",
+                    infoText = "Short tag so you can spot this bill quickly inside Held Bills.",
+                    infoExample = "Blue shirt customer",
+                    inputTestTag = "hold_bill_label_input",
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.horizontalScroll(rememberScrollState())
+                ) {
+                    presets.forEach { preset ->
+                        FilterChip(
+                            selected = label == preset,
+                            onClick = { label = preset },
+                            label = { Text(preset) }
+                        )
+                    }
+                }
+            }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+        confirmButton = {
+            Button(
+                onClick = { onHold(label.trim()) },
+                modifier = Modifier.testTag("hold_bill_confirm_button")
+            ) { Text("Hold Bill") }
+        }
+    )
+}
