@@ -89,6 +89,7 @@ import com.example.core.auth.AuthDiagnostic
 import com.example.core.auth.onGoogleSignInClicked
 import com.example.ui.components.AsyncBrandedArtwork
 import com.example.ui.components.MotionSpec
+import com.example.ui.components.NexusBrandMark
 import com.example.ui.components.rememberReducedMotion
 import com.example.ui.components.staggeredEntrance
 import com.example.ui.theme.LocalNexusSemanticColors
@@ -165,21 +166,12 @@ fun SplashScreen() {
             )
         }
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Surface(
-                shape = RoundedCornerShape(28.dp),
-                color = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.14f),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.25f)),
-                modifier = Modifier.size(92.dp)
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        imageVector = Icons.Rounded.Storefront,
-                        contentDescription = stringResource(R.string.app_name),
-                        tint = MaterialTheme.colorScheme.onPrimary,
-                        modifier = Modifier.size(48.dp)
-                    )
-                }
-            }
+            NexusBrandMark(
+                size = 96.dp,
+                cornerRadius = 26.dp,
+                border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.35f)),
+                shadowElevation = 10.dp
+            )
             Spacer(Modifier.height(22.dp))
             Text(
                 text = stringResource(R.string.app_name),
@@ -268,20 +260,11 @@ fun OnboardingScreen(onComplete: () -> Unit) {
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        Surface(
-                            shape = RoundedCornerShape(12.dp),
-                            color = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(34.dp)
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Storefront,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.onPrimary,
-                                    modifier = Modifier.size(19.dp)
-                                )
-                            }
-                        }
+                        NexusBrandMark(
+                            size = 36.dp,
+                            cornerRadius = 11.dp,
+                            shadowElevation = 2.dp
+                        )
                         Text(
                             text = stringResource(R.string.app_name),
                             style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
@@ -506,21 +489,11 @@ fun AuthScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        Surface(
-                            shape = RoundedCornerShape(12.dp),
-                            color = MaterialTheme.colorScheme.primary,
-                            shadowElevation = 2.dp,
-                            modifier = Modifier.size(36.dp)
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Storefront,
-                                    contentDescription = stringResource(R.string.app_name),
-                                    tint = MaterialTheme.colorScheme.onPrimary,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                            }
-                        }
+                        NexusBrandMark(
+                            size = 38.dp,
+                            cornerRadius = 12.dp,
+                            shadowElevation = 3.dp
+                        )
                         Text(
                             text = stringResource(R.string.app_name),
                             style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),

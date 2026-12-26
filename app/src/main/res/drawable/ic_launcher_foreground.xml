@@ -3,6 +3,6 @@
     <item
         android:width="66dp"
         android:height="66dp"
-        android:drawable="@drawable/ic_retailcore_fg_1798128045069"
+        android:drawable="@drawable/img_nexuspos_logo"
         android:gravity="center" />
 </layer-list>

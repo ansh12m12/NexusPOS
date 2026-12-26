@@ -126,7 +126,7 @@ data class BusinessInsightsSnapshot(
 
 /**
  * Pure, deterministic on-device Business Intelligence & forecasting engine.
- * Requires zero schema changes and makes zero network or AI calls.
+ * Requires zero schema changes and runs completely offline on-device.
  */
 object BusinessIntelligenceEngine {
 

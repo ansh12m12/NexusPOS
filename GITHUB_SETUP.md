@@ -14,7 +14,7 @@ Open your GitHub repository → **Settings → Secrets and variables → Actions
 | `FIREBASE_APPLET_CONFIG_XML` | Full XML contents of your `app/src/main/res/values/firebase_applet_config.xml` (see `app/firebase_applet_config.xml.example`). | Recommended for named Firestore DB ID |
 | `DEBUG_KEYSTORE_B64` | Base64 string of your debug keystore (so Google Sign-In SHA-1 stays consistent across CI builds). | Optional (workflow auto-generates a temp keystore if omitted) |
 
-> **Tip**: If Copilot asked for a "Firebase secret JSON" for **App Distribution** or **Firebase Hosting**, store that service-account JSON strictly as a GitHub Secret (e.g. `FIREBASE_SERVICE_ACCOUNT`)—never as a file inside this project.
+> **Tip**: If you also configure **Firebase App Distribution** or **Firebase Hosting**, store that service-account JSON strictly as a GitHub Secret (e.g. `FIREBASE_SERVICE_ACCOUNT`)—never as a file inside this project.
 
 ## If Any File Was Pushed Earlier
 Run these commands locally so Git stops tracking previously committed files (without deleting them from your computer):
