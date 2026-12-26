@@ -4,42 +4,57 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.AccountBalanceWallet
 import androidx.compose.material.icons.rounded.AddCard
 import androidx.compose.material.icons.rounded.Archive
+import androidx.compose.material.icons.rounded.ArrowDownward
+import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.Business
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Gavel
+import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Payments
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PhotoCamera
 import androidx.compose.material.icons.rounded.PictureAsPdf
+import androidx.compose.material.icons.rounded.ReceiptLong
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Undo
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -61,8 +76,10 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.core.automation.CustomerPhotoStorage
 import com.example.core.data.CreditAgeingCalculator
@@ -80,6 +97,8 @@ import com.example.ui.components.NexusInitialAvatar
 import com.example.ui.components.NexusPrimaryButton
 import com.example.ui.components.NexusTextField
 import com.example.ui.components.UnsavedChangesDialog
+import com.example.ui.theme.LocalNexusSemanticColors
+import com.example.ui.theme.MonoTabularStyle
 import com.example.ui.theme.TabularNumberStyle
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
@@ -589,173 +608,6 @@ fun CustomerEditorDialog(
 }
 
 @Composable
-fun CreditSaleDialog(
-    customer: CustomerEntity,
-    currentBalance: Double,
-    currencySymbol: String,
-    canOverrideLimit: Boolean,
-    onPost: (amount: Double, ref: String, dueDays: Int?, note: String, overrideLimit: Boolean) -> Unit,
-    onDismiss: () -> Unit
-) {
-    var amount by remember { mutableStateOf("") }
-    var invoiceRef by remember { mutableStateOf("") }
-    var dueDays by remember { mutableStateOf(customer.defaultDueDays.toString()) }
-    var note by remember { mutableStateOf("") }
-    var overrideChecked by remember { mutableStateOf(false) }
-    var error by remember { mutableStateOf<String?>(null) }
-
-    val parsed = amount.toDoubleOrNull() ?: 0.0
-    val projected = currentBalance + parsed
-    val exceeds = customer.creditLimit > 0.0 && projected > customer.creditLimit
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Add Credit Sale · ${customer.name}") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(
-                    "Current Due: $currencySymbol${fmtMoney(currentBalance)} · Limit: ${if (customer.creditLimit > 0) "$currencySymbol${fmtMoney(customer.creditLimit)}" else "No limit"}",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                NexusTextField(
-                    value = amount,
-                    onValueChange = { amount = it; error = null },
-                    label = "Debit Amount *",
-                    infoText = "Amount added to the customer's unpaid Khata balance.",
-                    infoExample = "850.00",
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                    modifier = Modifier.fillMaxWidth()
-                )
-                NexusTextField(
-                    value = invoiceRef,
-                    onValueChange = { invoiceRef = it.uppercase() },
-                    label = "Invoice / Ref",
-                    infoText = "Optional bill number or slip reference linked to this credit debit.",
-                    infoExample = "INV-1042",
-                    modifier = Modifier.fillMaxWidth()
-                )
-                NexusTextField(
-                    value = dueDays,
-                    onValueChange = { if (it.all(Char::isDigit)) dueDays = it.take(3) },
-                    label = "Due Days",
-                    infoText = "Days until this credit debit becomes overdue in ageing reports.",
-                    infoExample = "15",
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    modifier = Modifier.fillMaxWidth()
-                )
-                NexusTextField(
-                    value = note,
-                    onValueChange = { note = it },
-                    label = "Note",
-                    infoText = "Short description recorded permanently in the append-only ledger.",
-                    infoExample = "Monthly grocery basket",
-                    modifier = Modifier.fillMaxWidth()
-                )
-                if (exceeds) {
-                    Surface(shape = MaterialTheme.shapes.small, color = MaterialTheme.colorScheme.errorContainer, modifier = Modifier.fillMaxWidth()) {
-                        Column(modifier = Modifier.padding(10.dp)) {
-                            Text(
-                                "Projected due $currencySymbol${fmtMoney(projected)} exceeds limit.",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onErrorContainer
-                            )
-                            if (canOverrideLimit) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Checkbox(checked = overrideChecked, onCheckedChange = { overrideChecked = it })
-                                    Text("Approve limit override", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onErrorContainer)
-                                }
-                            } else {
-                                Text("Manager or Owner approval required.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onErrorContainer)
-                            }
-                        }
-                    }
-                }
-                if (error != null) Text(error!!, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
-            }
-        },
-        confirmButton = {
-            Button(
-                onClick = {
-                    val amt = amount.toDoubleOrNull()
-                    when {
-                        amt == null || amt <= 0.0 -> error = "Enter a positive debit amount."
-                        exceeds && (!canOverrideLimit || !overrideChecked) -> error = "Credit limit exceeded."
-                        else -> onPost(amt, invoiceRef, dueDays.toIntOrNull(), note, overrideChecked)
-                    }
-                }
-            ) { Text("Post Debit") }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
-    )
-}
-
-@Composable
-fun CustomerPaymentDialog(
-    customer: CustomerEntity,
-    currentBalance: Double,
-    currencySymbol: String,
-    onPay: (amount: Double, mode: String, isAdvance: Boolean, note: String) -> Unit,
-    onDismiss: () -> Unit
-) {
-    var amount by remember { mutableStateOf(if (currentBalance > 0) String.format(Locale.US, "%.2f", currentBalance) else "") }
-    var mode by remember { mutableStateOf("UPI") }
-    var isAdvance by remember { mutableStateOf(currentBalance <= 0.0) }
-    var note by remember { mutableStateOf("") }
-    var error by remember { mutableStateOf<String?>(null) }
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Collect Payment · ${customer.name}") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text(
-                    "Current Balance: $currencySymbol${fmtMoney(currentBalance)}",
-                    style = MaterialTheme.typography.bodyMedium.merge(TabularNumberStyle)
-                )
-                NexusTextField(
-                    value = amount,
-                    onValueChange = { amount = it; error = null },
-                    label = "Amount *",
-                    infoText = "Payment received from the customer. Reduces their due balance immediately.",
-                    infoExample = "1000.00",
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                    modifier = Modifier.fillMaxWidth()
-                )
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
-                    listOf("UPI", "CASH", "BANK", "CARD").forEach { m ->
-                        FilterChip(selected = mode == m, onClick = { mode = m }, label = { Text(m) })
-                    }
-                }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Checkbox(checked = isAdvance, onCheckedChange = { isAdvance = it })
-                    Text("Record as advance deposit", style = MaterialTheme.typography.bodyMedium)
-                }
-                NexusTextField(
-                    value = note,
-                    onValueChange = { note = it },
-                    label = "Receipt Ref / Note",
-                    infoText = "Optional UPI UTR, bank transaction number, or cash receipt reference.",
-                    infoExample = "UTR 421980123456",
-                    modifier = Modifier.fillMaxWidth()
-                )
-                if (error != null) Text(error!!, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
-            }
-        },
-        confirmButton = {
-            Button(
-                onClick = {
-                    val amt = amount.toDoubleOrNull()
-                    if (amt == null || amt <= 0.0) error = "Enter a valid amount."
-                    else onPay(amt, mode, isAdvance, note)
-                }
-            ) { Text("Post Payment") }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
-    )
-}
-
-@Composable
 fun CreditAdjustmentDialog(
     customer: CustomerEntity,
     onSubmit: (entryType: String, isDebit: Boolean, amount: Double, note: String) -> Unit,
@@ -829,16 +681,52 @@ fun CustomerProfileLedgerDialog(
     onOverdueChargeClick: () -> Unit = {},
     onPhotoUpdated: (String) -> Unit = {},
     onReverseEntry: (String, String) -> Unit,
+    onOpenAttachedBill: (CreditLedgerEntity) -> Unit = {},
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val entries by ledgerFlow.collectAsStateWithLifecycle(initialValue = emptyList())
-    val balance = remember(entries) { entries.sumOf { it.debit - it.credit } }
-    val ageing = remember(entries) { CreditAgeingCalculator.compute(entries.sortedBy { it.createdAtMs }) }
-    val fmt = remember { SimpleDateFormat("dd MMM, hh:mm a", Locale.getDefault()) }
+    val semantics = LocalNexusSemanticColors.current
+    val rawEntries by ledgerFlow.collectAsStateWithLifecycle(initialValue = emptyList())
+
+    // Sort strictly chronologically oldest -> newest so chat bubbles read naturally top -> bottom
+    val entriesWithRunningBalance = remember(rawEntries) {
+        val sorted = rawEntries.sortedWith(compareBy<CreditLedgerEntity> { it.createdAtMs }.thenBy { it.id })
+        var running = 0.0
+        sorted.map { e ->
+            running += (e.debit - e.credit)
+            e to running
+        }
+    }
+    val balance = entriesWithRunningBalance.lastOrNull()?.second ?: 0.0
+    val ageing = remember(rawEntries) { CreditAgeingCalculator.compute(rawEntries.sortedBy { it.createdAtMs }) }
+
+    val listItems: List<LedgerTimelineItem<CreditLedgerEntity>> = remember(entriesWithRunningBalance) {
+        buildList {
+            var lastHeader = ""
+            for ((entry, running) in entriesWithRunningBalance) {
+                val hdr = formatLedgerDateHeader(entry.createdAtMs)
+                if (hdr != lastHeader) {
+                    lastHeader = hdr
+                    add(LedgerTimelineItem.DateHeader(hdr))
+                }
+                add(LedgerTimelineItem.Entry(key = entry.id, item = entry, runningBalance = running))
+            }
+        }
+    }
+
+    val listState = rememberLazyListState()
+    LaunchedEffect(listItems.size) {
+        if (listItems.isNotEmpty()) {
+            listState.scrollToItem(listItems.lastIndex)
+        }
+    }
+
+    var menuExpanded by remember { mutableStateOf(false) }
     var reverseTarget by remember { mutableStateOf<CreditLedgerEntity?>(null) }
     var reverseReason by remember { mutableStateOf("") }
+    var viewingPhoto by remember { mutableStateOf<Pair<String, String>?>(null) }
+
     val profilePhotoPicker = rememberLauncherForActivityResult(
         ActivityResultContracts.PickVisualMedia()
     ) { uri ->
@@ -850,162 +738,343 @@ fun CustomerProfileLedgerDialog(
         }
     }
 
-    Dialog(onDismissRequest = onDismiss) {
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
         Surface(
-            shape = MaterialTheme.shapes.large,
-            color = MaterialTheme.colorScheme.surface,
+            color = MaterialTheme.colorScheme.background,
             modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(max = 660.dp)
+                .fillMaxSize()
+                .testTag("customer_chat_ledger_screen")
         ) {
-            Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                    NexusInitialAvatar(name = customer.name, photoPath = customer.photoPath, size = 48.dp)
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(customer.name, style = MaterialTheme.typography.titleLarge)
-                        Text(
-                            "${customer.customerCode} · ${customer.segment}" + if (customer.phone.isNotBlank()) " · ${customer.phone}" else "",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    Column(horizontalAlignment = Alignment.End) {
-                        Text("Balance Due", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Text(
-                            text = "$currencySymbol${fmtMoney(balance)}",
-                            style = MaterialTheme.typography.titleLarge.merge(TabularNumberStyle),
-                            fontWeight = FontWeight.Bold,
-                            color = if (balance > 0.01) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.primary
-                        )
-                    }
-                }
-
-                // Compact ageing strip
-                Surface(shape = MaterialTheme.shapes.small, color = MaterialTheme.colorScheme.surfaceVariant, modifier = Modifier.fillMaxWidth()) {
-                    Row(modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text("0-30d: ${fmtMoney(ageing.days0To30)}", style = MaterialTheme.typography.labelSmall.merge(TabularNumberStyle))
-                        Text("31-60d: ${fmtMoney(ageing.days31To60)}", style = MaterialTheme.typography.labelSmall.merge(TabularNumberStyle))
-                        Text("61-90d: ${fmtMoney(ageing.days61To90)}", style = MaterialTheme.typography.labelSmall.merge(TabularNumberStyle))
-                        Text("90+d: ${fmtMoney(ageing.days90Plus)}", style = MaterialTheme.typography.labelSmall.merge(TabularNumberStyle))
-                    }
-                }
-
-                Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(onClick = onPaymentClick) {
-                        Icon(Icons.Rounded.Payments, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(4.dp))
-                        Text("Collect")
-                    }
-                    OutlinedButton(onClick = onCreditSaleClick) {
-                        Icon(Icons.Rounded.AddCard, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(4.dp))
-                        Text("Debit")
-                    }
-                    OutlinedButton(onClick = onExportPdfClick) {
-                        Icon(Icons.Rounded.PictureAsPdf, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(4.dp))
-                        Text("PDF")
-                    }
-                    if (balance > 0.01) {
-                        OutlinedButton(onClick = { onShareReminderClick(balance) }) {
-                            Icon(Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(4.dp))
-                            Text("Request")
-                        }
-                        if (canOverride) {
-                            OutlinedButton(onClick = onOverdueChargeClick) {
-                                Icon(Icons.Rounded.Gavel, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Spacer(Modifier.width(4.dp))
-                                Text("Late Fee")
+            Column(modifier = Modifier.fillMaxSize()) {
+                // Chat-style sticky top app bar
+                Surface(
+                    color = MaterialTheme.colorScheme.surface,
+                    shadowElevation = 2.dp,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(modifier = Modifier.statusBarsPadding()) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 6.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            IconButton(onClick = onDismiss, modifier = Modifier.testTag("customer_chat_back_button")) {
+                                Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back to Khata")
+                            }
+                            NexusInitialAvatar(name = customer.name, photoPath = customer.photoPath, size = 42.dp)
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = customer.name,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = listOfNotNull(
+                                        customer.phone.takeIf { it.isNotBlank() },
+                                        customer.customerCode,
+                                        customer.segment
+                                    ).joinToString(" · "),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            Column(horizontalAlignment = Alignment.End, modifier = Modifier.padding(end = 2.dp)) {
+                                Text(
+                                    text = when {
+                                        balance > 0.01 -> "Due"
+                                        balance < -0.01 -> "Advance"
+                                        else -> "Settled"
+                                    },
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Text(
+                                    text = fmtLedgerMoney(currencySymbol, kotlin.math.abs(balance)),
+                                    style = MaterialTheme.typography.titleSmall.merge(MonoTabularStyle),
+                                    fontWeight = FontWeight.Bold,
+                                    color = when {
+                                        balance > 0.01 -> MaterialTheme.colorScheme.error
+                                        else -> semantics.success
+                                    }
+                                )
+                            }
+                            Box {
+                                IconButton(onClick = { menuExpanded = true }, modifier = Modifier.testTag("customer_chat_more_button")) {
+                                    Icon(Icons.Rounded.MoreVert, contentDescription = "More actions")
+                                }
+                                DropdownMenu(expanded = menuExpanded, onDismissRequest = { menuExpanded = false }) {
+                                    DropdownMenuItem(
+                                        text = { Text("Export PDF Statement") },
+                                        leadingIcon = { Icon(Icons.Rounded.PictureAsPdf, contentDescription = null) },
+                                        onClick = { menuExpanded = false; onExportPdfClick() }
+                                    )
+                                    if (balance > 0.01) {
+                                        DropdownMenuItem(
+                                            text = { Text("Send Payment Reminder") },
+                                            leadingIcon = { Icon(Icons.Rounded.Share, contentDescription = null) },
+                                            onClick = { menuExpanded = false; onShareReminderClick(balance) }
+                                        )
+                                        if (canOverride) {
+                                            DropdownMenuItem(
+                                                text = { Text("Overdue Late Fee") },
+                                                leadingIcon = { Icon(Icons.Rounded.Gavel, contentDescription = null) },
+                                                onClick = { menuExpanded = false; onOverdueChargeClick() }
+                                            )
+                                        }
+                                    }
+                                    if (canOverride) {
+                                        DropdownMenuItem(
+                                            text = { Text("Manual Adjustment / Refund") },
+                                            leadingIcon = { Icon(Icons.Rounded.AddCard, contentDescription = null) },
+                                            onClick = { menuExpanded = false; onAdjustClick() }
+                                        )
+                                    }
+                                    DropdownMenuItem(
+                                        text = { Text("Change Customer Photo") },
+                                        leadingIcon = { Icon(Icons.Rounded.PhotoCamera, contentDescription = null) },
+                                        onClick = {
+                                            menuExpanded = false
+                                            profilePhotoPicker.launch(
+                                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                            )
+                                        }
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text("Edit Customer") },
+                                        leadingIcon = { Icon(Icons.Rounded.Edit, contentDescription = null) },
+                                        onClick = { menuExpanded = false; onEditClick() }
+                                    )
+                                    if (canOverride) {
+                                        DropdownMenuItem(
+                                            text = { Text("Archive Customer", color = MaterialTheme.colorScheme.error) },
+                                            leadingIcon = { Icon(Icons.Rounded.Archive, contentDescription = null, tint = MaterialTheme.colorScheme.error) },
+                                            onClick = { menuExpanded = false; onArchiveClick() }
+                                        )
+                                    }
+                                }
                             }
                         }
-                    }
-                    IconButton(
-                        onClick = {
-                            profilePhotoPicker.launch(
-                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+
+                        // Compact ageing & limit strip
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f))
+                                .padding(horizontal = 14.dp, vertical = 6.dp)
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "0–30d ${fmtLedgerMoney(currencySymbol, ageing.days0To30)}",
+                                style = MaterialTheme.typography.labelSmall.merge(TabularNumberStyle),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
+                            Text(
+                                text = "31–60d ${fmtLedgerMoney(currencySymbol, ageing.days31To60)}",
+                                style = MaterialTheme.typography.labelSmall.merge(TabularNumberStyle),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Text(
+                                text = "61–90d ${fmtLedgerMoney(currencySymbol, ageing.days61To90)}",
+                                style = MaterialTheme.typography.labelSmall.merge(TabularNumberStyle),
+                                color = if (ageing.days61To90 > 0) semantics.warning else MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Text(
+                                text = "90+d ${fmtLedgerMoney(currencySymbol, ageing.days90Plus)}",
+                                style = MaterialTheme.typography.labelSmall.merge(TabularNumberStyle),
+                                color = if (ageing.days90Plus > 0) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            if (customer.creditLimit > 0.0) {
+                                Text(
+                                    text = "Limit ${fmtLedgerMoney(currencySymbol, customer.creditLimit)}",
+                                    style = MaterialTheme.typography.labelSmall.merge(TabularNumberStyle),
+                                    color = MaterialTheme.colorScheme.primary,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
                         }
-                    ) {
-                        Icon(Icons.Rounded.PhotoCamera, contentDescription = "Change customer photo")
-                    }
-                    if (canOverride) {
-                        OutlinedButton(onClick = onAdjustClick) { Text("Adjust") }
-                    }
-                    IconButton(onClick = onEditClick) {
-                        Icon(Icons.Rounded.Edit, contentDescription = "Edit customer")
-                    }
-                    if (canOverride) {
-                        IconButton(onClick = onArchiveClick) {
-                            Icon(Icons.Rounded.Archive, contentDescription = "Archive customer")
-                        }
+                        HorizontalDivider(color = semantics.borderSubtle)
                     }
                 }
 
-                Text("Append-Only Credit Ledger (${entries.size})", style = MaterialTheme.typography.labelLarge)
-                if (entries.isEmpty()) {
-                    Text("No credit or payment transactions recorded yet.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                // Message-like chronological timeline
+                if (listItems.isEmpty()) {
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth()
+                            .padding(24.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Surface(
+                                shape = RoundedCornerShape(18.dp),
+                                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f),
+                                modifier = Modifier.size(64.dp)
+                            ) {
+                                Icon(
+                                    Icons.Rounded.ReceiptLong,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(16.dp)
+                                )
+                            }
+                            Text(
+                                text = "No transactions yet",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Text(
+                                text = "Record a manual Debit or Credit below, or bill this customer on Credit in POS to see receipts here.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
                 } else {
                     LazyColumn(
-                        modifier = Modifier.weight(1f, fill = false),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                        contentPadding = PaddingValues(vertical = 4.dp)
+                        state = listState,
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth()
+                            .testTag("customer_chat_ledger_list"),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        items(entries, key = { it.id }) { e ->
-                            val isDebit = e.debit > 0.0
-                            Surface(
-                                shape = MaterialTheme.shapes.small,
-                                color = MaterialTheme.colorScheme.surface,
-                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(10.dp),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                            Surface(shape = RoundedCornerShape(50), color = if (isDebit) MaterialTheme.colorScheme.tertiaryContainer else MaterialTheme.colorScheme.primaryContainer) {
-                                                Text(
-                                                    e.entryType.replace("_", " "),
-                                                    style = MaterialTheme.typography.labelSmall,
-                                                    color = if (isDebit) MaterialTheme.colorScheme.onTertiaryContainer else MaterialTheme.colorScheme.onPrimaryContainer,
-                                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
-                                                )
-                                            }
-                                            if (e.paymentMode.isNotBlank()) {
-                                                Text(e.paymentMode, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                            }
-                                        }
-                                        Text(e.note, style = MaterialTheme.typography.bodySmall)
-                                        Text("${e.employeeName} · ${fmt.format(Date(e.createdAtMs))}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        items(
+                            items = listItems,
+                            key = { it.key }
+                        ) { timelineItem ->
+                            when (timelineItem) {
+                                is LedgerTimelineItem.DateHeader -> LedgerChatDateChip(label = timelineItem.label)
+                                is LedgerTimelineItem.Entry -> {
+                                    val entry = timelineItem.item
+                                    val runBal = timelineItem.runningBalance
+                                    val isDebit = entry.debit > 0.0
+                                    val hasBillRef = entry.billSaleId.isNotBlank() ||
+                                        entry.billInvoiceNo.isNotBlank() ||
+                                        (entry.entryType == "SALE_CREDIT" && entry.refId.contains("-")) ||
+                                        (entry.entryType == "REFUND" && entry.refId.contains("-"))
+                                    val billLabel = when {
+                                        entry.billInvoiceNo.isNotBlank() -> "POS Bill ${entry.billInvoiceNo}"
+                                        hasBillRef -> "POS Bill ${entry.refId}"
+                                        else -> ""
                                     }
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        Text(
-                                            text = if (isDebit) "+$currencySymbol${fmtMoney(e.debit)}" else "-$currencySymbol${fmtMoney(e.credit)}",
-                                            style = MaterialTheme.typography.labelLarge.merge(TabularNumberStyle),
-                                            color = if (isDebit) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.primary,
-                                            fontWeight = FontWeight.Bold
-                                        )
-                                        if (canOverride && e.entryType != "REVERSAL") {
-                                            IconButton(onClick = { reverseReason = ""; reverseTarget = e }) {
-                                                Icon(Icons.Rounded.Undo, contentDescription = "Reverse entry", modifier = Modifier.size(18.dp))
-                                            }
-                                        }
-                                    }
+                                    LedgerChatBubble(
+                                        isDebit = isDebit,
+                                        alignEnd = isDebit, // You Gave / Debit on right, You Got / Credit on left
+                                        entryTypeLabel = when (entry.entryType) {
+                                            "SALE_CREDIT" -> "Sale Credit"
+                                            "PAYMENT" -> "Payment"
+                                            "ADVANCE" -> "Advance"
+                                            "REFUND" -> "Return"
+                                            "OVERDUE_CHARGE" -> "Late Fee"
+                                            "ADJUSTMENT" -> "Adjustment"
+                                            "OPENING" -> "Opening"
+                                            "REVERSAL" -> "Reversal"
+                                            else -> entry.entryType.replace("_", " ")
+                                        },
+                                        paymentMode = entry.paymentMode,
+                                        amount = if (isDebit) entry.debit else entry.credit,
+                                        runningBalanceAfter = runBal,
+                                        runningBalancePrefix = "Bal",
+                                        note = entry.note,
+                                        employeeName = entry.employeeName,
+                                        createdAtMs = entry.createdAtMs,
+                                        currencySymbol = currencySymbol,
+                                        attachedBillLabel = billLabel,
+                                        attachedBillSubtext = "Tap to open receipt & QR",
+                                        onOpenAttachedBill = if (hasBillRef) {
+                                            { onOpenAttachedBill(entry) }
+                                        } else null,
+                                        attachmentPath = entry.attachmentPath,
+                                        attachmentLabel = entry.attachmentLabel,
+                                        onOpenAttachmentPhoto = if (entry.attachmentPath.isNotBlank()) {
+                                            { viewingPhoto = entry.attachmentPath to entry.attachmentLabel }
+                                        } else null,
+                                        onReverseClick = if (canOverride && entry.entryType != "REVERSAL") {
+                                            { reverseReason = ""; reverseTarget = entry }
+                                        } else null,
+                                        testTag = "customer_ledger_bubble_${entry.entryType.lowercase()}"
+                                    )
                                 }
                             }
                         }
                     }
                 }
 
-                Spacer(Modifier.height(2.dp))
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                    TextButton(onClick = onDismiss) { Text("Close") }
+                // Sticky bottom chat-like action bar (Debit / Credit)
+                Surface(
+                    color = MaterialTheme.colorScheme.surface,
+                    shadowElevation = 6.dp,
+                    border = BorderStroke(1.dp, semantics.borderSubtle),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .navigationBarsPadding()
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Button(
+                            onClick = onCreditSaleClick,
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = MaterialTheme.colorScheme.error,
+                                contentColor = MaterialTheme.colorScheme.onError
+                            ),
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(50.dp)
+                                .testTag("customer_chat_add_debit_button")
+                        ) {
+                            Icon(Icons.Rounded.ArrowUpward, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("You Gave (Debit)", fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                        Button(
+                            onClick = onPaymentClick,
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = semantics.success,
+                                contentColor = MaterialTheme.colorScheme.surface
+                            ),
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(50.dp)
+                                .testTag("customer_chat_add_credit_button")
+                        ) {
+                            Icon(Icons.Rounded.ArrowDownward, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("You Got (Credit)", fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
                 }
             }
         }
+    }
+
+    viewingPhoto?.let { (path, label) ->
+        LedgerAttachmentViewerDialog(
+            path = path,
+            label = label,
+            onDismiss = { viewingPhoto = null }
+        )
     }
 
     reverseTarget?.let { target ->

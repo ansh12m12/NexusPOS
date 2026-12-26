@@ -63,8 +63,8 @@ class Phase8RegressionAndMigrationTest {
         val helper = FrameworkSQLiteOpenHelperFactory().create(config)
         val sqlite = helper.writableDatabase
 
-        // Apply every explicit migration sequentially in order (v1 -> v10)
-        assertEquals(9, RetailCoreDatabase.ALL_MIGRATIONS.size)
+        // Apply every explicit migration sequentially in order (v1 -> v11)
+        assertEquals(10, RetailCoreDatabase.ALL_MIGRATIONS.size)
         for (migration in RetailCoreDatabase.ALL_MIGRATIONS) {
             migration.migrate(sqlite)
         }
@@ -83,6 +83,22 @@ class Phase8RegressionAndMigrationTest {
         assertTrue(reminderCols.contains("upi_link"))
         assertTrue(reminderCols.contains("error_detail"))
         assertTrue(reminderCols.contains("sent_at_ms"))
+
+        val creditLedgerCols = mutableSetOf<String>()
+        sqlite.query("PRAGMA table_info(`credit_ledger`)").use { c ->
+            while (c.moveToNext()) creditLedgerCols.add(c.getString(1))
+        }
+        assertTrue(creditLedgerCols.contains("bill_sale_id"))
+        assertTrue(creditLedgerCols.contains("bill_invoice_no"))
+        assertTrue(creditLedgerCols.contains("attachment_path"))
+        assertTrue(creditLedgerCols.contains("attachment_label"))
+
+        val supplierLedgerCols = mutableSetOf<String>()
+        sqlite.query("PRAGMA table_info(`supplier_ledger`)").use { c ->
+            while (c.moveToNext()) supplierLedgerCols.add(c.getString(1))
+        }
+        assertTrue(supplierLedgerCols.contains("attachment_path"))
+        assertTrue(supplierLedgerCols.contains("attachment_label"))
 
         val tableNames = mutableSetOf<String>()
         sqlite.query("SELECT name FROM sqlite_master WHERE type='table'").use { cursor ->

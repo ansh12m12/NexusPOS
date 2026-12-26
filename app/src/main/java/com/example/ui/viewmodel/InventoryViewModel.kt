@@ -188,6 +188,9 @@ class InventoryViewModel(
         }
     }
 
+    suspend fun loadPoDetailForLedger(refId: String): Pair<PurchaseOrderEntity, List<PurchaseOrderItemEntity>>? =
+        repo.loadPoDetailForLedger(orgId, refId)
+
     fun recordSupplierPayment(
         branchId: String,
         actor: EmployeeEntity,
@@ -195,15 +198,70 @@ class InventoryViewModel(
         amount: Double,
         mode: String,
         note: String,
+        attachmentPath: String = "",
+        attachmentLabel: String = "",
+        createdAtMs: Long = System.currentTimeMillis(),
+        refNo: String = "",
+        entryType: String = "PAYMENT",
         onDone: () -> Unit = {}
     ) {
         viewModelScope.launch {
-            repo.recordSupplierPayment(orgId, branchId, actor, supplier, amount, mode, note)
+            repo.recordSupplierPayment(
+                orgId = orgId,
+                branchId = branchId,
+                actor = actor,
+                supplier = supplier,
+                amount = amount,
+                paymentMode = mode,
+                note = note,
+                attachmentPath = attachmentPath,
+                attachmentLabel = attachmentLabel,
+                createdAtMs = createdAtMs,
+                refNo = refNo,
+                entryType = entryType
+            )
                 .onSuccess {
-                    _message.value = "Payment recorded for ${supplier.name}"
+                    _message.value = "Credit entry recorded for ${supplier.name}"
                     onDone()
                 }
                 .onFailure { _message.value = it.message ?: "Payment failed" }
+        }
+    }
+
+    fun recordSupplierDebit(
+        branchId: String,
+        actor: EmployeeEntity,
+        supplier: SupplierEntity,
+        amount: Double,
+        entryType: String = "MANUAL_BILL",
+        refNo: String = "",
+        mode: String = "CREDIT",
+        note: String = "",
+        attachmentPath: String = "",
+        attachmentLabel: String = "",
+        createdAtMs: Long = System.currentTimeMillis(),
+        onDone: () -> Unit = {}
+    ) {
+        viewModelScope.launch {
+            repo.recordSupplierDebit(
+                orgId = orgId,
+                branchId = branchId,
+                actor = actor,
+                supplier = supplier,
+                amount = amount,
+                entryType = entryType,
+                refNo = refNo,
+                paymentMode = mode,
+                note = note,
+                attachmentPath = attachmentPath,
+                attachmentLabel = attachmentLabel,
+                createdAtMs = createdAtMs
+            )
+                .onSuccess {
+                    _message.value = "Debit bill recorded for ${supplier.name}"
+                    onDone()
+                }
+                .onFailure { _message.value = it.message ?: "Failed to record debit" }
         }
     }
 

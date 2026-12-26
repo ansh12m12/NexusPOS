@@ -4,14 +4,12 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
-import com.example.core.config.FeatureFlags
-import com.example.core.database.BranchEntity
 import com.example.core.database.EmployeeEntity
 import com.example.core.database.OrganisationEntity
 import com.example.core.datastore.AppLanguage
 import com.example.core.datastore.ThemeMode
 import com.example.core.datastore.ThemePalette
-import com.example.ui.screens.MoreHubScreen
+import com.example.ui.screens.SettingsScreen
 import com.example.ui.theme.RetailCoreTheme
 import com.example.ui.theme.colorSchemeFor
 import com.example.ui.theme.semanticColorsFor
@@ -37,14 +35,6 @@ class ThemeAndNavigationOverhaulTest {
         businessType = "GROCERY",
         currencyCode = "INR",
         taxScheme = "GST",
-        createdAtMs = 1L,
-        updatedAtMs = 1L
-    )
-    private val branch = BranchEntity(
-        id = "br_1",
-        orgId = "org_1",
-        branchCode = "BR01",
-        name = "Main",
         createdAtMs = 1L,
         updatedAtMs = 1L
     )
@@ -77,7 +67,7 @@ class ThemeAndNavigationOverhaulTest {
     }
 
     @Test
-    fun moreHubRendersAndSwitchesThemePaletteAndAppearance() {
+    fun settingsScreenRendersAndSwitchesThemePaletteAndAppearance() {
         var selectedMode = ThemeMode.SYSTEM
         var selectedPalette = ThemePalette.INDIGO_SLATE
 
@@ -86,36 +76,30 @@ class ThemeAndNavigationOverhaulTest {
                 darkTheme = selectedMode == ThemeMode.DARK,
                 palette = selectedPalette
             ) {
-                MoreHubScreen(
+                SettingsScreen(
                     org = org,
-                    branch = branch,
                     employee = owner,
-                    cloudProvider = "Local Storage Only",
-                    isOnline = true,
-                    pendingSyncCount = 0,
                     themeMode = selectedMode,
                     themePalette = selectedPalette,
                     language = AppLanguage.ENGLISH,
                     onThemeChange = { selectedMode = it },
                     onPaletteChange = { selectedPalette = it },
-                    onOpenSettings = {},
-                    onOpenAudit = {},
-                    onOpenStaff = {},
-                    onTriggerSync = {},
-                    onLockCounter = {},
-                    onSignOutGoogle = {},
-                    isLocalOnly = false,
-                    featureFlags = FeatureFlags()
+                    onSave = { _, _, _, _, _, _, _, _ -> },
+                    onBack = {}
                 )
             }
         }
 
         composeRule.waitForIdle()
-        composeRule.onNodeWithTag("more_theme_mode_dark").performScrollTo().performClick()
+        composeRule.onNodeWithTag("settings_tab_appearance").performClick()
+        composeRule.onNodeWithTag("settings_theme_mode_dark").performScrollTo().performClick()
         assertEquals(ThemeMode.DARK, selectedMode)
 
-        composeRule.onNodeWithTag("more_oled_black_switch").performScrollTo()
+        composeRule.onNodeWithTag("settings_oled_black_switch").performScrollTo()
         composeRule.onNodeWithTag("theme_swatch_emerald_commerce").performScrollTo().performClick()
         assertEquals(ThemePalette.EMERALD_COMMERCE, selectedPalette)
+
+        composeRule.onNodeWithTag("settings_tab_admin").performClick()
+        composeRule.onNodeWithTag("settings_link_staff").performScrollTo()
     }
 }

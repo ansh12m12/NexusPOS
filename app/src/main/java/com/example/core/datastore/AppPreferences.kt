@@ -8,6 +8,7 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.example.core.config.DockFunctionId
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.map
@@ -61,7 +62,8 @@ data class UserPrefs(
     val lastSyncedAtMs: Long = 0L,
     val dismissedHints: Set<String> = emptySet(),
     val oledTrueBlack: Boolean = false,
-    val scanBeepEnabled: Boolean = true
+    val scanBeepEnabled: Boolean = true,
+    val dockItems: List<String> = DockFunctionId.DEFAULT_ORDER
 )
 
 class AppPreferences(private val context: Context) {
@@ -78,9 +80,11 @@ class AppPreferences(private val context: Context) {
         val DISMISSED_HINTS = stringSetPreferencesKey("dismissed_hints")
         val OLED_TRUE_BLACK = booleanPreferencesKey("oled_true_black")
         val SCAN_BEEP_ENABLED = booleanPreferencesKey("scan_beep_enabled")
+        val DOCK_ITEMS = stringPreferencesKey("dock_items")
 
         fun productDraft(orgId: String) = stringPreferencesKey("product_draft_$orgId")
         fun customerDraft(orgId: String) = stringPreferencesKey("customer_draft_$orgId")
+        fun activeOrgForOwner(ownerUid: String) = stringPreferencesKey("active_org_owner_$ownerUid")
     }
 
     val prefsFlow: Flow<UserPrefs> = context.dataStore.data.map { p ->
@@ -96,7 +100,8 @@ class AppPreferences(private val context: Context) {
             lastSyncedAtMs = p[Keys.LAST_SYNCED_MS]?.toLongOrNull() ?: 0L,
             dismissedHints = p[Keys.DISMISSED_HINTS] ?: emptySet(),
             oledTrueBlack = p[Keys.OLED_TRUE_BLACK] ?: false,
-            scanBeepEnabled = p[Keys.SCAN_BEEP_ENABLED] ?: true
+            scanBeepEnabled = p[Keys.SCAN_BEEP_ENABLED] ?: true,
+            dockItems = DockFunctionId.decode(p[Keys.DOCK_ITEMS])
         )
     }
 
@@ -128,6 +133,14 @@ class AppPreferences(private val context: Context) {
         context.dataStore.edit { it[Keys.SCAN_BEEP_ENABLED] = enabled }
     }
 
+    suspend fun setDockItems(items: List<String>) {
+        context.dataStore.edit { it[Keys.DOCK_ITEMS] = DockFunctionId.encode(items) }
+    }
+
+    suspend fun resetDockItems() {
+        context.dataStore.edit { it.remove(Keys.DOCK_ITEMS) }
+    }
+
     suspend fun toggleDashboardWidget(widgetKey: String, visible: Boolean) {
         context.dataStore.edit { p ->
             val current = p[Keys.HIDDEN_WIDGETS]?.toMutableSet() ?: mutableSetOf()
@@ -148,6 +161,21 @@ class AppPreferences(private val context: Context) {
         context.dataStore.edit { p ->
             p[Keys.ACTIVE_ORG_ID] = orgId
             p[Keys.ACTIVE_BRANCH_ID] = branchId
+        }
+    }
+
+    fun observeActiveOrgForOwner(ownerUid: String): Flow<String> =
+        context.dataStore.data.map { p -> p[Keys.activeOrgForOwner(ownerUid)] ?: "" }
+
+    suspend fun setActiveOrgForOwner(ownerUid: String, orgId: String) {
+        if (ownerUid.isBlank()) return
+        context.dataStore.edit { p ->
+            if (orgId.isBlank()) {
+                p.remove(Keys.activeOrgForOwner(ownerUid))
+            } else {
+                p[Keys.activeOrgForOwner(ownerUid)] = orgId
+            }
+            p[Keys.ACTIVE_ORG_ID] = orgId
         }
     }
 

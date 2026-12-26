@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
@@ -137,7 +138,8 @@ fun PosHubScreen(
     onSelectOrderType: (String) -> Unit = {},
     onOpenTables: () -> Unit = {},
     onSendKot: (List<CartLine>) -> Unit = {},
-    automationSettings: AutomationSettings = AutomationSettings()
+    automationSettings: AutomationSettings = AutomationSettings(),
+    onOpenSettings: (() -> Unit)? = null
 ) {
     val haptic = LocalHapticFeedback.current
     val products by vm.products.collectAsStateWithLifecycle()
@@ -195,16 +197,28 @@ fun PosHubScreen(
     var convertSource by remember { mutableStateOf<SaleEntity?>(null) }
     var returnDetail by remember { mutableStateOf<SaleDetail?>(null) }
     var isGridView by remember { mutableStateOf(true) }
-    var variantPickerProduct by remember { mutableStateOf<ProductEntity?>(null) }
+    var expandedProductId by remember { mutableStateOf<String?>(null) }
     var weightTarget by remember { mutableStateOf<Pair<ProductEntity, ProductVariantEntity?>?>(null) }
 
     fun handleProductTap(product: ProductEntity) {
         haptic.tapLight()
         val vars = variantsByProductId[product.id].orEmpty()
         when {
-            vars.isNotEmpty() -> variantPickerProduct = product
+            vars.isNotEmpty() -> {
+                expandedProductId = if (expandedProductId == product.id) null else product.id
+            }
             WeightUnitHelper.isWeightedProduct(product.unit, product.sellByWeight) -> weightTarget = product to null
             else -> vm.addProduct(product, 1.0)
+        }
+    }
+
+    fun handleSelectVariant(product: ProductEntity, variant: ProductVariantEntity) {
+        val vUnit = variant.unit.ifBlank { product.unit }
+        if (WeightUnitHelper.isWeightedProduct(vUnit, product.sellByWeight)) {
+            weightTarget = product to variant
+        } else {
+            haptic.tapLight()
+            vm.addVariant(product, variant, 1.0)
         }
     }
 
@@ -245,15 +259,23 @@ fun PosHubScreen(
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
     ) {
-        PrimaryTabRow(selectedTabIndex = selectedTab) {
-            listOf("Billing", "Orders & Quotes", "History").forEachIndexed { idx, label ->
-                Tab(
-                    selected = selectedTab == idx,
-                    onClick = { selectedTab = idx },
-                    text = { Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                    modifier = Modifier.testTag("pos_tab_${label.lowercase().replace(" ", "_").replace("&", "and")}")
-                )
-            }
+        androidx.compose.foundation.layout.Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(MaterialTheme.colorScheme.surface)
+                .padding(horizontal = 12.dp, vertical = 8.dp)
+        ) {
+            com.example.ui.components.NexusGliderTabs(
+                items = listOf("Billing", "Orders & Quotes", "History").mapIndexed { idx, label ->
+                    com.example.ui.components.NexusGliderTabItem(
+                        label = if (idx == 1) "Orders" else label,
+                        badgeCount = if (idx == 1) quotesAndOrders.size else 0,
+                        testTag = "pos_tab_${label.lowercase().replace(" ", "_").replace("&", "and")}"
+                    )
+                },
+                selectedIndex = selectedTab,
+                onSelect = { selectedTab = it }
+            )
         }
 
         if (selectedTab == 0 && featureFlags.restaurantMode && (featureFlags.orderTypesEnabled || featureFlags.tablesEnabled)) {
@@ -322,6 +344,8 @@ fun PosHubScreen(
                             variantsByProductId = variantsByProductId,
                             topProducts = quickTopProducts,
                             cartQtyMap = cartQtyByProductId,
+                            cartQtyByVariantId = cartQtyByVariantId,
+                            expandedProductId = expandedProductId,
                             currencySymbol = currencySymbol,
                             heldCount = heldBills.size,
                             isGridView = isGridView,
@@ -330,10 +354,11 @@ fun PosHubScreen(
                             onOpenScanner = { showScanner = true },
                             onOpenHeld = { showHeldBills = true },
                             onAddProduct = ::handleProductTap,
+                            onSelectVariant = ::handleSelectVariant,
                             onStepProductQty = { p, delta ->
                                 val vars = variantsByProductId[p.id].orEmpty()
                                 if (vars.isNotEmpty()) {
-                                    variantPickerProduct = p
+                                    expandedProductId = if (expandedProductId == p.id) null else p.id
                                 } else {
                                     val step = WeightUnitHelper.stepperDelta(p.unit, p.sellByWeight) * if (delta < 0) -1.0 else 1.0
                                     val cur = cartLines.firstOrNull { it.lineKey == p.id }?.qty ?: 0.0
@@ -385,6 +410,8 @@ fun PosHubScreen(
                             variantsByProductId = variantsByProductId,
                             topProducts = quickTopProducts,
                             cartQtyMap = cartQtyByProductId,
+                            cartQtyByVariantId = cartQtyByVariantId,
+                            expandedProductId = expandedProductId,
                             currencySymbol = currencySymbol,
                             heldCount = heldBills.size,
                             isGridView = isGridView,
@@ -393,10 +420,11 @@ fun PosHubScreen(
                             onOpenScanner = { showScanner = true },
                             onOpenHeld = { showHeldBills = true },
                             onAddProduct = ::handleProductTap,
+                            onSelectVariant = ::handleSelectVariant,
                             onStepProductQty = { p, delta ->
                                 val vars = variantsByProductId[p.id].orEmpty()
                                 if (vars.isNotEmpty()) {
-                                    variantPickerProduct = p
+                                    expandedProductId = if (expandedProductId == p.id) null else p.id
                                 } else {
                                     val step = WeightUnitHelper.stepperDelta(p.unit, p.sellByWeight) * if (delta < 0) -1.0 else 1.0
                                     val cur = cartLines.firstOrNull { it.lineKey == p.id }?.qty ?: 0.0
@@ -513,25 +541,7 @@ fun PosHubScreen(
         }
     }
 
-    variantPickerProduct?.let { prod ->
-        VariantPickerDialog(
-            product = prod,
-            variants = variantsByProductId[prod.id].orEmpty(),
-            cartQtyByVariantId = cartQtyByVariantId,
-            currencySymbol = currencySymbol,
-            onSelectVariant = { variant ->
-                val vUnit = variant.unit.ifBlank { prod.unit }
-                variantPickerProduct = null
-                if (WeightUnitHelper.isWeightedProduct(vUnit, prod.sellByWeight)) {
-                    weightTarget = prod to variant
-                } else {
-                    haptic.tapLight()
-                    vm.addVariant(prod, variant, 1.0)
-                }
-            },
-            onDismiss = { variantPickerProduct = null }
-        )
-    }
+    // Variants now expand inline inside each parent product card (zero popup interruption).
 
     weightTarget?.let { (prod, variant) ->
         val effectiveUnit = variant?.unit?.ifBlank { prod.unit } ?: prod.unit
@@ -630,6 +640,13 @@ fun PosHubScreen(
             orgName = org.businessName,
             currencyCode = org.currencyCode,
             cartLines = cartTotals.lines,
+            onOpenUpiSettings = onOpenSettings?.let { open ->
+                {
+                    showCheckout = false
+                    open()
+                }
+            },
+            onShowMessage = onShowMessage,
             onConfirmWithNote = { docType, payments, overrideCredit, redeemPts, splitNote ->
                 vm.checkout(branchId, branchCode, actor, docType, payments, overrideCredit, redeemPts, splitNote) { res ->
                     res.onSuccess {
@@ -684,6 +701,13 @@ fun PosHubScreen(
             automationSettings = automationSettings,
             orgName = org.businessName,
             currencyCode = org.currencyCode,
+            onOpenUpiSettings = onOpenSettings?.let { open ->
+                {
+                    convertSource = null
+                    open()
+                }
+            },
+            onShowMessage = onShowMessage,
             onConfirm = { _, payments, overrideCredit, _ ->
                 vm.convertToInvoice(branchId, branchCode, actor, doc.id, payments, overrideCredit) { res ->
                     res.onSuccess {
@@ -862,6 +886,8 @@ private fun CatalogPane(
     variantsByProductId: Map<String, List<ProductVariantEntity>> = emptyMap(),
     topProducts: List<ProductEntity> = emptyList(),
     cartQtyMap: Map<String, Double>,
+    cartQtyByVariantId: Map<String, Double> = emptyMap(),
+    expandedProductId: String? = null,
     currencySymbol: String,
     heldCount: Int,
     isGridView: Boolean = true,
@@ -870,6 +896,7 @@ private fun CatalogPane(
     onOpenScanner: () -> Unit,
     onOpenHeld: () -> Unit,
     onAddProduct: (ProductEntity) -> Unit,
+    onSelectVariant: (ProductEntity, ProductVariantEntity) -> Unit = { _, _ -> },
     onStepProductQty: (ProductEntity, Double) -> Unit,
     modifier: Modifier = Modifier,
     bottomExtraPadding: androidx.compose.ui.unit.Dp = 16.dp
@@ -1056,125 +1083,28 @@ private fun CatalogPane(
                 contentPadding = PaddingValues(bottom = bottomExtraPadding),
                 modifier = Modifier.weight(1f)
             ) {
-                items(products, key = { it.id }) { p ->
-                    val qtyInCart = cartQtyMap[p.id] ?: 0.0
-                    val variants = variantsByProductId[p.id].orEmpty()
-                    val isWeighted = WeightUnitHelper.isWeightedProduct(p.unit, p.sellByWeight)
-                    val isUnstocked = p.stockQty <= 0.0
-                    val stockHint = when {
-                        p.stockQty < 0.0 -> "${WeightUnitHelper.formatQtyWithUnit(p.stockQty, p.unit)} · Rec"
-                        p.stockQty == 0.0 -> "0 · Sell"
-                        else -> WeightUnitHelper.formatQtyWithUnit(p.stockQty, p.unit)
-                    }
-
-                    // NEVER disabled — unrecorded/zero-stock items remain 1-tap sellable.
-                    Surface(
-                        onClick = { onAddProduct(p) },
-                        shape = RoundedCornerShape(18.dp),
-                        color = if (qtyInCart > 0.0) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.25f)
-                        else MaterialTheme.colorScheme.surface,
-                        border = BorderStroke(
-                            width = if (qtyInCart > 0.0) 1.5.dp else 1.dp,
-                            color = if (qtyInCart > 0.0) MaterialTheme.colorScheme.primary else semantics.borderSubtle
-                        ),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("pos_product_${p.sku}")
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(12.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.Top
-                            ) {
-                                ProductCategoryGlyph(category = p.categoryName, size = 38.dp)
-                                if (qtyInCart > 0.0) {
-                                    Surface(
-                                        shape = RoundedCornerShape(50),
-                                        color = MaterialTheme.colorScheme.primary
-                                    ) {
-                                        Text(
-                                            text = WeightUnitHelper.friendlyWeightDisplay(qtyInCart, p.unit),
-                                            style = MaterialTheme.typography.labelSmall.merge(MonoTabularStyle),
-                                            fontWeight = FontWeight.Bold,
-                                            color = MaterialTheme.colorScheme.onPrimary,
-                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                                        )
-                                    }
-                                } else if (variants.isNotEmpty()) {
-                                    Surface(
-                                        shape = RoundedCornerShape(8.dp),
-                                        color = MaterialTheme.colorScheme.secondaryContainer
-                                    ) {
-                                        Row(
-                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(3.dp)
-                                        ) {
-                                            Icon(Icons.Rounded.Style, contentDescription = null, modifier = Modifier.size(11.dp), tint = MaterialTheme.colorScheme.onSecondaryContainer)
-                                            Text(
-                                                text = "${variants.size}",
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = MaterialTheme.colorScheme.onSecondaryContainer,
-                                                fontWeight = FontWeight.Bold
-                                            )
-                                        }
-                                    }
-                                } else if (isWeighted) {
-                                    Surface(
-                                        shape = RoundedCornerShape(8.dp),
-                                        color = MaterialTheme.colorScheme.tertiaryContainer
-                                    ) {
-                                        Row(
-                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(3.dp)
-                                        ) {
-                                            Icon(Icons.Rounded.Scale, contentDescription = null, modifier = Modifier.size(11.dp), tint = MaterialTheme.colorScheme.onTertiaryContainer)
-                                            Text(
-                                                text = WeightUnitHelper.shortUnitLabel(p.unit),
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = MaterialTheme.colorScheme.onTertiaryContainer,
-                                                fontWeight = FontWeight.Bold
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-                            Text(
-                                text = p.name,
-                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-                                color = MaterialTheme.colorScheme.onSurface,
-                                maxLines = 2,
-                                minLines = 2,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    text = fmtMoney(currencySymbol, p.sellingPrice) + if (isWeighted) "/${WeightUnitHelper.shortUnitLabel(p.unit)}" else "",
-                                    style = MaterialTheme.typography.titleSmall.merge(MonoTabularStyle),
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
-                                Text(
-                                    text = stockHint,
-                                    style = MaterialTheme.typography.labelSmall.merge(TabularNumberStyle),
-                                    color = when {
-                                        isUnstocked -> semantics.warning
-                                        p.stockQty <= p.minStock -> semantics.warning
-                                        else -> MaterialTheme.colorScheme.onSurfaceVariant
-                                    }
-                                )
-                            }
+                items(
+                    items = products,
+                    key = { it.id },
+                    span = { p ->
+                        if (p.id == expandedProductId && !variantsByProductId[p.id].isNullOrEmpty()) {
+                            GridItemSpan(maxLineSpan)
+                        } else {
+                            GridItemSpan(1)
                         }
                     }
+                ) { p ->
+                    val variants = variantsByProductId[p.id].orEmpty()
+                    PosProductGridCard(
+                        product = p,
+                        variants = variants,
+                        qtyInCart = cartQtyMap[p.id] ?: 0.0,
+                        cartQtyByVariantId = cartQtyByVariantId,
+                        isExpanded = p.id == expandedProductId && variants.isNotEmpty(),
+                        currencySymbol = currencySymbol,
+                        onTapParent = { onAddProduct(p) },
+                        onSelectVariant = { v -> onSelectVariant(p, v) }
+                    )
                 }
             }
         } else {
@@ -1184,77 +1114,18 @@ private fun CatalogPane(
                 modifier = Modifier.weight(1f)
             ) {
                 items(products, key = { it.id }) { p ->
-                    val qtyInCart = cartQtyMap[p.id] ?: 0.0
                     val variants = variantsByProductId[p.id].orEmpty()
-                    val isWeighted = WeightUnitHelper.isWeightedProduct(p.unit, p.sellByWeight)
-                    val isUnstocked = p.stockQty <= 0.0
-                    val sub = buildString {
-                        append(
-                            when {
-                                p.stockQty < 0.0 -> "${WeightUnitHelper.formatQtyWithUnit(p.stockQty, p.unit)} · Unstocked (sellable)"
-                                p.stockQty == 0.0 -> "0 ${WeightUnitHelper.shortUnitLabel(p.unit)} · Unstocked (sellable)"
-                                else -> "${WeightUnitHelper.formatQtyWithUnit(p.stockQty, p.unit)} left"
-                            }
-                        )
-                        if (variants.isNotEmpty()) append(" · ${variants.size} variants")
-                        else if (isWeighted) append(" · By weight")
-                        if (p.categoryName.isNotBlank()) append(" · ${p.categoryName}")
-                    }
-                    // NEVER disabled — unrecorded/zero-stock items remain 1-tap sellable.
-                    Surface(
-                        onClick = { onAddProduct(p) },
-                        shape = RoundedCornerShape(16.dp),
-                        color = MaterialTheme.colorScheme.surface,
-                        border = BorderStroke(
-                            width = if (qtyInCart > 0.0) 1.5.dp else 1.dp,
-                            color = if (qtyInCart > 0.0) MaterialTheme.colorScheme.primary.copy(alpha = 0.55f) else semantics.borderSubtle
-                        ),
-                        modifier = Modifier.fillMaxWidth().testTag("pos_product_${p.sku}")
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 12.dp, vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp)
-                        ) {
-                            ProductCategoryGlyph(category = p.categoryName)
-                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                Text(
-                                    text = p.name,
-                                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Medium),
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                Text(
-                                    text = sub,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = when {
-                                        isUnstocked -> semantics.warning
-                                        p.stockQty <= p.minStock -> semantics.warning
-                                        else -> MaterialTheme.colorScheme.onSurfaceVariant
-                                    },
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                            if (qtyInCart > 0.0 && variants.isEmpty()) {
-                                NexusInlinePillStepper(
-                                    qtyLabel = if (isWeighted) WeightUnitHelper.friendlyWeightDisplay(qtyInCart, p.unit) else trimPosQty(qtyInCart),
-                                    productName = p.name,
-                                    onDecrement = { onStepProductQty(p, -1.0) },
-                                    onIncrement = { onStepProductQty(p, 1.0) }
-                                )
-                            } else {
-                                Text(
-                                    text = fmtMoney(currencySymbol, p.sellingPrice) + if (isWeighted) "/${WeightUnitHelper.shortUnitLabel(p.unit)}" else "",
-                                    style = MaterialTheme.typography.titleMedium.merge(MonoTabularStyle).copy(fontWeight = FontWeight.Bold),
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
-                            }
-                        }
-                    }
+                    PosProductListCard(
+                        product = p,
+                        variants = variants,
+                        qtyInCart = cartQtyMap[p.id] ?: 0.0,
+                        cartQtyByVariantId = cartQtyByVariantId,
+                        isExpanded = p.id == expandedProductId && variants.isNotEmpty(),
+                        currencySymbol = currencySymbol,
+                        onTapParent = { onAddProduct(p) },
+                        onStepQty = { delta -> onStepProductQty(p, delta) },
+                        onSelectVariant = { v -> onSelectVariant(p, v) }
+                    )
                 }
             }
         }

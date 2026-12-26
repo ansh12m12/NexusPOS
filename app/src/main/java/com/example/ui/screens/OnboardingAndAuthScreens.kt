@@ -35,7 +35,9 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.rounded.AccountCircle
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CloudOff
+import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Shield
@@ -79,13 +81,18 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.credentials.CredentialManager
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import com.example.R
+import com.example.core.auth.AuthDiagnostic
 import com.example.core.auth.onGoogleSignInClicked
 import com.example.ui.components.AsyncBrandedArtwork
 import com.example.ui.components.MotionSpec
 import com.example.ui.components.rememberReducedMotion
 import com.example.ui.components.staggeredEntrance
 import com.example.ui.theme.LocalNexusSemanticColors
+import com.example.ui.theme.MonoTabularStyle
 import kotlin.math.roundToInt
 
 /**
@@ -458,10 +465,12 @@ fun AuthScreen(
     val reducedMotion = rememberReducedMotion()
     var isLoading by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
+    var authDiagnostic by remember { mutableStateOf<AuthDiagnostic?>(null) }
+    var shaCopied by remember { mutableStateOf(false) }
 
     val errorShake = remember { Animatable(0f) }
-    LaunchedEffect(errorMessage) {
-        if (!errorMessage.isNullOrBlank() && !reducedMotion) {
+    LaunchedEffect(errorMessage, authDiagnostic) {
+        if ((!errorMessage.isNullOrBlank() || authDiagnostic != null) && !reducedMotion) {
             for (dx in listOf(-10f, 10f, -6f, 6f, 0f)) {
                 errorShake.animateTo(dx, tween(40))
             }
@@ -632,31 +641,88 @@ fun AuthScreen(
                             )
                         }
 
-                        AnimatedVisibility(visible = errorMessage != null) {
+                        AnimatedVisibility(visible = authDiagnostic != null || errorMessage != null) {
+                            val diag = authDiagnostic
+                            val isMismatch = diag?.isConfigMismatch == true
+                            val containerColor = if (isMismatch) semantics.warningContainer else MaterialTheme.colorScheme.errorContainer
+                            val contentColor = if (isMismatch) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onErrorContainer
+                            val borderColor = if (isMismatch) semantics.warning.copy(alpha = 0.45f) else MaterialTheme.colorScheme.error.copy(alpha = 0.35f)
                             Surface(
-                                shape = RoundedCornerShape(14.dp),
-                                color = MaterialTheme.colorScheme.errorContainer,
-                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.35f)),
+                                shape = RoundedCornerShape(16.dp),
+                                color = containerColor,
+                                border = BorderStroke(1.dp, borderColor),
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .offset { IntOffset(errorShake.value.roundToInt(), 0) }
+                                    .testTag("auth_diagnostic_banner")
                             ) {
-                                Row(
+                                Column(
                                     modifier = Modifier.padding(12.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.ErrorOutline,
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.onErrorContainer,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                    Text(
-                                        text = "${stringResource(R.string.auth_error_prefix)} ${errorMessage.orEmpty()}",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onErrorContainer
-                                    )
+                                    Row(
+                                        verticalAlignment = Alignment.Top,
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.ErrorOutline,
+                                            contentDescription = null,
+                                            tint = contentColor,
+                                            modifier = Modifier.size(18.dp).padding(top = 2.dp)
+                                        )
+                                        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                            Text(
+                                                text = diag?.title ?: stringResource(R.string.auth_error_prefix),
+                                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                                color = contentColor
+                                            )
+                                            Text(
+                                                text = diag?.message ?: errorMessage.orEmpty(),
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = contentColor
+                                            )
+                                        }
+                                    }
+                                    if (diag != null && diag.sha1.isNotBlank() && diag.sha1 != "unknown") {
+                                        Surface(
+                                            shape = RoundedCornerShape(10.dp),
+                                            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.8f),
+                                            border = BorderStroke(1.dp, semantics.borderSubtle),
+                                            modifier = Modifier.fillMaxWidth()
+                                        ) {
+                                            Column(
+                                                modifier = Modifier.padding(10.dp),
+                                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                                            ) {
+                                                Text(
+                                                    text = "SHA-1 (${diag.packageName})",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
+                                                Text(
+                                                    text = diag.sha1,
+                                                    style = MaterialTheme.typography.bodySmall.merge(MonoTabularStyle),
+                                                    color = MaterialTheme.colorScheme.onSurface
+                                                )
+                                                TextButton(
+                                                    onClick = {
+                                                        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                                                        cm?.setPrimaryClip(ClipData.newPlainText("NexusPOS SHA-1", diag.sha1))
+                                                        shaCopied = true
+                                                    },
+                                                    modifier = Modifier.testTag("auth_copy_sha1_button")
+                                                ) {
+                                                    Icon(
+                                                        imageVector = if (shaCopied) Icons.Rounded.Check else Icons.Rounded.ContentCopy,
+                                                        contentDescription = "Copy SHA-1 fingerprint",
+                                                        modifier = Modifier.size(16.dp)
+                                                    )
+                                                    Spacer(Modifier.width(6.dp))
+                                                    Text(if (shaCopied) "SHA-1 Copied" else "Copy SHA-1")
+                                                }
+                                            }
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -666,6 +732,8 @@ fun AuthScreen(
                         Button(
                             onClick = {
                                 errorMessage = null
+                                authDiagnostic = null
+                                shaCopied = false
                                 isLoading = true
                                 onGoogleSignInClicked(
                                     context = context,
@@ -684,6 +752,10 @@ fun AuthScreen(
                                         if (!hint.isNullOrBlank()) {
                                             errorMessage = hint
                                         }
+                                    },
+                                    onAuthDiagnostic = { diag ->
+                                        isLoading = false
+                                        authDiagnostic = diag
                                     }
                                 )
                             },

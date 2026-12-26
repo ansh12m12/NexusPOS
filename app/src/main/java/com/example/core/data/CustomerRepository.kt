@@ -177,6 +177,24 @@ class CustomerRepository(private val db: RetailCoreDatabase) {
     suspend fun getCustomerLedgerAsc(orgId: String, customerId: String): List<CreditLedgerEntity> =
         db.creditLedgerDao().getByCustomerAsc(orgId, customerId)
 
+    suspend fun loadSaleDetailForLedger(
+        orgId: String,
+        billSaleId: String,
+        refId: String
+    ): SaleDetail? {
+        val sale = if (billSaleId.isNotBlank()) {
+            db.saleDao().getSaleById(billSaleId)
+        } else if (refId.isNotBlank()) {
+            db.saleDao().getSaleByInvoiceNo(orgId, refId)
+        } else null
+        sale ?: return null
+        return SaleDetail(
+            sale = sale,
+            items = db.saleDao().getItemsForSale(sale.id),
+            payments = db.saleDao().getPaymentsForSale(sale.id)
+        )
+    }
+
     suspend fun getCustomerBalance(orgId: String, customerId: String): Double =
         db.creditLedgerDao().getCustomerBalance(orgId, customerId)
 
@@ -350,7 +368,9 @@ class CustomerRepository(private val db: RetailCoreDatabase) {
         note: String = "",
         allowLimitOverride: Boolean = false,
         idempotencyKey: String = "sale_cr_${customerId}_${UUID.randomUUID().toString().take(10)}",
-        createdAtMs: Long = System.currentTimeMillis()
+        createdAtMs: Long = System.currentTimeMillis(),
+        attachmentPath: String = "",
+        attachmentLabel: String = ""
     ): Result<Double> = runGuarded {
         requirePermission(actor.role, Permission.CREDIT_SALE_AND_COLLECT)
         require(amount > 0.0) { "Credit amount must be greater than zero." }
@@ -365,6 +385,8 @@ class CustomerRepository(private val db: RetailCoreDatabase) {
             }
             val dueDays = (dueDaysOverride ?: customer.defaultDueDays).coerceAtLeast(0)
             val dueMs = createdAtMs + dueDays.toLong() * 86_400_000L
+            val cleanRef = invoiceRef.trim()
+            val matchedSale = if (cleanRef.isNotBlank()) db.saleDao().getSaleByInvoiceNo(orgId, cleanRef) else null
             db.creditLedgerDao().append(
                 CreditLedgerEntity(
                     id = "cl_${UUID.randomUUID().toString().replace("-", "").take(14)}",
@@ -374,12 +396,22 @@ class CustomerRepository(private val db: RetailCoreDatabase) {
                     customerId = customerId,
                     customerName = customer.name,
                     entryType = "SALE_CREDIT",
-                    refId = invoiceRef.trim().ifBlank { idempotencyKey },
+                    refId = cleanRef.ifBlank { idempotencyKey },
                     debit = amount,
                     credit = 0.0,
                     paymentMode = "CREDIT",
                     dueDateMs = dueMs,
-                    note = note.trim().ifBlank { "Credit sale $invoiceRef".trim() },
+                    note = note.trim().ifBlank { "Credit sale $cleanRef".trim() },
+                    billSaleId = matchedSale?.id.orEmpty(),
+                    billInvoiceNo = matchedSale?.invoiceNo.orEmpty(),
+                    attachmentPath = attachmentPath,
+                    attachmentLabel = attachmentLabel.ifBlank {
+                        when {
+                            matchedSale != null -> "POS Bill ${matchedSale.invoiceNo}"
+                            attachmentPath.isNotBlank() -> "Attached bill"
+                            else -> ""
+                        }
+                    },
                     employeeId = actor.id,
                     employeeName = actor.displayName,
                     createdAtMs = createdAtMs
@@ -406,7 +438,9 @@ class CustomerRepository(private val db: RetailCoreDatabase) {
         isAdvance: Boolean = false,
         note: String = "",
         idempotencyKey: String = "pay_${customerId}_${UUID.randomUUID().toString().take(10)}",
-        createdAtMs: Long = System.currentTimeMillis()
+        createdAtMs: Long = System.currentTimeMillis(),
+        attachmentPath: String = "",
+        attachmentLabel: String = ""
     ): Result<Double> = runGuarded {
         requirePermission(actor.role, Permission.CREDIT_SALE_AND_COLLECT)
         require(amount > 0.0) { "Payment amount must be greater than zero." }
@@ -428,6 +462,8 @@ class CustomerRepository(private val db: RetailCoreDatabase) {
                     paymentMode = paymentMode,
                     dueDateMs = 0L,
                     note = note.trim().ifBlank { "${entryType.lowercase().replaceFirstChar { it.uppercase() }} via $paymentMode" },
+                    attachmentPath = attachmentPath,
+                    attachmentLabel = attachmentLabel.ifBlank { if (attachmentPath.isNotBlank()) "Payment proof" else "" },
                     employeeId = actor.id,
                     employeeName = actor.displayName,
                     createdAtMs = createdAtMs
@@ -453,12 +489,14 @@ class CustomerRepository(private val db: RetailCoreDatabase) {
         entryType: String, // ADJUSTMENT or REFUND
         isDebit: Boolean,
         amount: Double,
-        note: String
+        note: String,
+        attachmentPath: String = "",
+        attachmentLabel: String = "",
+        createdAtMs: Long = System.currentTimeMillis()
     ): Result<Double> = runGuarded {
         requirePermission(actor.role, Permission.CREDIT_LIMIT_OVERRIDE)
         require(amount > 0.0) { "Amount must be greater than zero." }
         require(note.trim().length >= 3) { "Provide an audit reason for adjustments/refunds." }
-        val now = System.currentTimeMillis()
         db.withTransaction {
             val customer = db.customerDao().getById(customerId) ?: error("Customer not found.")
             db.creditLedgerDao().append(
@@ -476,15 +514,17 @@ class CustomerRepository(private val db: RetailCoreDatabase) {
                     paymentMode = if (entryType == "REFUND") "CREDIT_NOTE" else "ADJUST",
                     dueDateMs = 0L,
                     note = note.trim(),
+                    attachmentPath = attachmentPath,
+                    attachmentLabel = attachmentLabel.ifBlank { if (attachmentPath.isNotBlank()) "Attached slip" else "" },
                     employeeId = actor.id,
                     employeeName = actor.displayName,
-                    createdAtMs = now
+                    createdAtMs = createdAtMs
                 )
             )
             val newBal = db.creditLedgerDao().getCustomerBalance(orgId, customerId)
             appendAudit(
                 orgId, branchId, actor, "CREDIT_ADJUSTMENT", "CUSTOMER", customerId,
-                "$entryType (${if (isDebit) "+" else "-"}$amount) for ${customer.name}: ${note.trim()}", now
+                "$entryType (${if (isDebit) "+" else "-"}$amount) for ${customer.name}: ${note.trim()}", createdAtMs
             )
             newBal
         }

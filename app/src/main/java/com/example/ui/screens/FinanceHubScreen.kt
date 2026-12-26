@@ -137,6 +137,7 @@ fun FinanceHubScreen(
     val openDrawer by vm.openDrawer.collectAsStateWithLifecycle()
     val liveCash by vm.liveCash.collectAsStateWithLifecycle()
     val sessions by vm.drawerSessions.collectAsStateWithLifecycle()
+    val closedSessions = remember(sessions) { sessions.filter { it.status == "CLOSED" } }
 
     LaunchedEffect(openDrawer) {
         vm.refreshLiveCash(openDrawer)
@@ -220,15 +221,21 @@ fun FinanceHubScreen(
                 }
             )
 
-            PrimaryTabRow(selectedTabIndex = selectedTab) {
-                listOf("Analytics", "Insights", "Expenses", "Cash").forEachIndexed { idx, label ->
-                    Tab(
-                        selected = selectedTab == idx,
-                        onClick = { selectedTab = idx },
-                        text = { Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                        modifier = Modifier.testTag("finance_tab_${label.lowercase().replace(" ", "_")}")
-                    )
-                }
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 6.dp)
+            ) {
+                com.example.ui.components.NexusGliderTabs(
+                    items = listOf("Analytics", "Insights", "Expenses", "Cash").map { label ->
+                        com.example.ui.components.NexusGliderTabItem(
+                            label = label,
+                            testTag = "finance_tab_${label.lowercase().replace(" ", "_")}"
+                        )
+                    },
+                    selectedIndex = selectedTab,
+                    onSelect = { selectedTab = it }
+                )
             }
 
             when (selectedTab) {
@@ -371,9 +378,9 @@ fun FinanceHubScreen(
                             }
                         }
 
-                        if (sessions.any { it.status == "CLOSED" }) {
+                        if (closedSessions.isNotEmpty()) {
                             item { Text("Past Reconciliations", style = MaterialTheme.typography.titleSmall) }
-                            items(sessions.filter { it.status == "CLOSED" }, key = { it.id }) { s ->
+                            items(closedSessions, key = { it.id }) { s ->
                                 Surface(
                                     shape = MaterialTheme.shapes.medium,
                                     color = MaterialTheme.colorScheme.surface,

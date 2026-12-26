@@ -236,37 +236,6 @@ fun ContextualHintBanner(
     }
 }
 
-@Composable
-fun ShimmerLoadingCard(
-    modifier: Modifier = Modifier,
-    height: Dp = 84.dp
-) {
-    val transition = rememberInfiniteTransition(label = "shimmer")
-    val translate by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = 900f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 1100, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "shimmer_offset"
-    )
-    val base = MaterialTheme.colorScheme.surfaceVariant
-    val highlight = MaterialTheme.colorScheme.surface
-    val brush = Brush.linearGradient(
-        colors = listOf(base, highlight, base),
-        start = Offset(translate - 300f, 0f),
-        end = Offset(translate, 120f)
-    )
-    Box(
-        modifier = modifier
-            .fillMaxWidth()
-            .height(height)
-            .clip(MaterialTheme.shapes.medium)
-            .background(brush)
-    )
-}
-
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SwipeActionRow(
@@ -403,29 +372,6 @@ fun DietaryDot(
                 .size(size * 0.48f)
                 .clip(CircleShape)
                 .background(color)
-        )
-    }
-}
-
-@Composable
-fun StatDeltaPill(
-    text: String,
-    positive: Boolean,
-    modifier: Modifier = Modifier
-) {
-    val semantics = LocalNexusSemanticColors.current
-    val bg = if (positive) semantics.successContainer else semantics.warningContainer
-    val fg = if (positive) semantics.onSuccessContainer else semantics.onWarningContainer
-    Surface(
-        shape = RoundedCornerShape(100),
-        color = bg,
-        modifier = modifier
-    ) {
-        Text(
-            text = text,
-            style = TabularNumberStyle.merge(MaterialTheme.typography.labelSmall),
-            color = fg,
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
         )
     }
 }

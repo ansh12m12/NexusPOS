@@ -182,6 +182,32 @@ class FirebaseCloudSyncBackend(private val db: FirebaseFirestore) : CloudSyncBac
         }
     }
 
+    override suspend fun deleteOrganisation(orgId: String, ownerUid: String): Result<Unit> {
+        val path = "orgs/$orgId"
+        return try {
+            val uid = requireUid()
+            check(uid == ownerUid) { "Only the business owner can delete this business." }
+            val orgRef = db.collection("orgs").document(orgId)
+            val branches = orgRef.collection("branches").whereArrayContains("memberUids", uid).get().await()
+            val audits = orgRef.collection("audit_logs").whereArrayContains("memberUids", uid).get().await()
+            val allRefs = branches.documents.map { it.reference } +
+                audits.documents.map { it.reference } +
+                listOf(orgRef)
+            // Firestore WriteBatch supports up to 500 ops; chunk conservatively at 400
+            allRefs.chunked(400).forEach { chunk ->
+                val batch = db.batch()
+                chunk.forEach { batch.delete(it) }
+                batch.commit().await()
+            }
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, path)
+            Result.failure(e)
+        }
+    }
+
     override suspend fun fetchUserOrgId(userId: String): Result<String?> {
         val path = "users/$userId"
         return try {
@@ -192,6 +218,47 @@ class FirebaseCloudSyncBackend(private val db: FirebaseFirestore) : CloudSyncBac
             throw e
         } catch (e: Exception) {
             handleFirestoreError(e, OperationType.GET, path)
+            Result.failure(e)
+        }
+    }
+
+    override suspend fun fetchUserOrganisations(ownerUid: String): Result<List<OrganisationEntity>> {
+        val path = "orgs"
+        return try {
+            val uid = requireUid()
+            if (uid != ownerUid) return Result.success(emptyList())
+            val snap = db.collection("orgs")
+                .whereArrayContains("memberUids", uid)
+                .get()
+                .await()
+            val now = System.currentTimeMillis()
+            val list = snap.documents.mapNotNull { doc ->
+                val data = doc.data ?: return@mapNotNull null
+                val name = (data["businessName"] as? String)?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+                val created = (data["createdAt"] as? com.google.firebase.Timestamp)?.toDate()?.time ?: now
+                val updated = (data["updatedAt"] as? com.google.firebase.Timestamp)?.toDate()?.time ?: created
+                OrganisationEntity(
+                    id = doc.id,
+                    ownerUid = (data["ownerUid"] as? String) ?: uid,
+                    businessName = name,
+                    businessType = (data["businessType"] as? String) ?: "GENERAL",
+                    currencyCode = (data["currencyCode"] as? String) ?: "INR",
+                    taxScheme = (data["taxScheme"] as? String) ?: "GST",
+                    gstin = (data["gstin"] as? String).orEmpty(),
+                    phone = (data["phone"] as? String).orEmpty(),
+                    address = (data["address"] as? String).orEmpty(),
+                    defaultLanguage = (data["defaultLanguage"] as? String) ?: "en",
+                    syncVersion = (data["syncVersion"] as? Number)?.toLong() ?: 1L,
+                    syncState = "SYNCED",
+                    createdAtMs = created,
+                    updatedAtMs = updated
+                )
+            }
+            Result.success(list)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.LIST, path)
             Result.failure(e)
         }
     }

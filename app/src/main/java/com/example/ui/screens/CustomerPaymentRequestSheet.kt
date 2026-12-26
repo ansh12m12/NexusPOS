@@ -24,6 +24,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Chat
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.QrCode2
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Share
@@ -389,6 +390,19 @@ fun CustomerPaymentRequestSheet(
                     ) {
                         Icon(Icons.Rounded.ContentCopy, contentDescription = "Copy UPI link", tint = MaterialTheme.colorScheme.primary)
                     }
+                }
+                OutlinedButton(
+                    onClick = {
+                        UpiLinkBuilder.openPaymentApp(context, upiLink)
+                            .onFailure { onShowMessage(it.message ?: "No UPI app found on this device.") }
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("payment_req_open_upi_app_button")
+                ) {
+                    Icon(Icons.Rounded.OpenInNew, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Open in UPI Payment App")
                 }
             }
         }

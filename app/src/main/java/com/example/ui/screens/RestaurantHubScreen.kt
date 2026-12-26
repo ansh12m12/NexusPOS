@@ -195,15 +195,26 @@ fun RestaurantHubScreen(
                         }
                     }
                 }
-                TabRow(selectedTabIndex = selectedTabIndex.coerceIn(0, availableTabs.lastIndex)) {
-                    availableTabs.forEachIndexed { idx, tab ->
-                        Tab(
-                            selected = idx == selectedTabIndex,
-                            onClick = { selectedTabIndex = idx },
-                            text = { Text(tab.label) },
-                            modifier = Modifier.testTag("rest_tab_${tab.name.lowercase()}")
-                        )
-                    }
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 4.dp, vertical = 6.dp)
+                ) {
+                    com.example.ui.components.NexusGliderTabs(
+                        items = availableTabs.map { tab ->
+                            com.example.ui.components.NexusGliderTabItem(
+                                label = when (tab) {
+                                    RestaurantTab.KITCHEN -> "Kitchen"
+                                    RestaurantTab.MODIFIERS -> "Modifiers"
+                                    else -> tab.label
+                                },
+                                badgeCount = if (tab == RestaurantTab.KITCHEN) kotTickets.size else 0,
+                                testTag = "rest_tab_${tab.name.lowercase()}"
+                            )
+                        },
+                        selectedIndex = selectedTabIndex.coerceIn(0, availableTabs.lastIndex),
+                        onSelect = { selectedTabIndex = it }
+                    )
                 }
             }
         }

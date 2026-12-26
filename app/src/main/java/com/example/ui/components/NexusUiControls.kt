@@ -588,6 +588,12 @@ fun NexusNavigationBar(
     val haptic = LocalHapticFeedback.current
     val semantics = LocalNexusSemanticColors.current
     val reducedMotion = rememberReducedMotion()
+    val trayBorder = remember(semantics.borderSubtle) {
+        BorderStroke(1.dp, semantics.borderSubtle.copy(alpha = 0.75f))
+    }
+    val activePillBorder = remember(semantics.borderSubtle) {
+        BorderStroke(0.75.dp, semantics.borderSubtle.copy(alpha = 0.6f))
+    }
     Box(
         modifier = modifier
             .fillMaxWidth()
@@ -600,7 +606,7 @@ fun NexusNavigationBar(
             tonalElevation = 2.dp,
             shadowElevation = 12.dp,
             shape = RoundedCornerShape(30.dp),
-            border = BorderStroke(1.dp, semantics.borderSubtle.copy(alpha = 0.75f)),
+            border = trayBorder,
             modifier = Modifier.fillMaxWidth()
         ) {
             Box(modifier = Modifier.fillMaxWidth()) {
@@ -653,6 +659,11 @@ fun NexusNavigationBar(
                             animationSpec = if (reducedMotion) tween(0) else MotionSpec.snappySpring(),
                             label = "dock_icon_scale"
                         )
+                        val animatedWeight by animateFloatAsState(
+                            targetValue = if (isSelected) 1.6f else 1f,
+                            animationSpec = if (reducedMotion) tween(0) else MotionSpec.snappySpring(),
+                            label = "dock_pill_weight"
+                        )
                         Surface(
                             onClick = {
                                 if (!isSelected) haptic.tapLight()
@@ -661,11 +672,11 @@ fun NexusNavigationBar(
                             color = pillBg,
                             shadowElevation = pillElev,
                             shape = RoundedCornerShape(24.dp),
-                            border = if (isSelected) BorderStroke(0.75.dp, semantics.borderSubtle.copy(alpha = 0.6f)) else null,
+                            border = if (isSelected) activePillBorder else null,
                             modifier = Modifier
                                 .height(50.dp)
                                 .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-                                .then(if (isSelected) Modifier.weight(1.65f) else Modifier.weight(1f))
+                                .weight(animatedWeight)
                                 .padding(horizontal = 2.dp)
                                 .semantics {
                                     selected = isSelected
@@ -738,6 +749,7 @@ fun NexusNavigationRail(
 ) {
     val haptic = LocalHapticFeedback.current
     val semantics = LocalNexusSemanticColors.current
+    val reducedMotion = rememberReducedMotion()
     Surface(
         color = semantics.dockBackground,
         tonalElevation = 1.dp,
@@ -756,17 +768,17 @@ fun NexusNavigationRail(
                     val isSelected = dest.id == selectedId
                     val pillColor by animateColorAsState(
                         targetValue = if (isSelected) semantics.dockActivePill else Color.Transparent,
-                        animationSpec = tween(180),
+                        animationSpec = tween(if (reducedMotion) 0 else 180),
                         label = "rail_pill_color"
                     )
                     val iconTint by animateColorAsState(
                         targetValue = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                        animationSpec = tween(160),
+                        animationSpec = tween(if (reducedMotion) 0 else 160),
                         label = "rail_icon_tint"
                     )
                     val iconScale by animateFloatAsState(
-                        targetValue = if (isSelected) 1.08f else 1f,
-                        animationSpec = MotionSpec.snappySpring(),
+                        targetValue = if (!reducedMotion && isSelected) 1.08f else 1f,
+                        animationSpec = if (reducedMotion) tween(0) else MotionSpec.snappySpring(),
                         label = "rail_icon_scale"
                     )
                     Column(

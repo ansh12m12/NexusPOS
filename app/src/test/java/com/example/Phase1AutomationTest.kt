@@ -54,6 +54,7 @@ class Phase1AutomationTest {
     fun upiLinkBuilderFormatsAndValidatesProperly() {
         assertFalse(UpiLinkBuilder.isValidVpa("invalid-vpa"))
         assertFalse(UpiLinkBuilder.isValidVpa("bad @upi"))
+        assertFalse(UpiLinkBuilder.isValidVpa("a@b"))
         assertTrue(UpiLinkBuilder.isValidVpa("sharma.mart@okaxis"))
 
         val uri = UpiLinkBuilder.buildPayUri(
@@ -63,11 +64,18 @@ class Phase1AutomationTest {
             currencyCode = "INR",
             note = "Khata CUST-0001"
         )
-        assertTrue(uri.startsWith("upi://pay?pa=sharma.mart%40okaxis"))
+        assertTrue(uri.startsWith("upi://pay?pa=sharma.mart@okaxis"))
+        assertFalse(uri.contains("%40"))
         assertTrue(uri.contains("&pn=Sharma%20Fresh%20Mart"))
         assertTrue(uri.contains("&am=1250.50"))
         assertTrue(uri.contains("&cu=INR"))
         assertTrue(uri.contains("&tn=Khata%20CUST-0001"))
+
+        val intent = UpiLinkBuilder.buildPaymentIntent(uri)
+        assertEquals(android.content.Intent.ACTION_VIEW, intent.action)
+        assertEquals("upi", intent.data?.scheme)
+        assertEquals("pay", intent.data?.host)
+        assertEquals("sharma.mart@okaxis", intent.data?.getQueryParameter("pa"))
 
         assertEquals("", UpiLinkBuilder.buildPayUri("bad", "Store", 100.0))
         assertEquals("", UpiLinkBuilder.buildPayUri("shop@okaxis", "Store", 0.0))

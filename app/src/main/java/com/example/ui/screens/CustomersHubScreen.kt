@@ -73,7 +73,9 @@ import com.example.core.automation.OverdueChargeCalculator
 import com.example.core.automation.OverdueChargePreview
 import com.example.core.config.AutomationSettings
 import com.example.core.data.CreditAgeingCalculator
+import com.example.core.data.SaleDetail
 import com.example.core.database.BranchEntity
+import com.example.core.database.CreditLedgerEntity
 import com.example.core.database.CustomerEntity
 import com.example.core.database.EmployeeEntity
 import com.example.core.database.OrganisationEntity
@@ -94,6 +96,7 @@ import com.example.ui.components.SwipeActionRow
 import com.example.ui.components.rememberReducedMotion
 import com.example.ui.components.staggeredEntrance
 import com.example.ui.theme.LocalNexusSemanticColors
+import com.example.ui.theme.MonoTabularStyle
 import com.example.ui.theme.TabularNumberStyle
 import com.example.ui.viewmodel.CustomerViewModel
 import kotlinx.coroutines.Dispatchers
@@ -165,8 +168,7 @@ fun CustomersHubScreen(
     var showEditor by remember { mutableStateOf(false) }
     var editingCustomer by remember { mutableStateOf<CustomerEntity?>(null) }
     var profileCustomer by remember { mutableStateOf<CustomerEntity?>(null) }
-    var creditSaleTarget by remember { mutableStateOf<CustomerEntity?>(null) }
-    var paymentTarget by remember { mutableStateOf<CustomerEntity?>(null) }
+    var manualEntryTarget by remember { mutableStateOf<Pair<CustomerEntity, Boolean>?>(null) } // customer to initialIsDebit
     var adjustTarget by remember { mutableStateOf<CustomerEntity?>(null) }
     var pendingPdfCustomer by remember { mutableStateOf<CustomerEntity?>(null) }
     var requestTarget by remember { mutableStateOf<CustomerEntity?>(null) }
@@ -174,6 +176,13 @@ fun CustomersHubScreen(
     var showBatchOverdue by remember { mutableStateOf(false) }
     var singleOverdueTarget by remember { mutableStateOf<CustomerEntity?>(null) }
     var receiptShareData by remember { mutableStateOf<Triple<CustomerEntity, Double, Pair<String, Double>>?>(null) }
+    var attachedSaleDetail by remember { mutableStateOf<Pair<SaleDetail, String>?>(null) } // detail to customerPhone
+
+    val lastEntryByCustomerId by remember(allLedgerAsc) {
+        derivedStateOf {
+            allLedgerAsc.groupBy { it.customerId }.mapValues { (_, list) -> list.maxByOrNull { it.createdAtMs } }
+        }
+    }
 
     val filteredCustomers by remember(customers, searchQuery, filterMode, balances, ageingMap) {
         derivedStateOf {
@@ -364,15 +373,24 @@ fun CustomersHubScreen(
                 }
             }
 
-            PrimaryTabRow(selectedTabIndex = selectedTab, containerColor = MaterialTheme.colorScheme.surface) {
-                customerTabTitles.forEachIndexed { idx, title ->
-                    Tab(
-                        selected = selectedTab == idx,
-                        onClick = { selectedTab = idx },
-                        text = { Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                        modifier = Modifier.testTag("customers_tab_${title.lowercase()}")
-                    )
-                }
+            val overdueTabCount = ageingMap.values.count { it.overdueAmount > 0.01 }
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(MaterialTheme.colorScheme.surface)
+                    .padding(horizontal = 16.dp, vertical = 8.dp)
+            ) {
+                com.example.ui.components.NexusGliderTabs(
+                    items = customerTabTitles.mapIndexed { idx, title ->
+                        com.example.ui.components.NexusGliderTabItem(
+                            label = title,
+                            badgeCount = if (idx == 1) overdueTabCount else 0,
+                            testTag = "customers_tab_${title.lowercase()}"
+                        )
+                    },
+                    selectedIndex = selectedTab,
+                    onSelect = { selectedTab = it }
+                )
             }
 
             when (selectedTab) {
@@ -445,10 +463,10 @@ fun CustomersHubScreen(
                                 val overdue = ageingMap[cust.id]?.overdueAmount ?: 0.0
                                 SwipeActionRow(
                                     startIcon = Icons.Rounded.Payments,
-                                    startLabel = "Collect",
-                                    onSwipeStartToEnd = { paymentTarget = cust },
+                                    startLabel = "Credit",
+                                    onSwipeStartToEnd = { manualEntryTarget = cust to false },
                                     endIcon = Icons.Rounded.ReceiptLong,
-                                    endLabel = "Ledger",
+                                    endLabel = "Chat",
                                     endContainerColor = MaterialTheme.colorScheme.secondaryContainer,
                                     endContentColor = MaterialTheme.colorScheme.onSecondaryContainer,
                                     onSwipeEndToStart = { profileCustomer = cust }
@@ -457,10 +475,11 @@ fun CustomersHubScreen(
                                         customer = cust,
                                         balance = bal,
                                         overdueAmount = overdue,
+                                        lastEntry = lastEntryByCustomerId[cust.id],
                                         currencySymbol = currencySymbol,
                                         onOpenLedger = { profileCustomer = cust },
-                                        onCollectClick = { paymentTarget = cust },
-                                        onCreditSaleClick = { creditSaleTarget = cust },
+                                        onCollectClick = { manualEntryTarget = cust to false },
+                                        onCreditSaleClick = { manualEntryTarget = cust to true },
                                         onRequestClick = { requestTarget = cust }
                                     )
                                 }
@@ -688,8 +707,8 @@ fun CustomersHubScreen(
             currencySymbol = currencySymbol,
             canOverride = canOverride,
             ledgerFlow = vm.observeCustomerLedger(freshCust.id),
-            onCreditSaleClick = { creditSaleTarget = freshCust },
-            onPaymentClick = { paymentTarget = freshCust },
+            onCreditSaleClick = { manualEntryTarget = freshCust to true },
+            onPaymentClick = { manualEntryTarget = freshCust to false },
             onAdjustClick = { adjustTarget = freshCust },
             onEditClick = {
                 editingCustomer = freshCust
@@ -710,37 +729,106 @@ fun CustomersHubScreen(
             onReverseEntry = { entryId, reason ->
                 vm.reverseEntry(branchId, actor, entryId, reason)
             },
+            onOpenAttachedBill = { entry ->
+                scope.launch {
+                    val detail = vm.loadAttachedSaleDetail(entry)
+                    if (detail != null) {
+                        attachedSaleDetail = detail to freshCust.phone
+                    } else {
+                        onShowMessage("Invoice ${entry.billInvoiceNo.ifBlank { entry.refId }} not found locally.")
+                    }
+                }
+            },
             onDismiss = { profileCustomer = null }
         )
     }
 
-    creditSaleTarget?.let { cust ->
-        CreditSaleDialog(
-            customer = cust,
+    manualEntryTarget?.let { (cust, initialIsDebit) ->
+        ManualLedgerEntryDialog(
+            partyName = cust.name,
+            isSupplier = false,
+            initialIsDebit = initialIsDebit,
             currentBalance = balances[cust.id] ?: 0.0,
             currencySymbol = currencySymbol,
+            creditLimit = cust.creditLimit,
             canOverrideLimit = canOverride,
-            onPost = { amount, ref, dueDays, note, overrideLimit ->
-                vm.recordCreditSale(branchId, actor, cust, amount, ref, dueDays, note, overrideLimit) {
-                    creditSaleTarget = null
+            onSubmit = { isDebit, amount, mode, refNo, note, entryType, createdAtMs, attachPath, attachLabel, overrideLimit ->
+                if (isDebit) {
+                    if (entryType == "ADJUSTMENT") {
+                        vm.recordAdjustment(
+                            branchId = branchId,
+                            actor = actor,
+                            customer = cust,
+                            entryType = "ADJUSTMENT",
+                            isDebit = true,
+                            amount = amount,
+                            note = note.ifBlank { "Manual debit adjustment" },
+                            attachmentPath = attachPath,
+                            attachmentLabel = attachLabel,
+                            createdAtMs = createdAtMs
+                        ) { manualEntryTarget = null }
+                    } else {
+                        vm.recordCreditSale(
+                            branchId = branchId,
+                            actor = actor,
+                            customer = cust,
+                            amount = amount,
+                            invoiceRef = refNo,
+                            dueDaysOverride = cust.defaultDueDays,
+                            note = note,
+                            allowLimitOverride = overrideLimit,
+                            attachmentPath = attachPath,
+                            attachmentLabel = attachLabel,
+                            createdAtMs = createdAtMs
+                        ) { manualEntryTarget = null }
+                    }
+                } else {
+                    if (entryType == "ADJUSTMENT") {
+                        vm.recordAdjustment(
+                            branchId = branchId,
+                            actor = actor,
+                            customer = cust,
+                            entryType = "ADJUSTMENT",
+                            isDebit = false,
+                            amount = amount,
+                            note = note.ifBlank { "Manual credit adjustment" },
+                            attachmentPath = attachPath,
+                            attachmentLabel = attachLabel,
+                            createdAtMs = createdAtMs
+                        ) { manualEntryTarget = null }
+                    } else {
+                        vm.recordPayment(
+                            branchId = branchId,
+                            actor = actor,
+                            customer = cust,
+                            amount = amount,
+                            mode = mode,
+                            isAdvance = entryType == "ADVANCE",
+                            note = note,
+                            attachmentPath = attachPath,
+                            attachmentLabel = attachLabel,
+                            createdAtMs = createdAtMs
+                        ) { newBal ->
+                            manualEntryTarget = null
+                            receiptShareData = Triple(cust, amount, mode to newBal)
+                        }
+                    }
                 }
             },
-            onDismiss = { creditSaleTarget = null }
+            onDismiss = { manualEntryTarget = null }
         )
     }
 
-    paymentTarget?.let { cust ->
-        CustomerPaymentDialog(
-            customer = cust,
-            currentBalance = balances[cust.id] ?: 0.0,
+    attachedSaleDetail?.let { (detail, phone) ->
+        ReceiptPreviewAndPrintDialog(
+            org = org,
+            detail = detail,
+            changeDue = 0.0,
             currencySymbol = currencySymbol,
-            onPay = { amount, mode, isAdv, note ->
-                vm.recordPayment(branchId, actor, cust, amount, mode, isAdv, note) { newBal ->
-                    paymentTarget = null
-                    receiptShareData = Triple(cust, amount, mode to newBal)
-                }
-            },
-            onDismiss = { paymentTarget = null }
+            customerPhone = phone,
+            defaultCountryCode = automationSettings.defaultCountryCode,
+            onShowMessage = onShowMessage,
+            onDismiss = { attachedSaleDetail = null }
         )
     }
 
@@ -877,6 +965,7 @@ private fun CustomerCard(
     customer: CustomerEntity,
     balance: Double,
     overdueAmount: Double,
+    lastEntry: CreditLedgerEntity?,
     currencySymbol: String,
     onOpenLedger: () -> Unit,
     onCollectClick: () -> Unit,
@@ -889,10 +978,26 @@ private fun CustomerCard(
         balance > 0.01 -> semantics.warning
         else -> semantics.success
     }
+    val previewSnippet = remember(lastEntry, currencySymbol) {
+        if (lastEntry == null) {
+            "No entries yet · Tap to start Khata chat"
+        } else {
+            val prefix = if (lastEntry.debit > 0.0) "Debit +${fmtLedgerMoney(currencySymbol, lastEntry.debit)}"
+            else "Credit −${fmtLedgerMoney(currencySymbol, lastEntry.credit)}"
+            val billTag = if (lastEntry.billInvoiceNo.isNotBlank()) " · Bill attached"
+            else if (lastEntry.attachmentPath.isNotBlank()) " · Photo attached" else ""
+            "$prefix$billTag · ${formatLedgerDateHeader(lastEntry.createdAtMs)}"
+        }
+    }
+
     Surface(
-        shape = RoundedCornerShape(16.dp),
+        onClick = onOpenLedger,
+        shape = RoundedCornerShape(18.dp),
         color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, semantics.borderSubtle),
+        border = BorderStroke(
+            1.dp,
+            if (overdueAmount > 0.01) MaterialTheme.colorScheme.error.copy(alpha = 0.35f) else semantics.borderSubtle
+        ),
         modifier = Modifier.fillMaxWidth().testTag("customer_card_${customer.customerCode}")
     ) {
         Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -901,28 +1006,40 @@ private fun CustomerCard(
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                NexusInitialAvatar(name = customer.name, photoPath = customer.photoPath, size = 44.dp)
-                Column(modifier = Modifier.weight(1f)) {
+                NexusInitialAvatar(name = customer.name, photoPath = customer.photoPath, size = 48.dp)
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(
+                            customer.name,
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false)
+                        )
+                        Surface(
+                            shape = RoundedCornerShape(50),
+                            color = MaterialTheme.colorScheme.surfaceVariant
+                        ) {
+                            Text(
+                                customer.segment,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 1.dp)
+                            )
+                        }
+                    }
                     Text(
-                        customer.name,
-                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Medium),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Text(
-                        listOfNotNull(
-                            customer.customerCode,
-                            customer.phone.takeIf { it.isNotBlank() },
-                            customer.segment
-                        ).joinToString(" · "),
+                        previewSnippet,
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = if (lastEntry != null && (lastEntry.billInvoiceNo.isNotBlank() || lastEntry.attachmentPath.isNotBlank())) {
+                            MaterialTheme.colorScheme.primary
+                        } else MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
                     if (overdueAmount > 0.01) {
                         Text(
-                            "Overdue: $currencySymbol${String.format(Locale.getDefault(), "%.2f", overdueAmount)}",
+                            "Overdue ${fmtLedgerMoney(currencySymbol, overdueAmount)}",
                             style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
                             color = MaterialTheme.colorScheme.error
                         )
@@ -930,40 +1047,46 @@ private fun CustomerCard(
                 }
                 Column(horizontalAlignment = Alignment.End) {
                     if (balance in -0.01..0.01) {
-                        Text(
-                            text = "Settled",
-                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-                            color = semantics.success
-                        )
+                        Surface(shape = RoundedCornerShape(50), color = semantics.success.copy(alpha = 0.14f)) {
+                            Text(
+                                text = "Settled",
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                color = semantics.success,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                            )
+                        }
                     } else {
                         Text(
-                            text = if (balance < -0.01) "Advance" else "Due",
+                            text = if (balance < -0.01) "Advance" else "You'll get",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                         Text(
-                            text = "$currencySymbol${String.format(Locale.getDefault(), "%.2f", kotlin.math.abs(balance))}",
-                            style = MaterialTheme.typography.titleMedium.merge(TabularNumberStyle),
+                            text = fmtLedgerMoney(currencySymbol, kotlin.math.abs(balance)),
+                            style = MaterialTheme.typography.titleMedium.merge(MonoTabularStyle),
                             fontWeight = FontWeight.Bold,
                             color = balColor
                         )
                     }
                 }
             }
-            Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
                 OutlinedButton(onClick = onOpenLedger) {
-                    Icon(Icons.Rounded.ReceiptLong, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(4.dp))
-                    Text("Ledger")
+                    Icon(Icons.Rounded.Chat, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(5.dp))
+                    Text("Ledger Chat")
                 }
                 Button(onClick = onCollectClick) {
-                    Icon(Icons.Rounded.Payments, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(4.dp))
-                    Text("Collect")
+                    Icon(Icons.Rounded.Payments, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(5.dp))
+                    Text("Credit")
                 }
                 OutlinedButton(onClick = onCreditSaleClick) {
-                    Icon(Icons.Rounded.AddCard, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(4.dp))
+                    Icon(Icons.Rounded.AddCard, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(5.dp))
                     Text("Debit")
                 }
                 if (balance > 0.01) {
@@ -971,9 +1094,9 @@ private fun CustomerCard(
                         onClick = onRequestClick,
                         modifier = Modifier.testTag("customer_request_pay_${customer.customerCode}")
                     ) {
-                        Icon(Icons.Rounded.Chat, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(4.dp))
-                        Text("Request")
+                        Icon(Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(5.dp))
+                        Text("Remind")
                     }
                 }
             }

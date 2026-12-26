@@ -200,7 +200,10 @@ internal fun BusinessInsightsTab(
             item {
                 Text("Smart Alerts", style = MaterialTheme.typography.titleSmall)
             }
-            items(snapshot.alerts) { alert ->
+            items(
+                items = snapshot.alerts,
+                key = { "${it.severity.name}_${it.title}_${it.detail}" }
+            ) { alert ->
                 SmartAlertCard(alert = alert)
             }
         }

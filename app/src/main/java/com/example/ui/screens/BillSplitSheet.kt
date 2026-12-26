@@ -23,6 +23,7 @@ import androidx.compose.material.icons.rounded.CallSplit
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Groups
+import androidx.compose.material.icons.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.PauseCircleOutline
 import androidx.compose.material.icons.rounded.QrCode2
 import androidx.compose.material.icons.rounded.ReceiptLong
@@ -49,7 +50,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import android.widget.Toast
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.AnnotatedString
@@ -537,8 +540,10 @@ fun LiveUpiQrCard(
     vpa: String,
     amountLabel: String,
     modifier: Modifier = Modifier,
+    onShowMessage: ((String) -> Unit)? = null,
     onMarkPaid: (() -> Unit)? = null
 ) {
+    val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
     val qrBitmap = remember(upiLink) {
         if (upiLink.isNotBlank()) LoyaltyQrEngine.generateQrBitmap(upiLink, 420) else null
@@ -564,7 +569,7 @@ fun LiveUpiQrCard(
             }
         }
         Text(
-            text = "Scan with any UPI app · $amountLabel",
+            text = "Scan or tap below to pay · $amountLabel",
             style = MaterialTheme.typography.titleSmall.merge(TabularNumberStyle),
             fontWeight = FontWeight.SemiBold
         )
@@ -573,14 +578,41 @@ fun LiveUpiQrCard(
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
+        if (upiLink.isNotBlank()) {
+            Button(
+                onClick = {
+                    UpiLinkBuilder.openPaymentApp(context, upiLink)
+                        .onFailure { err ->
+                            val msg = err.message ?: "No UPI payment app found on this device."
+                            if (onShowMessage != null) onShowMessage(msg)
+                            else Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
+                        }
+                },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp)
+                    .testTag("upi_open_payment_app_button")
+            ) {
+                Icon(Icons.Rounded.OpenInNew, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(8.dp))
+                Text("Open Payment App")
+            }
+        }
         Row(
+            modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             if (upiLink.isNotBlank()) {
                 OutlinedButton(
-                    onClick = { clipboard.setText(AnnotatedString(upiLink)) },
-                    modifier = Modifier.height(48.dp)
+                    onClick = {
+                        clipboard.setText(AnnotatedString(upiLink))
+                        onShowMessage?.invoke("UPI payment link copied")
+                    },
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(48.dp)
+                        .testTag("upi_copy_link_button")
                 ) {
                     Icon(Icons.Rounded.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(6.dp))
@@ -590,11 +622,14 @@ fun LiveUpiQrCard(
             if (onMarkPaid != null) {
                 Button(
                     onClick = onMarkPaid,
-                    modifier = Modifier.height(48.dp)
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(48.dp)
+                        .testTag("upi_mark_paid_button")
                 ) {
                     Icon(Icons.Rounded.CheckCircle, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(6.dp))
-                    Text("Paid")
+                    Text("Mark Paid")
                 }
             }
         }

@@ -14,8 +14,10 @@ interface CloudSyncBackend {
 
     suspend fun upsertOrganisation(org: OrganisationEntity, ownerUid: String): Result<Unit>
     suspend fun updateOrganisation(org: OrganisationEntity, ownerUid: String): Result<Unit>
+    suspend fun deleteOrganisation(orgId: String, ownerUid: String): Result<Unit> = Result.success(Unit)
     suspend fun upsertUserOrgLink(userId: String, orgId: String, role: String): Result<Unit>
     suspend fun upsertBranch(branch: BranchEntity, ownerUid: String): Result<Unit>
     suspend fun pushAuditLog(entry: AuditLogEntity, ownerUid: String): Result<Unit>
     suspend fun fetchUserOrgId(userId: String): Result<String?>
+    suspend fun fetchUserOrganisations(ownerUid: String): Result<List<OrganisationEntity>> = Result.success(emptyList())
 }

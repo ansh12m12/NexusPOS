@@ -9,6 +9,7 @@ import com.example.core.data.CustomerAgeingSummary
 import com.example.core.data.CustomerInput
 import com.example.core.data.CustomerRepository
 import com.example.core.data.OverduePostSummary
+import com.example.core.data.SaleDetail
 import com.example.core.data.toProxy
 import com.example.core.database.CreditLedgerEntity
 import com.example.core.database.CreditReminderEntity
@@ -72,6 +73,13 @@ class CustomerViewModel(
     suspend fun getCustomerLedgerAsc(customerId: String): List<CreditLedgerEntity> =
         repo.getCustomerLedgerAsc(orgId, customerId)
 
+    suspend fun loadAttachedSaleDetail(entry: CreditLedgerEntity): SaleDetail? =
+        repo.loadSaleDetailForLedger(
+            orgId = orgId,
+            billSaleId = entry.billSaleId,
+            refId = entry.billInvoiceNo.ifBlank { entry.refId }
+        )
+
     fun saveCustomer(branchId: String, actor: EmployeeEntity, input: CustomerInput, onSaved: () -> Unit = {}) {
         viewModelScope.launch {
             repo.saveCustomer(orgId, branchId, actor.toProxy(), input)
@@ -103,6 +111,9 @@ class CustomerViewModel(
         dueDaysOverride: Int?,
         note: String,
         allowLimitOverride: Boolean,
+        attachmentPath: String = "",
+        attachmentLabel: String = "",
+        createdAtMs: Long = System.currentTimeMillis(),
         onDone: () -> Unit = {}
     ) {
         viewModelScope.launch {
@@ -115,7 +126,10 @@ class CustomerViewModel(
                 invoiceRef = invoiceRef,
                 dueDaysOverride = dueDaysOverride,
                 note = note,
-                allowLimitOverride = allowLimitOverride
+                allowLimitOverride = allowLimitOverride,
+                createdAtMs = createdAtMs,
+                attachmentPath = attachmentPath,
+                attachmentLabel = attachmentLabel
             ).onSuccess {
                 _message.value = "Credit debit posted for ${customer.name}"
                 onDone()
@@ -131,10 +145,25 @@ class CustomerViewModel(
         mode: String,
         isAdvance: Boolean,
         note: String,
+        attachmentPath: String = "",
+        attachmentLabel: String = "",
+        createdAtMs: Long = System.currentTimeMillis(),
         onDone: (newBalance: Double) -> Unit = {}
     ) {
         viewModelScope.launch {
-            repo.recordPayment(orgId, branchId, actor.toProxy(), customer.id, amount, mode, isAdvance, note)
+            repo.recordPayment(
+                orgId = orgId,
+                branchId = branchId,
+                actor = actor.toProxy(),
+                customerId = customer.id,
+                amount = amount,
+                paymentMode = mode,
+                isAdvance = isAdvance,
+                note = note,
+                createdAtMs = createdAtMs,
+                attachmentPath = attachmentPath,
+                attachmentLabel = attachmentLabel
+            )
                 .onSuccess { newBal ->
                     _message.value = "Payment recorded for ${customer.name}"
                     onDone(newBal)
@@ -151,10 +180,25 @@ class CustomerViewModel(
         isDebit: Boolean,
         amount: Double,
         note: String,
+        attachmentPath: String = "",
+        attachmentLabel: String = "",
+        createdAtMs: Long = System.currentTimeMillis(),
         onDone: () -> Unit = {}
     ) {
         viewModelScope.launch {
-            repo.recordAdjustment(orgId, branchId, actor.toProxy(), customer.id, entryType, isDebit, amount, note)
+            repo.recordAdjustment(
+                orgId = orgId,
+                branchId = branchId,
+                actor = actor.toProxy(),
+                customerId = customer.id,
+                entryType = entryType,
+                isDebit = isDebit,
+                amount = amount,
+                note = note,
+                attachmentPath = attachmentPath,
+                attachmentLabel = attachmentLabel,
+                createdAtMs = createdAtMs
+            )
                 .onSuccess {
                     _message.value = "$entryType posted for ${customer.name}"
                     onDone()

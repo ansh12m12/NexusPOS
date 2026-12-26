@@ -111,21 +111,37 @@ test("Owner can create user link, org, branch, and append-only audit log", async
     })
   );
 
-  // Audit logs must be immutable (append-only)
+  // Audit logs must be immutable against edits (append-only for updates)
   await assertFails(
     aliceDb.collection("orgs").doc(ORG_ID).collection("audit_logs").doc("log_1").update({
       details: "Tampered",
     })
   );
+
+  // Non-owner cannot delete org, branch, or audit logs
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
   await assertFails(
-    aliceDb.collection("orgs").doc(ORG_ID).collection("audit_logs").doc("log_1").delete()
+    bobDb.collection("orgs").doc(ORG_ID).collection("audit_logs").doc("log_1").delete()
   );
+  await assertFails(
+    bobDb.collection("orgs").doc(ORG_ID).collection("branches").doc(BRANCH_ID).delete()
+  );
+  await assertFails(bobDb.collection("orgs").doc(ORG_ID).delete());
 
   // Scoped queries succeed; unfiltered list fails
   await assertSucceeds(
     aliceDb.collection("orgs").where("memberUids", "array-contains", ALICE_UID).get()
   );
   await assertFails(aliceDb.collection("orgs").get());
+
+  // Owner can delete their own business records cleanly
+  await assertSucceeds(
+    aliceDb.collection("orgs").doc(ORG_ID).collection("audit_logs").doc("log_1").delete()
+  );
+  await assertSucceeds(
+    aliceDb.collection("orgs").doc(ORG_ID).collection("branches").doc(BRANCH_ID).delete()
+  );
+  await assertSucceeds(aliceDb.collection("orgs").doc(ORG_ID).delete());
 });
 
 test("Shadow fields, future timestamps, and cross-tenant reads/writes are blocked", async () => {

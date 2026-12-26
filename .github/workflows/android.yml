@@ -3,6 +3,7 @@ name: Android build
 on:
   push:
     branches: [main, master]
+    tags: ["v*"]
   pull_request:
     branches: [main, master]
   workflow_dispatch:
@@ -112,3 +113,42 @@ jobs:
           rm -f app/google-services.json
           rm -f app/src/main/res/values/firebase_applet_config.xml
           rm -f debug.keystore
+
+  release:
+    needs: build
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download built APK artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: NexusPOS-debug-apk
+          path: dist
+
+      - name: Prepare versioned APK and release metadata
+        id: meta
+        env:
+          TAG_NAME: ${{ github.ref_name }}
+        run: |
+          APK_FILE=$(find dist -maxdepth 2 -name '*.apk' | head -n 1)
+          if [ -z "$APK_FILE" ]; then
+            echo "::error::No APK found in downloaded artifact." >&2
+            exit 1
+          fi
+          TARGET_APK="dist/NexusPOS-${TAG_NAME}.apk"
+          cp "$APK_FILE" "$TARGET_APK"
+          echo "apk_path=$TARGET_APK" >> "$GITHUB_OUTPUT"
+          if echo "$TAG_NAME" | grep -qiE '(alpha|beta|rc)'; then
+            echo "is_prerelease=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "is_prerelease=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: ${{ steps.meta.outputs.apk_path }}
+          prerelease: ${{ steps.meta.outputs.is_prerelease == 'true' }}
+          generate_release_notes: true

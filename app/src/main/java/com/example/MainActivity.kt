@@ -67,6 +67,7 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.example.core.auth.attemptAutoSignIn
 import com.example.core.auth.signOutGoogle
+import com.example.core.config.DockFunctionId
 import com.example.core.data.DiningOrderLine
 import com.example.core.data.LOCAL_ONLY_OWNER_UID
 import com.example.core.datastore.AppLanguage
@@ -79,17 +80,34 @@ import com.example.ui.components.NexusNavigationRail
 import com.example.ui.components.rememberReducedMotion
 import com.example.core.diagnostics.AppErrorLogger
 import com.example.core.hardware.SoundFeedback
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.Surface
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.text.font.FontWeight
+import com.example.core.database.OrganisationEntity
+import com.example.core.security.EmployeeRole
 import com.example.ui.screens.AuditLogScreen
 import com.example.ui.screens.AuthScreen
+import com.example.ui.screens.BusinessProfileEditDialog
 import com.example.ui.screens.BusinessSetupScreen
+import com.example.ui.screens.BusinessSwitcherDialog
 import com.example.ui.screens.CustomersHubScreen
 import com.example.ui.screens.DashboardScreen
+import com.example.ui.screens.DeleteBusinessTwoStepDialog
 import com.example.ui.screens.ErrorLogsScreen
 import com.example.ui.screens.FeatureModulesScreen
 import com.example.ui.screens.FinanceHubScreen
 import com.example.ui.screens.HelpHubScreen
 import com.example.ui.screens.LoyaltyHubScreen
-import com.example.ui.screens.MoreHubScreen
+import com.example.ui.screens.MoreSideDrawerOverlay
 import com.example.ui.screens.OnboardingScreen
 import com.example.ui.screens.OperationsHubScreen
 import com.example.ui.screens.PinLockScreen
@@ -99,6 +117,8 @@ import com.example.ui.screens.SettingsScreen
 import com.example.ui.screens.SplashScreen
 import com.example.ui.screens.StaffScreen
 import com.example.ui.screens.StockHubScreen
+import com.example.ui.screens.selectedIcon
+import com.example.ui.screens.unselectedIcon
 import com.example.ui.theme.RetailCoreTheme
 import com.example.ui.viewmodel.CustomerViewModel
 import com.example.ui.viewmodel.FinanceViewModel
@@ -128,7 +148,7 @@ private enum class AppTab(
 }
 
 private enum class MoreSubScreen {
-    HUB, FEATURES, RESTAURANT, SETTINGS, AUDIT, STAFF, LOYALTY, FINANCE, OPERATIONS, HELP, ERROR_LOGS
+    FEATURES, SUPPLIERS, RESTAURANT, SETTINGS, AUDIT, STAFF, LOYALTY, FINANCE, OPERATIONS, HELP, ERROR_LOGS
 }
 
 class MainActivity : ComponentActivity() {
@@ -288,6 +308,7 @@ private fun AuthenticatedRetailCoreShell(
     onSignOutGoogle: () -> Unit
 ) {
     val orgLoaded by vm.orgLoaded.collectAsStateWithLifecycle()
+    val organisations by vm.organisations.collectAsStateWithLifecycle()
     val org by vm.organisation.collectAsStateWithLifecycle()
     val branch by vm.activeBranch.collectAsStateWithLifecycle()
     val employees by vm.employees.collectAsStateWithLifecycle()
@@ -475,24 +496,140 @@ private fun AuthenticatedRetailCoreShell(
         }
     }
 
-    val navDestinations = visibleTabs.map { tab ->
-        NexusNavDestination(
-            id = tab.route,
-            label = stringResource(tab.labelRes),
-            selectedIcon = tab.selectedIcon,
-            unselectedIcon = tab.unselectedIcon,
-            badgeDot = (tab == AppTab.HOME && pendingSyncCount > 0 && !vm.isLocalOnly)
-        )
+    val pinnedDockFunctions = remember(prefs.dockItems, featureFlags) {
+        DockFunctionId.resolveVisible(prefs.dockItems, featureFlags)
+    }
+    val pinnedDockIdSet = remember(pinnedDockFunctions) {
+        pinnedDockFunctions.mapTo(mutableSetOf()) { it.id }
+    }
+
+    val navHomeLabel = stringResource(R.string.nav_home)
+    val navPosLabel = stringResource(R.string.nav_pos)
+    val navStockLabel = stringResource(R.string.nav_stock)
+    val navCustomersLabel = stringResource(R.string.nav_customers)
+    val navMoreLabel = stringResource(R.string.nav_more)
+    val homeBadgeDot = pendingSyncCount > 0 && !vm.isLocalOnly
+
+    val navDestinations = remember(
+        pinnedDockFunctions,
+        homeBadgeDot,
+        navHomeLabel,
+        navPosLabel,
+        navStockLabel,
+        navCustomersLabel,
+        navMoreLabel
+    ) {
+        buildList {
+            pinnedDockFunctions.forEach { fn ->
+                val localizedLabel = when (fn) {
+                    DockFunctionId.HOME -> navHomeLabel
+                    DockFunctionId.POS -> navPosLabel
+                    DockFunctionId.STOCK -> navStockLabel
+                    DockFunctionId.CUSTOMERS -> navCustomersLabel
+                    else -> fn.title
+                }
+                add(
+                    NexusNavDestination(
+                        id = fn.id,
+                        label = localizedLabel,
+                        selectedIcon = fn.selectedIcon(),
+                        unselectedIcon = fn.unselectedIcon(),
+                        badgeDot = (fn == DockFunctionId.HOME && homeBadgeDot)
+                    )
+                )
+            }
+            add(
+                NexusNavDestination(
+                    id = DockFunctionId.MORE_ID,
+                    label = navMoreLabel,
+                    selectedIcon = AppTab.MORE.selectedIcon,
+                    unselectedIcon = AppTab.MORE.unselectedIcon
+                )
+            )
+        }
     }
 
     var currentTab by remember { mutableStateOf(AppTab.HOME) }
-    var moreSubScreen by remember { mutableStateOf(MoreSubScreen.HUB) }
-    var financeInitialTab by remember { mutableStateOf(0) }
-    var opsInitialTab by remember { mutableStateOf(0) }
+    var isMoreDrawerOpen by remember { mutableStateOf(false) }
+    var overlaySubScreen by remember { mutableStateOf<MoreSubScreen?>(null) }
+    var financeInitialTab by remember { mutableIntStateOf(0) }
+    var opsInitialTab by remember { mutableIntStateOf(0) }
+    var stockInitialTab by remember { mutableIntStateOf(0) }
+    var stockInitialTabNonce by remember { mutableIntStateOf(0) }
+
+    var showBusinessSwitcher by remember { mutableStateOf(false) }
+    var showAddBusinessScreen by remember { mutableStateOf(false) }
+    var editingBusiness by remember { mutableStateOf<OrganisationEntity?>(null) }
+    var deletingBusiness by remember { mutableStateOf<OrganisationEntity?>(null) }
+
+    val isOwnerRole = remember(currentStaff.role) {
+        EmployeeRole.fromRaw(currentStaff.role) == EmployeeRole.OWNER
+    }
 
     LaunchedEffect(visibleTabs) {
         if (currentTab !in visibleTabs) {
             currentTab = AppTab.HOME
+        }
+    }
+
+    val handleTabSelect: (String) -> Unit = remember {
+        { route ->
+            when (route) {
+                DockFunctionId.MORE_ID -> isMoreDrawerOpen = !isMoreDrawerOpen
+                DockFunctionId.HOME.id -> {
+                    isMoreDrawerOpen = false
+                    overlaySubScreen = null
+                    currentTab = AppTab.HOME
+                }
+                DockFunctionId.POS.id -> {
+                    isMoreDrawerOpen = false
+                    overlaySubScreen = null
+                    currentTab = AppTab.POS
+                }
+                DockFunctionId.STOCK.id -> {
+                    isMoreDrawerOpen = false
+                    overlaySubScreen = null
+                    currentTab = AppTab.STOCK
+                }
+                DockFunctionId.CUSTOMERS.id -> {
+                    isMoreDrawerOpen = false
+                    overlaySubScreen = null
+                    currentTab = AppTab.CUSTOMERS
+                }
+                DockFunctionId.SUPPLIERS.id -> {
+                    isMoreDrawerOpen = false
+                    overlaySubScreen = MoreSubScreen.SUPPLIERS
+                }
+                DockFunctionId.RESTAURANT.id -> {
+                    isMoreDrawerOpen = false
+                    overlaySubScreen = MoreSubScreen.RESTAURANT
+                }
+                DockFunctionId.REPORTS.id -> {
+                    isMoreDrawerOpen = false
+                    financeInitialTab = 0
+                    overlaySubScreen = MoreSubScreen.FINANCE
+                }
+                DockFunctionId.LOYALTY.id -> {
+                    isMoreDrawerOpen = false
+                    overlaySubScreen = MoreSubScreen.LOYALTY
+                }
+            }
+        }
+    }
+
+    val selectedNavId = remember(isMoreDrawerOpen, overlaySubScreen, currentTab, pinnedDockIdSet) {
+        when {
+            isMoreDrawerOpen -> DockFunctionId.MORE_ID
+            overlaySubScreen == MoreSubScreen.SUPPLIERS && DockFunctionId.SUPPLIERS.id in pinnedDockIdSet ->
+                DockFunctionId.SUPPLIERS.id
+            overlaySubScreen == MoreSubScreen.RESTAURANT && DockFunctionId.RESTAURANT.id in pinnedDockIdSet ->
+                DockFunctionId.RESTAURANT.id
+            overlaySubScreen == MoreSubScreen.FINANCE && DockFunctionId.REPORTS.id in pinnedDockIdSet ->
+                DockFunctionId.REPORTS.id
+            overlaySubScreen == MoreSubScreen.LOYALTY && DockFunctionId.LOYALTY.id in pinnedDockIdSet ->
+                DockFunctionId.LOYALTY.id
+            overlaySubScreen != null -> DockFunctionId.MORE_ID
+            else -> currentTab.route
         }
     }
 
@@ -506,12 +643,8 @@ private fun AuthenticatedRetailCoreShell(
                 if (!useRail) {
                     NexusNavigationBar(
                         destinations = navDestinations,
-                        selectedId = currentTab.route,
-                        onSelect = { route ->
-                            val tab = AppTab.entries.firstOrNull { it.route == route } ?: return@NexusNavigationBar
-                            currentTab = tab
-                            if (tab != AppTab.MORE) moreSubScreen = MoreSubScreen.HUB
-                        }
+                        selectedId = selectedNavId,
+                        onSelect = handleTabSelect
                     )
                 }
             }
@@ -524,12 +657,8 @@ private fun AuthenticatedRetailCoreShell(
                 if (useRail) {
                     NexusNavigationRail(
                         destinations = navDestinations,
-                        selectedId = currentTab.route,
-                        onSelect = { route ->
-                            val tab = AppTab.entries.firstOrNull { it.route == route } ?: return@NexusNavigationRail
-                            currentTab = tab
-                            if (tab != AppTab.MORE) moreSubScreen = MoreSubScreen.HUB
-                        }
+                        selectedId = selectedNavId,
+                        onSelect = handleTabSelect
                     )
                 }
 
@@ -572,49 +701,30 @@ private fun AuthenticatedRetailCoreShell(
                                 onSyncClick = vm::triggerManualSync,
                                 onLockClick = vm::lockCounter,
                                 onNavigatePos = { currentTab = AppTab.POS },
-                                onNavigateStock = { currentTab = AppTab.STOCK },
-                                onNavigateCustomers = { currentTab = AppTab.CUSTOMERS },
-                                onNavigateLoyalty = {
-                                    currentTab = AppTab.MORE
-                                    moreSubScreen = MoreSubScreen.LOYALTY
+                                onNavigateStock = {
+                                    stockInitialTab = 0
+                                    stockInitialTabNonce++
+                                    currentTab = AppTab.STOCK
                                 },
+                                onNavigateCustomers = { currentTab = AppTab.CUSTOMERS },
+                                onNavigateLoyalty = { overlaySubScreen = MoreSubScreen.LOYALTY },
                                 onNavigateFinance = {
                                     financeInitialTab = 0
-                                    currentTab = AppTab.MORE
-                                    moreSubScreen = MoreSubScreen.FINANCE
+                                    overlaySubScreen = MoreSubScreen.FINANCE
                                 },
                                 onNavigateInsights = {
                                     financeInitialTab = 1
-                                    currentTab = AppTab.MORE
-                                    moreSubScreen = MoreSubScreen.FINANCE
+                                    overlaySubScreen = MoreSubScreen.FINANCE
                                 },
-                                onNavigateRestaurant = {
-                                    currentTab = AppTab.MORE
-                                    moreSubScreen = MoreSubScreen.RESTAURANT
-                                },
-                                onNavigateFeatures = {
-                                    currentTab = AppTab.MORE
-                                    moreSubScreen = MoreSubScreen.FEATURES
-                                },
-                                onNavigateSettings = {
-                                    currentTab = AppTab.MORE
-                                    moreSubScreen = MoreSubScreen.SETTINGS
-                                },
-                                onNavigateAudit = {
-                                    currentTab = AppTab.MORE
-                                    moreSubScreen = MoreSubScreen.AUDIT
-                                },
-                                onNavigateStaff = {
-                                    currentTab = AppTab.MORE
-                                    moreSubScreen = MoreSubScreen.STAFF
-                                },
+                                onNavigateRestaurant = { overlaySubScreen = MoreSubScreen.RESTAURANT },
+                                onNavigateFeatures = { overlaySubScreen = MoreSubScreen.FEATURES },
+                                onNavigateSettings = { overlaySubScreen = MoreSubScreen.SETTINGS },
+                                onNavigateAudit = { overlaySubScreen = MoreSubScreen.AUDIT },
+                                onNavigateStaff = { overlaySubScreen = MoreSubScreen.STAFF },
                                 isLocalOnly = vm.isLocalOnly,
                                 invoices = posInvoices,
                                 featureFlags = featureFlags,
-                                onNavigateHelp = {
-                                    currentTab = AppTab.MORE
-                                    moreSubScreen = MoreSubScreen.HELP
-                                }
+                                onNavigateHelp = { overlaySubScreen = MoreSubScreen.HELP }
                             )
                             AppTab.POS -> PosHubScreen(
                                 vm = posVm,
@@ -629,10 +739,7 @@ private fun AuthenticatedRetailCoreShell(
                                 activeTable = activeTable,
                                 selectedOrderType = selectedOrderType,
                                 onSelectOrderType = restaurantVm::selectOrderType,
-                                onOpenTables = {
-                                    currentTab = AppTab.MORE
-                                    moreSubScreen = MoreSubScreen.RESTAURANT
-                                },
+                                onOpenTables = { overlaySubScreen = MoreSubScreen.RESTAURANT },
                                 onSendKot = { cartLines ->
                                     val lines = cartLines.map { line ->
                                         DiningOrderLine(
@@ -664,7 +771,8 @@ private fun AuthenticatedRetailCoreShell(
                                         }
                                     }
                                 },
-                                automationSettings = automationSettings
+                                automationSettings = automationSettings,
+                                onOpenSettings = { overlaySubScreen = MoreSubScreen.SETTINGS }
                             )
                             AppTab.CUSTOMERS -> CustomersHubScreen(
                                 vm = customerVm,
@@ -676,10 +784,7 @@ private fun AuthenticatedRetailCoreShell(
                                     scope.launch { snackbarHostState.showSnackbar(msg) }
                                 },
                                 automationSettings = automationSettings,
-                                onOpenSettings = {
-                                    currentTab = AppTab.MORE
-                                    moreSubScreen = MoreSubScreen.SETTINGS
-                                }
+                                onOpenSettings = { overlaySubScreen = MoreSubScreen.SETTINGS }
                             )
                             AppTab.STOCK -> StockHubScreen(
                                 vm = inventoryVm,
@@ -690,196 +795,366 @@ private fun AuthenticatedRetailCoreShell(
                                     AppErrorLogger.logIfFailureMessage(msg, source = "STOCK")
                                     scope.launch { snackbarHostState.showSnackbar(msg) }
                                 },
-                                defaultCountryCode = automationSettings.defaultCountryCode
+                                defaultCountryCode = automationSettings.defaultCountryCode,
+                                initialTab = stockInitialTab,
+                                initialTabNonce = stockInitialTabNonce
                             )
-                            AppTab.MORE -> when (moreSubScreen) {
-                                MoreSubScreen.HUB -> MoreHubScreen(
-                                    org = currentOrg,
-                                    branch = branch,
-                                    employee = currentStaff,
-                                    cloudProvider = vm.cloudProviderName,
-                                    isOnline = isOnline,
-                                    pendingSyncCount = pendingSyncCount,
-                                    themeMode = prefs.themeMode,
-                                    themePalette = prefs.themePalette,
-                                    oledTrueBlack = prefs.oledTrueBlack,
-                                    scanBeepEnabled = prefs.scanBeepEnabled,
-                                    language = prefs.language,
-                                    onThemeChange = vm::setThemeMode,
-                                    onPaletteChange = vm::setThemePalette,
-                                    onOledTrueBlackChange = vm::setOledTrueBlack,
-                                    onScanBeepChange = vm::setScanBeepEnabled,
-                                    onOpenSettings = { moreSubScreen = MoreSubScreen.SETTINGS },
-                                    onOpenAudit = { moreSubScreen = MoreSubScreen.AUDIT },
-                                    onOpenStaff = { moreSubScreen = MoreSubScreen.STAFF },
-                                    onOpenLoyalty = { moreSubScreen = MoreSubScreen.LOYALTY },
-                                    onOpenFinance = {
-                                        financeInitialTab = 0
-                                        moreSubScreen = MoreSubScreen.FINANCE
-                                    },
-                                    onOpenOperations = {
-                                        opsInitialTab = 0
-                                        moreSubScreen = MoreSubScreen.OPERATIONS
-                                    },
-                                    onOpenSyncLogs = {
-                                        opsInitialTab = 1
-                                        moreSubScreen = MoreSubScreen.OPERATIONS
-                                    },
-                                    onOpenRestaurant = { moreSubScreen = MoreSubScreen.RESTAURANT },
-                                    onOpenFeatures = { moreSubScreen = MoreSubScreen.FEATURES },
-                                    onOpenHelp = { moreSubScreen = MoreSubScreen.HELP },
-                                    onOpenErrorLogs = { moreSubScreen = MoreSubScreen.ERROR_LOGS },
-                                    errorCount = errorEntries.size,
-                                    onTriggerSync = vm::triggerManualSync,
-                                    onLockCounter = vm::lockCounter,
-                                    onTogglePinLock = vm::setPinLockEnabled,
-                                    onSignOutGoogle = onSignOutGoogle,
-                                    isLocalOnly = vm.isLocalOnly,
-                                    featureFlags = featureFlags
-                                )
-                                MoreSubScreen.HELP -> {
-                                    BackHandler { moreSubScreen = MoreSubScreen.HUB }
-                                    HelpHubScreen(
-                                        featureFlags = featureFlags,
-                                        onOpenHome = {
-                                            currentTab = AppTab.HOME
-                                            moreSubScreen = MoreSubScreen.HUB
-                                        },
-                                        onOpenPos = {
-                                            currentTab = AppTab.POS
-                                            moreSubScreen = MoreSubScreen.HUB
-                                        },
-                                        onOpenStock = {
-                                            currentTab = AppTab.STOCK
-                                            moreSubScreen = MoreSubScreen.HUB
-                                        },
-                                        onOpenCustomers = {
-                                            if (AppTab.CUSTOMERS in visibleTabs) {
-                                                currentTab = AppTab.CUSTOMERS
-                                                moreSubScreen = MoreSubScreen.HUB
-                                            } else {
-                                                moreSubScreen = MoreSubScreen.FEATURES
-                                            }
-                                        },
-                                        onOpenRestaurant = { moreSubScreen = MoreSubScreen.RESTAURANT },
-                                        onOpenLoyalty = { moreSubScreen = MoreSubScreen.LOYALTY },
-                                        onOpenFinance = { moreSubScreen = MoreSubScreen.FINANCE },
-                                        onOpenFeatures = { moreSubScreen = MoreSubScreen.FEATURES },
-                                        onOpenOperations = { moreSubScreen = MoreSubScreen.OPERATIONS },
-                                        onOpenSettings = { moreSubScreen = MoreSubScreen.SETTINGS },
-                                        onOpenStaff = { moreSubScreen = MoreSubScreen.STAFF }
-                                    )
-                                }
-                                MoreSubScreen.FEATURES -> FeatureModulesScreen(
-                                    actor = currentStaff,
-                                    flags = featureFlags,
-                                    onUpdateFlags = vm::saveFeatureFlags,
-                                    onApplyPreset = vm::applyBusinessPreset,
-                                    onBack = { moreSubScreen = MoreSubScreen.HUB }
-                                )
-                                MoreSubScreen.RESTAURANT -> RestaurantHubScreen(
-                                    vm = restaurantVm,
-                                    org = currentOrg,
-                                    actor = currentStaff,
-                                    flags = featureFlags,
-                                    showHint = "restaurant_hub" !in prefs.dismissedHints,
-                                    onDismissHint = { vm.dismissHint("restaurant_hub") },
-                                    onOpenTableInPos = { table ->
-                                        restaurantVm.selectTableForPos(table)
-                                        currentTab = AppTab.POS
-                                        moreSubScreen = MoreSubScreen.HUB
-                                    },
-                                    onShowMessage = { msg ->
-                                        AppErrorLogger.logIfFailureMessage(msg, source = "RESTAURANT")
-                                        scope.launch { snackbarHostState.showSnackbar(msg) }
-                                    },
-                                    onBack = { moreSubScreen = MoreSubScreen.HUB }
-                                )
-                                MoreSubScreen.OPERATIONS -> OperationsHubScreen(
-                                    vm = opsVm,
-                                    org = currentOrg,
-                                    activeBranch = branch,
-                                    actor = currentStaff,
-                                    isLocalOnly = vm.isLocalOnly,
-                                    isOnline = isOnline,
-                                    cloudProvider = vm.cloudProviderName,
-                                    onTriggerManualSync = vm::triggerManualSync,
-                                    onShowMessage = { msg ->
-                                        AppErrorLogger.logIfFailureMessage(msg, source = "OPERATIONS")
-                                        scope.launch { snackbarHostState.showSnackbar(msg) }
-                                    },
-                                    onBack = { moreSubScreen = MoreSubScreen.HUB },
-                                    initialTab = opsInitialTab
-                                )
-                                MoreSubScreen.FINANCE -> FinanceHubScreen(
-                                    vm = financeVm,
-                                    org = currentOrg,
-                                    actor = currentStaff,
-                                    onShowMessage = { msg ->
-                                        AppErrorLogger.logIfFailureMessage(msg, source = "FINANCE")
-                                        scope.launch { snackbarHostState.showSnackbar(msg) }
-                                    },
-                                    onBack = { moreSubScreen = MoreSubScreen.HUB },
-                                    initialTab = financeInitialTab,
-                                    defaultCountryCode = automationSettings.defaultCountryCode
-                                )
-                                MoreSubScreen.LOYALTY -> LoyaltyHubScreen(
-                                    vm = loyaltyVm,
-                                    org = currentOrg,
-                                    branch = branch,
-                                    actor = currentStaff,
-                                    onShowMessage = { msg ->
-                                        AppErrorLogger.logIfFailureMessage(msg, source = "LOYALTY")
-                                        scope.launch { snackbarHostState.showSnackbar(msg) }
-                                    },
-                                    onBack = { moreSubScreen = MoreSubScreen.HUB }
-                                )
-                                MoreSubScreen.ERROR_LOGS -> ErrorLogsScreen(
-                                    onShowMessage = { msg ->
-                                        scope.launch { snackbarHostState.showSnackbar(msg) }
-                                    },
-                                    onBack = { moreSubScreen = MoreSubScreen.HUB }
-                                )
-                                MoreSubScreen.SETTINGS -> SettingsScreen(
-                                    org = currentOrg,
-                                    employee = currentStaff,
-                                    themeMode = prefs.themeMode,
-                                    themePalette = prefs.themePalette,
-                                    oledTrueBlack = prefs.oledTrueBlack,
-                                    scanBeepEnabled = prefs.scanBeepEnabled,
-                                    language = prefs.language,
-                                    onThemeChange = vm::setThemeMode,
-                                    onPaletteChange = vm::setThemePalette,
-                                    onOledTrueBlackChange = vm::setOledTrueBlack,
-                                    onScanBeepChange = vm::setScanBeepEnabled,
-                                    onSave = { bName, gstin, phone, addr, tax, cur, pharm, lang ->
-                                        vm.saveBusinessSettings(bName, gstin, phone, addr, tax, cur, pharm, lang)
-                                    },
-                                    automationSettings = automationSettings,
-                                    onSaveAutomationSettings = { updated ->
-                                        vm.saveAutomationSettings(updated)
-                                    },
-                                    pinLockEnabled = featureFlags.pinLockEnabled,
-                                    onTogglePinLock = vm::setPinLockEnabled,
-                                    onBack = { moreSubScreen = MoreSubScreen.HUB }
-                                )
-                                MoreSubScreen.AUDIT -> AuditLogScreen(
-                                    employee = currentStaff,
-                                    logs = auditLogs,
-                                    onBack = { moreSubScreen = MoreSubScreen.HUB }
-                                )
-                                MoreSubScreen.STAFF -> StaffScreen(
-                                    actor = currentStaff,
-                                    employees = employees,
-                                    onAddEmployee = vm::addEmployee,
-                                    onToggleActive = vm::toggleEmployeeActive,
-                                    onBack = { moreSubScreen = MoreSubScreen.HUB }
-                                )
-                            }
+                            AppTab.MORE -> Box(Modifier.fillMaxSize())
                         }
+                    }
+
+                    // Overlay secondary module screens with smooth cross-fade + subtle lift
+                    AnimatedContent(
+                        targetState = overlaySubScreen,
+                        transitionSpec = {
+                            if (reducedMotion) {
+                                fadeIn(tween(60)) togetherWith fadeOut(tween(40))
+                            } else {
+                                fadeIn(tween(170)) togetherWith fadeOut(tween(110))
+                            }
+                        },
+                        label = "overlay_sub_screen"
+                    ) { activeOverlay ->
+                        when (activeOverlay) {
+                            null -> Unit
+                        MoreSubScreen.HELP -> {
+                            BackHandler { overlaySubScreen = null }
+                            HelpHubScreen(
+                                featureFlags = featureFlags,
+                                onOpenHome = {
+                                    overlaySubScreen = null
+                                    currentTab = AppTab.HOME
+                                },
+                                onOpenPos = {
+                                    overlaySubScreen = null
+                                    currentTab = AppTab.POS
+                                },
+                                onOpenStock = {
+                                    overlaySubScreen = null
+                                    stockInitialTab = 0
+                                    stockInitialTabNonce++
+                                    currentTab = AppTab.STOCK
+                                },
+                                onOpenCustomers = {
+                                    if (AppTab.CUSTOMERS in visibleTabs) {
+                                        overlaySubScreen = null
+                                        currentTab = AppTab.CUSTOMERS
+                                    } else {
+                                        overlaySubScreen = MoreSubScreen.FEATURES
+                                    }
+                                },
+                                onOpenRestaurant = { overlaySubScreen = MoreSubScreen.RESTAURANT },
+                                onOpenLoyalty = { overlaySubScreen = MoreSubScreen.LOYALTY },
+                                onOpenFinance = { overlaySubScreen = MoreSubScreen.FINANCE },
+                                onOpenFeatures = { overlaySubScreen = MoreSubScreen.FEATURES },
+                                onOpenOperations = { overlaySubScreen = MoreSubScreen.OPERATIONS },
+                                onOpenSettings = { overlaySubScreen = MoreSubScreen.SETTINGS },
+                                onOpenStaff = { overlaySubScreen = MoreSubScreen.STAFF }
+                            )
+                        }
+                        MoreSubScreen.FEATURES -> FeatureModulesScreen(
+                            actor = currentStaff,
+                            flags = featureFlags,
+                            onUpdateFlags = vm::saveFeatureFlags,
+                            onApplyPreset = vm::applyBusinessPreset,
+                            onBack = { overlaySubScreen = null }
+                        )
+                        MoreSubScreen.SUPPLIERS -> StockHubScreen(
+                            vm = inventoryVm,
+                            org = currentOrg,
+                            branch = branch,
+                            actor = currentStaff,
+                            defaultCountryCode = automationSettings.defaultCountryCode,
+                            initialTab = 2,
+                            initialTabNonce = 1,
+                            suppliersOnlyMode = true,
+                            onBack = { overlaySubScreen = null },
+                            onShowMessage = { msg ->
+                                AppErrorLogger.logIfFailureMessage(msg, source = "SUPPLIERS")
+                                scope.launch { snackbarHostState.showSnackbar(msg) }
+                            }
+                        )
+                        MoreSubScreen.RESTAURANT -> RestaurantHubScreen(
+                            vm = restaurantVm,
+                            org = currentOrg,
+                            actor = currentStaff,
+                            flags = featureFlags,
+                            showHint = "restaurant_hub" !in prefs.dismissedHints,
+                            onDismissHint = { vm.dismissHint("restaurant_hub") },
+                            onOpenTableInPos = { table ->
+                                restaurantVm.selectTableForPos(table)
+                                overlaySubScreen = null
+                                currentTab = AppTab.POS
+                            },
+                            onShowMessage = { msg ->
+                                AppErrorLogger.logIfFailureMessage(msg, source = "RESTAURANT")
+                                scope.launch { snackbarHostState.showSnackbar(msg) }
+                            },
+                            onBack = { overlaySubScreen = null }
+                        )
+                        MoreSubScreen.OPERATIONS -> OperationsHubScreen(
+                            vm = opsVm,
+                            org = currentOrg,
+                            activeBranch = branch,
+                            actor = currentStaff,
+                            isLocalOnly = vm.isLocalOnly,
+                            isOnline = isOnline,
+                            cloudProvider = vm.cloudProviderName,
+                            onTriggerManualSync = vm::triggerManualSync,
+                            onShowMessage = { msg ->
+                                AppErrorLogger.logIfFailureMessage(msg, source = "OPERATIONS")
+                                scope.launch { snackbarHostState.showSnackbar(msg) }
+                            },
+                            onBack = { overlaySubScreen = null },
+                            initialTab = opsInitialTab
+                        )
+                        MoreSubScreen.FINANCE -> FinanceHubScreen(
+                            vm = financeVm,
+                            org = currentOrg,
+                            actor = currentStaff,
+                            onShowMessage = { msg ->
+                                AppErrorLogger.logIfFailureMessage(msg, source = "FINANCE")
+                                scope.launch { snackbarHostState.showSnackbar(msg) }
+                            },
+                            onBack = { overlaySubScreen = null },
+                            initialTab = financeInitialTab,
+                            defaultCountryCode = automationSettings.defaultCountryCode
+                        )
+                        MoreSubScreen.LOYALTY -> LoyaltyHubScreen(
+                            vm = loyaltyVm,
+                            org = currentOrg,
+                            branch = branch,
+                            actor = currentStaff,
+                            onShowMessage = { msg ->
+                                AppErrorLogger.logIfFailureMessage(msg, source = "LOYALTY")
+                                scope.launch { snackbarHostState.showSnackbar(msg) }
+                            },
+                            onBack = { overlaySubScreen = null }
+                        )
+                        MoreSubScreen.ERROR_LOGS -> ErrorLogsScreen(
+                            onShowMessage = { msg ->
+                                scope.launch { snackbarHostState.showSnackbar(msg) }
+                            },
+                            onBack = { overlaySubScreen = null }
+                        )
+                        MoreSubScreen.SETTINGS -> SettingsScreen(
+                            org = currentOrg,
+                            employee = currentStaff,
+                            themeMode = prefs.themeMode,
+                            themePalette = prefs.themePalette,
+                            oledTrueBlack = prefs.oledTrueBlack,
+                            scanBeepEnabled = prefs.scanBeepEnabled,
+                            dockItems = prefs.dockItems,
+                            language = prefs.language,
+                            onThemeChange = vm::setThemeMode,
+                            onPaletteChange = vm::setThemePalette,
+                            onOledTrueBlackChange = vm::setOledTrueBlack,
+                            onScanBeepChange = vm::setScanBeepEnabled,
+                            onDockItemsChange = vm::setDockItems,
+                            onResetDockItems = vm::resetDockItems,
+                            onSave = { bName, gstin, phone, addr, tax, cur, pharm, lang ->
+                                vm.saveBusinessSettings(bName, gstin, phone, addr, tax, cur, pharm, lang)
+                            },
+                            automationSettings = automationSettings,
+                            onSaveAutomationSettings = { updated ->
+                                vm.saveAutomationSettings(updated)
+                            },
+                            pinLockEnabled = featureFlags.pinLockEnabled,
+                            onTogglePinLock = vm::setPinLockEnabled,
+                            businessCount = organisations.size,
+                            onOpenBusinessSwitcher = { showBusinessSwitcher = true },
+                            onOpenEditBusiness = { editingBusiness = currentOrg },
+                            onOpenDeleteBusiness = { deletingBusiness = currentOrg },
+                            featureFlags = featureFlags,
+                            isLocalOnly = vm.isLocalOnly,
+                            errorCount = errorEntries.size,
+                            pendingSyncCount = pendingSyncCount,
+                            onOpenFeatures = { overlaySubScreen = MoreSubScreen.FEATURES },
+                            onOpenStaff = { overlaySubScreen = MoreSubScreen.STAFF },
+                            onOpenAudit = { overlaySubScreen = MoreSubScreen.AUDIT },
+                            onOpenOperations = {
+                                opsInitialTab = 0
+                                overlaySubScreen = MoreSubScreen.OPERATIONS
+                            },
+                            onOpenLoyalty = { overlaySubScreen = MoreSubScreen.LOYALTY },
+                            onOpenHelp = { overlaySubScreen = MoreSubScreen.HELP },
+                            onOpenErrorLogs = { overlaySubScreen = MoreSubScreen.ERROR_LOGS },
+                            onLockCounter = { vm.lockCounter() },
+                            onSignOut = { onSignOutGoogle() },
+                            onBack = { overlaySubScreen = null }
+                        )
+                        MoreSubScreen.AUDIT -> AuditLogScreen(
+                            employee = currentStaff,
+                            logs = auditLogs,
+                            onBack = { overlaySubScreen = null }
+                        )
+                        MoreSubScreen.STAFF -> StaffScreen(
+                            actor = currentStaff,
+                            employees = employees,
+                            onAddEmployee = vm::addEmployee,
+                            onToggleActive = vm::toggleEmployeeActive,
+                            onBack = { overlaySubScreen = null }
+                        )
+                    }
                     }
                 }
             }
         }
+
+        // Compact floating menu triggered by the "More" tab (unpinned main pages + Settings)
+        MoreSideDrawerOverlay(
+            visible = isMoreDrawerOpen,
+            featureFlags = featureFlags,
+            activeItemKey = overlaySubScreen?.name.orEmpty(),
+            pinnedDockIds = pinnedDockIdSet,
+            useRailAnchor = useRail,
+            onDismiss = { isMoreDrawerOpen = false },
+            onOpenRestaurant = {
+                isMoreDrawerOpen = false
+                overlaySubScreen = MoreSubScreen.RESTAURANT
+            },
+            onOpenSuppliers = {
+                isMoreDrawerOpen = false
+                overlaySubScreen = MoreSubScreen.SUPPLIERS
+            },
+            onOpenReports = {
+                isMoreDrawerOpen = false
+                financeInitialTab = 0
+                overlaySubScreen = MoreSubScreen.FINANCE
+            },
+            onOpenSettings = {
+                isMoreDrawerOpen = false
+                overlaySubScreen = MoreSubScreen.SETTINGS
+            }
+        )
+
+        if (showAddBusinessScreen) {
+            BackHandler { showAddBusinessScreen = false }
+            Surface(
+                color = MaterialTheme.colorScheme.background,
+                modifier = Modifier.fillMaxSize()
+            ) {
+                Column(modifier = Modifier.fillMaxSize()) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .statusBarsPadding()
+                            .background(MaterialTheme.colorScheme.surface)
+                            .padding(horizontal = 8.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        IconButton(onClick = { showAddBusinessScreen = false }) {
+                            Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Cancel adding business")
+                        }
+                        Text(
+                            text = "Add Another Business",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                    HorizontalDivider()
+                    Box(modifier = Modifier.weight(1f)) {
+                        BusinessSetupScreen(
+                            ownerEmail = ownerEmail,
+                            defaultOwnerName = ownerDisplayName.ifBlank { currentStaff.displayName },
+                            isBusy = busy,
+                            errorBanner = feedback?.takeIf { it.isError }?.text,
+                            onSubmit = { bName, bType, brName, brCode, cur, tax, gstin, phone, addr, oName, oPin ->
+                                vm.completeBusinessSetup(
+                                    businessName = bName,
+                                    businessType = bType,
+                                    branchName = brName,
+                                    branchCode = brCode,
+                                    currencyCode = cur,
+                                    taxScheme = tax,
+                                    gstin = gstin,
+                                    phone = phone,
+                                    address = addr,
+                                    ownerName = oName,
+                                    ownerPin = oPin,
+                                    onCreated = {
+                                        showAddBusinessScreen = false
+                                        overlaySubScreen = null
+                                        currentTab = AppTab.HOME
+                                    }
+                                )
+                            }
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    if (showBusinessSwitcher) {
+        BusinessSwitcherDialog(
+            organisations = organisations,
+            activeOrgId = currentOrg.id,
+            isOwner = isOwnerRole,
+            isLocalOnly = vm.isLocalOnly,
+            onSelectBusiness = { selected ->
+                showBusinessSwitcher = false
+                if (selected.id != currentOrg.id) {
+                    vm.switchBusiness(selected.id) {
+                        overlaySubScreen = null
+                        currentTab = AppTab.HOME
+                    }
+                }
+            },
+            onAddBusiness = {
+                showBusinessSwitcher = false
+                showAddBusinessScreen = true
+            },
+            onEditBusiness = { target ->
+                showBusinessSwitcher = false
+                editingBusiness = target
+            },
+            onDeleteBusiness = { target ->
+                showBusinessSwitcher = false
+                deletingBusiness = target
+            },
+            onDismiss = { showBusinessSwitcher = false }
+        )
+    }
+
+    editingBusiness?.let { target ->
+        BusinessProfileEditDialog(
+            org = target,
+            onSave = { bName, bType, gstin, phone, addr, tax, cur, pharm, lang ->
+                editingBusiness = null
+                vm.saveBusinessSettings(
+                    businessName = bName,
+                    gstin = gstin,
+                    phone = phone,
+                    address = addr,
+                    taxScheme = tax,
+                    currencyCode = cur,
+                    pharmacyMode = pharm,
+                    language = lang,
+                    businessType = bType,
+                    targetOrg = target
+                )
+            },
+            onDismiss = { editingBusiness = null }
+        )
+    }
+
+    deletingBusiness?.let { target ->
+        DeleteBusinessTwoStepDialog(
+            org = target,
+            isLocalOnly = vm.isLocalOnly,
+            remainingBusinessCount = (organisations.size - 1).coerceAtLeast(0),
+            onConfirmDelete = {
+                deletingBusiness = null
+                vm.deleteBusiness(target) { nextOrgId ->
+                    overlaySubScreen = null
+                    isMoreDrawerOpen = false
+                    if (nextOrgId.isNotEmpty()) {
+                        currentTab = AppTab.HOME
+                    }
+                }
+            },
+            onDismiss = { deletingBusiness = null }
+        )
     }
 }

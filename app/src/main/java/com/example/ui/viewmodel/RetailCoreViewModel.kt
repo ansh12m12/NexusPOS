@@ -59,12 +59,27 @@ class RetailCoreViewModel(
         initialValue = false
     )
 
-    val organisation: StateFlow<OrganisationEntity?> = repository.observeOrganisation(ownerUid)
+    val organisations: StateFlow<List<OrganisationEntity>> = repository.observeOrganisations(ownerUid)
         .stateIn(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(5000L),
-            initialValue = null
+            initialValue = emptyList()
         )
+
+    private val preferredOrgId: StateFlow<String> = repository.observeActiveOrgId(ownerUid)
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000L),
+            initialValue = ""
+        )
+
+    val organisation: StateFlow<OrganisationEntity?> = combine(organisations, preferredOrgId) { list, activeId ->
+        list.firstOrNull { it.id == activeId } ?: list.firstOrNull()
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000L),
+        initialValue = null
+    )
 
     private val _orgLoaded = MutableStateFlow(false)
     val orgLoaded: StateFlow<Boolean> = _orgLoaded.asStateFlow()
@@ -74,9 +89,9 @@ class RetailCoreViewModel(
 
     init {
         viewModelScope.launch {
-            repository.observeOrganisation(ownerUid).collect { org ->
+            repository.observeOrganisations(ownerUid).collect { list ->
                 _orgLoaded.value = true
-                if (org == null) {
+                if (list.isEmpty()) {
                     _settingsLoaded.value = true
                 }
             }
@@ -203,6 +218,14 @@ class RetailCoreViewModel(
         viewModelScope.launch { preferences.setScanBeepEnabled(enabled) }
     }
 
+    fun setDockItems(items: List<String>) {
+        viewModelScope.launch { preferences.setDockItems(items) }
+    }
+
+    fun resetDockItems() {
+        viewModelScope.launch { preferences.resetDockItems() }
+    }
+
     fun setLanguage(language: AppLanguage) {
         viewModelScope.launch { preferences.setLanguage(language) }
     }
@@ -278,7 +301,8 @@ class RetailCoreViewModel(
         phone: String,
         address: String,
         ownerName: String,
-        ownerPin: String
+        ownerPin: String,
+        onCreated: () -> Unit = {}
     ) {
         if (_busy.value) return
         viewModelScope.launch {
@@ -309,6 +333,7 @@ class RetailCoreViewModel(
                     else -> "Store saved offline. Will sync when online."
                 }
                 _feedback.value = SessionEvent.Message(syncNote)
+                onCreated()
             }.onFailure { err ->
                 _feedback.value = SessionEvent.Message(err.message ?: "Setup failed", isError = true)
             }
@@ -364,6 +389,47 @@ class RetailCoreViewModel(
         }
     }
 
+    fun switchBusiness(orgId: String, onSwitched: () -> Unit = {}) {
+        if (orgId.isBlank() || orgId == organisation.value?.id) return
+        viewModelScope.launch {
+            _activeEmployee.value = null
+            repository.switchActiveBusiness(ownerUid, orgId)
+            val targetName = organisations.value.firstOrNull { it.id == orgId }?.businessName ?: "business"
+            _feedback.value = SessionEvent.Message("Switched to $targetName")
+            onSwitched()
+        }
+    }
+
+    fun deleteBusiness(
+        targetOrg: OrganisationEntity,
+        onComplete: (nextOrgId: String) -> Unit = {}
+    ) {
+        val actor = _activeEmployee.value ?: return
+        if (_busy.value) return
+        viewModelScope.launch {
+            _busy.value = true
+            val res = repository.deleteBusiness(targetOrg, actor)
+            _busy.value = false
+            res.onSuccess { nextOrgId ->
+                if (targetOrg.id == organisation.value?.id || nextOrgId.isEmpty()) {
+                    _activeEmployee.value = null
+                }
+                val msg = if (nextOrgId.isNotEmpty()) {
+                    "Deleted '${targetOrg.businessName}'. Switched to your next business."
+                } else {
+                    "Deleted '${targetOrg.businessName}'. Create a new business anytime."
+                }
+                _feedback.value = SessionEvent.Message(msg)
+                onComplete(nextOrgId)
+            }.onFailure { err ->
+                _feedback.value = SessionEvent.Message(
+                    err.message ?: "Unable to delete business",
+                    isError = true
+                )
+            }
+        }
+    }
+
     fun saveBusinessSettings(
         businessName: String,
         gstin: String,
@@ -372,14 +438,18 @@ class RetailCoreViewModel(
         taxScheme: String,
         currencyCode: String,
         pharmacyMode: Boolean,
-        language: AppLanguage
+        language: AppLanguage,
+        businessType: String = organisation.value?.businessType ?: "GENERAL",
+        targetOrg: OrganisationEntity? = null
     ) {
-        val org = organisation.value ?: return
+        val org = targetOrg ?: organisation.value ?: return
         val actor = _activeEmployee.value ?: return
-        val branchId = activeBranch.value?.id ?: return
+        val branchId = activeBranch.value?.id ?: org.id
         viewModelScope.launch {
             _busy.value = true
-            preferences.setLanguage(language)
+            if (targetOrg == null || targetOrg.id == organisation.value?.id) {
+                preferences.setLanguage(language)
+            }
             val result = repository.updateBusinessSettings(
                 org = org,
                 actor = actor,
@@ -391,11 +461,12 @@ class RetailCoreViewModel(
                 taxScheme = taxScheme,
                 currencyCode = currencyCode,
                 pharmacyMode = pharmacyMode,
-                languageCode = language.code
+                languageCode = language.code,
+                businessType = businessType
             )
             _busy.value = false
             result.onSuccess {
-                _feedback.value = SessionEvent.Message("Settings saved and logged")
+                _feedback.value = SessionEvent.Message("Business updated and saved")
             }.onFailure { err ->
                 _feedback.value = SessionEvent.Message(err.message ?: "Unable to save settings", isError = true)
             }

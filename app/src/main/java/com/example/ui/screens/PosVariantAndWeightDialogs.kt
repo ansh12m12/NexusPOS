@@ -20,7 +20,6 @@ import androidx.compose.material.icons.rounded.AddShoppingCart
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Scale
-import androidx.compose.material.icons.rounded.Style
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -42,10 +41,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import com.example.core.data.WeightUnitHelper
-import com.example.core.database.ProductEntity
-import com.example.core.database.ProductVariantEntity
-import com.example.ui.components.NexusStatusTag
-import com.example.ui.components.NexusTagTone
 import com.example.ui.components.NexusTextField
 import com.example.ui.theme.LocalNexusSemanticColors
 import com.example.ui.theme.MonoTabularStyle
@@ -53,143 +48,6 @@ import com.example.ui.theme.TabularNumberStyle
 import java.util.Locale
 
 private val quickAmountPresets = listOf(20.0, 50.0, 100.0, 200.0, 500.0)
-
-/**
- * Fast 1-tap variant picker sheet/dialog. Never disables zero or negative stock variants —
- * unrecorded stock can always be sold and reconciled later in Stock.
- */
-@Composable
-fun VariantPickerDialog(
-    product: ProductEntity,
-    variants: List<ProductVariantEntity>,
-    cartQtyByVariantId: Map<String, Double>,
-    currencySymbol: String,
-    onSelectVariant: (ProductVariantEntity) -> Unit,
-    onDismiss: () -> Unit
-) {
-    val semantics = LocalNexusSemanticColors.current
-    Dialog(onDismissRequest = onDismiss) {
-        Surface(
-            shape = RoundedCornerShape(24.dp),
-            color = MaterialTheme.colorScheme.surface,
-            border = BorderStroke(1.dp, semantics.borderSubtle),
-            modifier = Modifier
-                .fillMaxWidth()
-                .testTag("variant_picker_dialog")
-        ) {
-            Column(
-                modifier = Modifier
-                    .padding(18.dp)
-                    .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Surface(
-                        shape = RoundedCornerShape(12.dp),
-                        color = MaterialTheme.colorScheme.secondaryContainer,
-                        modifier = Modifier.size(40.dp)
-                    ) {
-                        Icon(
-                            Icons.Rounded.Style,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onSecondaryContainer,
-                            modifier = Modifier.padding(9.dp)
-                        )
-                    }
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = product.name,
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Text(
-                            text = "Pick a variant to add instantly",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    IconButton(onClick = onDismiss) {
-                        Icon(Icons.Rounded.Close, contentDescription = "Close variant picker")
-                    }
-                }
-
-                variants.forEach { v ->
-                    val inCart = cartQtyByVariantId[v.id] ?: 0.0
-                    val unitShort = WeightUnitHelper.shortUnitLabel(v.unit.ifBlank { product.unit })
-                    val tone = when {
-                        v.stockQty < 0.0 -> NexusTagTone.WARNING
-                        v.stockQty == 0.0 -> NexusTagTone.ERROR
-                        v.stockQty <= v.minStock -> NexusTagTone.WARNING
-                        else -> NexusTagTone.SUCCESS
-                    }
-                    val stockLabel = when {
-                        v.stockQty < 0.0 -> "${WeightUnitHelper.formatQtyWithUnit(v.stockQty, unitShort)} · Unstocked"
-                        v.stockQty == 0.0 -> "0 · Sellable"
-                        else -> WeightUnitHelper.formatQtyWithUnit(v.stockQty, unitShort)
-                    }
-
-                    Surface(
-                        onClick = { onSelectVariant(v) },
-                        shape = RoundedCornerShape(16.dp),
-                        color = if (inCart > 0.0) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
-                        else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
-                        border = BorderStroke(
-                            width = if (inCart > 0.0) 1.5.dp else 1.dp,
-                            color = if (inCart > 0.0) MaterialTheme.colorScheme.primary else semantics.borderSubtle
-                        ),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("variant_option_${v.sku.ifBlank { v.variantName }.lowercase().replace(" ", "_")}")
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 14.dp, vertical = 12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                                Text(
-                                    text = v.variantName,
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.SemiBold,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                Row(
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    NexusStatusTag(label = stockLabel, tone = tone)
-                                    if (inCart > 0.0) {
-                                        Text(
-                                            text = "${WeightUnitHelper.formatQty(inCart)} in bill",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.primary,
-                                            fontWeight = FontWeight.SemiBold
-                                        )
-                                    }
-                                }
-                            }
-                            Text(
-                                text = fmtMoney(currencySymbol, v.sellingPrice),
-                                style = MaterialTheme.typography.titleMedium.merge(MonoTabularStyle),
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
 
 /**
  * Fast weight / volume entry modal for decimal-stocked items.

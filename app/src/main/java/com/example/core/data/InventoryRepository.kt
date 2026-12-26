@@ -782,6 +782,7 @@ class InventoryRepository(private val db: RetailCoreDatabase) {
                         debit = invoiceTotal,
                         credit = 0.0,
                         note = "GRN received for ${po.poNumber}",
+                        attachmentLabel = "PO Bill ${po.poNumber}",
                         employeeName = actor.displayName,
                         createdAtMs = now
                     )
@@ -798,11 +799,15 @@ class InventoryRepository(private val db: RetailCoreDatabase) {
         supplier: SupplierEntity,
         amount: Double,
         paymentMode: String,
-        note: String
+        note: String,
+        attachmentPath: String = "",
+        attachmentLabel: String = "",
+        createdAtMs: Long = System.currentTimeMillis(),
+        refNo: String = "",
+        entryType: String = "PAYMENT"
     ): Result<Unit> = runGuarded {
         requirePermission(actor, Permission.EDIT_CATALOG_AND_STOCK)
         require(amount > 0.0) { "Payment amount must be greater than zero." }
-        val now = System.currentTimeMillis()
         db.withTransaction {
             val id = "sl_${UUID.randomUUID().toString().replace("-", "").take(14)}"
             db.supplierDao().appendLedger(
@@ -812,18 +817,79 @@ class InventoryRepository(private val db: RetailCoreDatabase) {
                     orgId = orgId,
                     branchId = branchId,
                     supplierId = supplier.id,
-                    entryType = "PAYMENT",
-                    refId = id,
+                    entryType = entryType,
+                    refId = refNo.trim().ifBlank { id },
                     debit = 0.0,
                     credit = amount,
                     paymentMode = paymentMode,
                     note = note.trim().ifBlank { "Payment via $paymentMode" },
+                    attachmentPath = attachmentPath,
+                    attachmentLabel = attachmentLabel.ifBlank { if (attachmentPath.isNotBlank()) "Payment slip" else "" },
                     employeeName = actor.displayName,
-                    createdAtMs = now
+                    createdAtMs = createdAtMs
                 )
             )
-            appendAudit(orgId, branchId, actor, "SUPPLIER_PAYMENT", "SUPPLIER", supplier.id, "Paid $amount to ${supplier.name} via $paymentMode", now)
+            appendAudit(orgId, branchId, actor, "SUPPLIER_PAYMENT", "SUPPLIER", supplier.id, "Paid $amount to ${supplier.name} via $paymentMode", createdAtMs)
         }
+    }
+
+    suspend fun recordSupplierDebit(
+        orgId: String,
+        branchId: String,
+        actor: EmployeeEntity,
+        supplier: SupplierEntity,
+        amount: Double,
+        entryType: String = "MANUAL_BILL",
+        refNo: String = "",
+        paymentMode: String = "CREDIT",
+        note: String = "",
+        attachmentPath: String = "",
+        attachmentLabel: String = "",
+        createdAtMs: Long = System.currentTimeMillis()
+    ): Result<Unit> = runGuarded {
+        requirePermission(actor, Permission.EDIT_CATALOG_AND_STOCK)
+        require(amount > 0.0) { "Debit amount must be greater than zero." }
+        db.withTransaction {
+            val id = "sl_${UUID.randomUUID().toString().replace("-", "").take(14)}"
+            val cleanRef = refNo.trim()
+            db.supplierDao().appendLedger(
+                SupplierLedgerEntity(
+                    id = id,
+                    idempotencyKey = "sup_dr_${supplier.id}_${UUID.randomUUID().toString().take(8)}",
+                    orgId = orgId,
+                    branchId = branchId,
+                    supplierId = supplier.id,
+                    entryType = entryType,
+                    refId = cleanRef.ifBlank { id },
+                    debit = amount,
+                    credit = 0.0,
+                    paymentMode = paymentMode,
+                    note = note.trim().ifBlank { if (cleanRef.isNotBlank()) "Bill $cleanRef" else "Manual bill entry" },
+                    attachmentPath = attachmentPath,
+                    attachmentLabel = attachmentLabel.ifBlank {
+                        when {
+                            attachmentPath.isNotBlank() -> "Supplier bill"
+                            cleanRef.isNotBlank() -> "Bill $cleanRef"
+                            else -> ""
+                        }
+                    },
+                    employeeName = actor.displayName,
+                    createdAtMs = createdAtMs
+                )
+            )
+            appendAudit(orgId, branchId, actor, "SUPPLIER_DEBIT", "SUPPLIER", supplier.id, "Added $entryType $amount for ${supplier.name} (ref=$cleanRef)", createdAtMs)
+        }
+    }
+
+    suspend fun loadPoDetailForLedger(
+        orgId: String,
+        refId: String
+    ): Pair<PurchaseOrderEntity, List<PurchaseOrderItemEntity>>? {
+        if (refId.isBlank()) return null
+        val po = db.purchaseOrderDao().getByPoNumber(orgId, refId)
+            ?: db.purchaseOrderDao().getById(refId)
+            ?: return null
+        return po to db.purchaseOrderDao().getItems(po.id)
     }
 
     suspend fun exportProductsCsv(orgId: String): String {

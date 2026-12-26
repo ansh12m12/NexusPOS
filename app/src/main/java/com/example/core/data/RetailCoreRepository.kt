@@ -64,6 +64,38 @@ class RetailCoreRepository(
     fun observeOrganisation(ownerUid: String): Flow<OrganisationEntity?> =
         db.organisationDao().observeByOwner(ownerUid)
 
+    fun observeOrganisations(ownerUid: String): Flow<List<OrganisationEntity>> =
+        db.organisationDao().observeAllByOwner(ownerUid)
+
+    fun observeActiveOrgId(ownerUid: String): Flow<String> =
+        prefs.observeActiveOrgForOwner(ownerUid)
+
+    suspend fun switchActiveBusiness(ownerUid: String, orgId: String) {
+        val primaryBranch = db.branchDao().getPrimaryBranch(orgId)
+        prefs.setActiveOrgForOwner(ownerUid, orgId)
+        if (primaryBranch != null) {
+            prefs.setActiveOrgAndBranch(orgId, primaryBranch.id)
+        }
+    }
+
+    suspend fun syncBusinessesFromCloud(ownerUid: String): Result<Int> {
+        if (isLocalOnlyOwner(ownerUid)) return Result.success(0)
+        return cloud.fetchUserOrganisations(ownerUid).mapCatching { remoteOrgs ->
+            val now = System.currentTimeMillis()
+            var imported = 0
+            for (remote in remoteOrgs) {
+                val local = db.organisationDao().getById(remote.id)
+                if (local == null) {
+                    db.organisationDao().upsert(remote)
+                    imported++
+                } else if (remote.syncVersion > local.syncVersion) {
+                    db.organisationDao().upsert(remote.copy(updatedAtMs = maxOf(remote.updatedAtMs, now)))
+                }
+            }
+            imported
+        }
+    }
+
     fun observeBranches(orgId: String): Flow<List<BranchEntity>> =
         db.branchDao().observeByOrg(orgId)
 
@@ -262,6 +294,7 @@ class RetailCoreRepository(
                 }
             }
 
+            prefs.setActiveOrgForOwner(input.ownerUid, orgId)
             prefs.setActiveOrgAndBranch(orgId, branchId)
 
             val synced = if (localOnly) false else attemptSyncSetup(org, branch, audit, input.ownerUid)
@@ -373,7 +406,8 @@ class RetailCoreRepository(
         taxScheme: String,
         currencyCode: String,
         pharmacyMode: Boolean,
-        languageCode: String
+        languageCode: String,
+        businessType: String = org.businessType
     ): Result<OrganisationEntity> {
         return try {
             val role = EmployeeRole.fromRaw(actor.role)
@@ -386,6 +420,7 @@ class RetailCoreRepository(
             val now = System.currentTimeMillis()
             val updated = org.copy(
                 businessName = businessName.trim(),
+                businessType = businessType.trim().uppercase().ifBlank { org.businessType },
                 gstin = gstin.trim().uppercase(),
                 phone = phone.trim(),
                 address = address.trim(),
@@ -427,6 +462,90 @@ class RetailCoreRepository(
                 }
             }
             Result.success(updated)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    /**
+     * Permanently deletes a business (local Room data + cloud Firestore docs if synced).
+     * Never signs out the user account; automatically selects the next remaining business if any.
+     * Returns the ID of the next active business (or empty string if none remain).
+     */
+    suspend fun deleteBusiness(
+        org: OrganisationEntity,
+        actor: EmployeeEntity
+    ): Result<String> {
+        return try {
+            val role = EmployeeRole.fromRaw(actor.role)
+            check(role == EmployeeRole.OWNER) {
+                "Only the Business Owner can delete a business."
+            }
+            val orgId = org.id
+            val ownerUid = org.ownerUid
+            val localOnly = isLocalOnlyOwner(ownerUid)
+
+            // Best-effort cloud delete first when online/signed-in so errors surface clearly before wiping local copy
+            if (!localOnly) {
+                val cloudRes = cloud.deleteOrganisation(orgId, ownerUid)
+                if (cloudRes.isFailure) {
+                    val msg = cloudRes.exceptionOrNull()?.message.orEmpty()
+                    // Continue only if doc is already missing or offline? Surface clear error to user!
+                    if (msg.contains("PERMISSION_DENIED", ignoreCase = true) ||
+                        msg.contains("Owner", ignoreCase = true)
+                    ) {
+                        return Result.failure(cloudRes.exceptionOrNull() ?: IllegalStateException("Cloud delete denied."))
+                    }
+                }
+            }
+
+            db.withTransaction {
+                val sql = db.openHelper.writableDatabase
+                val arg = arrayOf(orgId)
+                // Child tables without direct org_id column
+                sql.execSQL("DELETE FROM purchase_order_items WHERE po_id IN (SELECT id FROM purchase_orders WHERE org_id = ?)", arg)
+                sql.execSQL("DELETE FROM sale_items WHERE sale_id IN (SELECT id FROM sales WHERE org_id = ?)", arg)
+                sql.execSQL("DELETE FROM kot_items WHERE kot_id IN (SELECT id FROM kot_tickets WHERE org_id = ?)", arg)
+                sql.execSQL("DELETE FROM modifier_options WHERE group_id IN (SELECT id FROM modifier_groups WHERE org_id = ?)", arg)
+
+                val orgScopedTables = listOf(
+                    "purchase_orders", "supplier_ledger", "suppliers",
+                    "product_variants", "price_history", "stock_movements", "product_meta", "products",
+                    "categories", "brands",
+                    "credit_reminders", "credit_ledger", "customers",
+                    "sale_payments", "sales", "held_bills",
+                    "loyalty_ledger", "loyalty_cards", "loyalty_rewards", "loyalty_config",
+                    "expenses", "cash_drawer_sessions",
+                    "branch_transfers", "backup_records", "sync_conflicts", "pharmacy_dispense_logs",
+                    "kot_tickets", "dining_orders", "restaurant_tables", "modifier_groups",
+                    "settings", "sync_queue", "audit_logs", "employees", "branches"
+                )
+                orgScopedTables.forEach { table ->
+                    sql.execSQL("DELETE FROM `$table` WHERE org_id = ?", arg)
+                }
+                db.organisationDao().deleteById(orgId)
+            }
+
+            prefs.clearProductDraft(orgId)
+            prefs.clearCustomerDraft(orgId)
+
+            val remaining = db.organisationDao().getAllByOwner(ownerUid)
+            val nextOrg = remaining.firstOrNull()
+            if (nextOrg != null) {
+                val nextBranch = db.branchDao().getPrimaryBranch(nextOrg.id)
+                prefs.setActiveOrgForOwner(ownerUid, nextOrg.id)
+                prefs.setActiveOrgAndBranch(nextOrg.id, nextBranch?.id.orEmpty())
+                if (!localOnly) {
+                    cloud.upsertUserOrgLink(ownerUid, nextOrg.id, EmployeeRole.OWNER.name)
+                }
+                Result.success(nextOrg.id)
+            } else {
+                prefs.setActiveOrgForOwner(ownerUid, "")
+                prefs.setActiveOrgAndBranch("", "")
+                Result.success("")
+            }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {

@@ -185,15 +185,21 @@ fun OperationsHubScreen(
             }
         )
 
-        PrimaryScrollableTabRow(selectedTabIndex = selectedTab, edgePadding = 12.dp) {
-            listOf("Branches", "Sync & Quota", "Backups", "Pharmacy").forEachIndexed { idx, label ->
-                Tab(
-                    selected = selectedTab == idx,
-                    onClick = { selectedTab = idx },
-                    text = { Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                    modifier = Modifier.testTag("ops_tab_${label.lowercase().replace(" & ", "_").replace(" ", "_")}")
-                )
-            }
+        androidx.compose.foundation.layout.Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 6.dp)
+        ) {
+            com.example.ui.components.NexusGliderTabs(
+                items = listOf("Branches", "Sync & Quota", "Backups", "Pharmacy").mapIndexed { idx, label ->
+                    com.example.ui.components.NexusGliderTabItem(
+                        label = if (idx == 1) "Sync" else label,
+                        testTag = "ops_tab_${label.lowercase().replace(" & ", "_").replace(" ", "_")}"
+                    )
+                },
+                selectedIndex = selectedTab,
+                onSelect = { selectedTab = it }
+            )
         }
 
         when (selectedTab) {

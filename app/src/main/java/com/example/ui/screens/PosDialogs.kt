@@ -32,11 +32,13 @@ import androidx.compose.material.icons.rounded.CallSplit
 import androidx.compose.material.icons.rounded.CardGiftcard
 import androidx.compose.material.icons.rounded.Chat
 import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.PictureAsPdf
 import androidx.compose.material.icons.rounded.Print
 import androidx.compose.material.icons.rounded.QrCode2
 import androidx.compose.material.icons.rounded.ReceiptLong
 import androidx.compose.material.icons.rounded.Restore
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.AlertDialog
@@ -350,6 +352,8 @@ fun CheckoutPaymentDialog(
     orgName: String = "",
     currencyCode: String = "INR",
     cartLines: List<ComputedLine> = emptyList(),
+    onOpenUpiSettings: (() -> Unit)? = null,
+    onShowMessage: (String) -> Unit = {},
     onConfirmWithNote: ((docType: String, payments: List<PaymentTenderInput>, allowCreditOverride: Boolean, redeemPointsCount: Int, extraNote: String) -> Unit)? = null,
     onConfirm: (docType: String, payments: List<PaymentTenderInput>, allowCreditOverride: Boolean, redeemPointsCount: Int) -> Unit,
     onDismiss: () -> Unit
@@ -714,6 +718,7 @@ fun CheckoutPaymentDialog(
                             upiLink = liveUpiLink,
                             vpa = automationSettings.upiVpa,
                             amountLabel = fmtMoney(currencySymbol, qrTargetAmount),
+                            onShowMessage = onShowMessage,
                             onMarkPaid = {
                                 amounts["UPI"] = String.format(Locale.US, "%.2f", qrTargetAmount)
                                 if (qrTargetAmount >= effectiveTotal) {
@@ -722,6 +727,45 @@ fun CheckoutPaymentDialog(
                                 showUpiQr = false
                             }
                         )
+                    }
+                } else {
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                Icons.Rounded.QrCode2,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(20.dp)
+                            )
+                            Text(
+                                text = "Add your Store UPI ID in Settings to generate live QR codes and open payment apps.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.weight(1f)
+                            )
+                            if (onOpenUpiSettings != null) {
+                                OutlinedButton(
+                                    onClick = onOpenUpiSettings,
+                                    modifier = Modifier
+                                        .height(48.dp)
+                                        .testTag("checkout_configure_upi_button")
+                                ) {
+                                    Icon(Icons.Rounded.Settings, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(4.dp))
+                                    Text("Add UPI")
+                                }
+                            }
+                        }
                     }
                 }
 
@@ -994,6 +1038,24 @@ fun ReceiptPreviewAndPrintDialog(
                     qrCaption = qrData.second,
                     testTag = "receipt_paper_preview"
                 )
+
+                if (qrData.first.startsWith("upi://pay?")) {
+                    val ctx = LocalContext.current
+                    OutlinedButton(
+                        onClick = {
+                            UpiLinkBuilder.openPaymentApp(ctx, qrData.first)
+                                .onFailure { onShowMessage(it.message ?: "No UPI payment app found on this device.") }
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .testTag("receipt_open_upi_app_button")
+                    ) {
+                        Icon(Icons.Rounded.OpenInNew, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Open UPI Payment App")
+                    }
+                }
 
                 if (showPrinterList && pairedDevices.isNotEmpty()) {
                     HorizontalDivider()

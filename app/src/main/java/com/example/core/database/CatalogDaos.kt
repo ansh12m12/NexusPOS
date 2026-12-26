@@ -178,6 +178,9 @@ interface PurchaseOrderDao {
     @Query("SELECT * FROM purchase_orders WHERE id = :poId LIMIT 1")
     suspend fun getById(poId: String): PurchaseOrderEntity?
 
+    @Query("SELECT * FROM purchase_orders WHERE org_id = :orgId AND po_number = :poNumber LIMIT 1")
+    suspend fun getByPoNumber(orgId: String, poNumber: String): PurchaseOrderEntity?
+
     @Query("SELECT * FROM purchase_order_items WHERE po_id = :poId")
     suspend fun getItems(poId: String): List<PurchaseOrderItemEntity>
 

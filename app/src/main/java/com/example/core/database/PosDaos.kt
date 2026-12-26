@@ -43,6 +43,9 @@ interface SaleDao {
     @Query("SELECT * FROM sales WHERE id = :saleId LIMIT 1")
     suspend fun getSaleById(saleId: String): SaleEntity?
 
+    @Query("SELECT * FROM sales WHERE org_id = :orgId AND invoice_no = :invoiceNo LIMIT 1")
+    suspend fun getSaleByInvoiceNo(orgId: String, invoiceNo: String): SaleEntity?
+
     @Query("SELECT * FROM sale_items WHERE sale_id = :saleId ORDER BY id ASC")
     suspend fun getItemsForSale(saleId: String): List<SaleItemEntity>
 

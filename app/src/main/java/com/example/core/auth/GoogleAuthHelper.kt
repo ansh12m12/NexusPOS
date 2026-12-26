@@ -29,6 +29,14 @@ import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
 import java.security.MessageDigest
 
+data class AuthDiagnostic(
+    val title: String,
+    val message: String,
+    val packageName: String = "",
+    val sha1: String = "",
+    val isConfigMismatch: Boolean = false
+)
+
 tailrec fun Context?.findActivity(): Activity? = when (this) {
     is Activity -> this
     is ContextWrapper -> baseContext.findActivity()
@@ -44,7 +52,7 @@ private fun resolveWebClientId(context: Context): String? {
 }
 
 @Suppress("DEPRECATION")
-private fun getAppSigningSha1(context: Context): String = runCatching {
+fun getAppSigningSha1(context: Context): String = runCatching {
     val pm = context.packageManager
     val pkg = context.packageName
     val sigBytes = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
@@ -64,23 +72,59 @@ private fun getAppSigningSha1(context: Context): String = runCatching {
         .joinToString(":") { "%02X".format(it) }
 }.getOrDefault("unknown")
 
-private fun buildFriendlyAuthError(context: Context, error: Throwable): String {
-    val raw = "${error.javaClass.simpleName}: ${error.message.orEmpty()}"
-    val sha1 = getAppSigningSha1(context)
-    val looksLikeShaMismatch = error is NoCredentialException ||
-        raw.contains("DEVELOPER_ERROR", ignoreCase = true) ||
-        raw.contains("28444") ||
-        raw.contains("reauth failed", ignoreCase = true) ||
-        raw.contains("Cannot find a matching credential", ignoreCase = true) ||
-        raw.contains("10:", ignoreCase = true)
+internal fun isConfigOrReauthBlock(error: Throwable): Boolean {
+    val detail = "${error.javaClass.simpleName}: ${error.message.orEmpty()}"
+    return error is NoCredentialException ||
+        detail.contains("[16]") ||
+        detail.contains("16:") ||
+        detail.contains("reauth failed", ignoreCase = true) ||
+        detail.contains("28444") ||
+        detail.contains("developer_error", ignoreCase = true) ||
+        detail.contains("developer", ignoreCase = true) ||
+        detail.contains("not set up", ignoreCase = true) ||
+        detail.contains("Cannot find a matching credential", ignoreCase = true) ||
+        detail.contains("10:", ignoreCase = true)
+}
 
-    return if (looksLikeShaMismatch) {
-        "Google Sign-In mismatch (likely unregistered SHA-1 fingerprint on this APK). " +
-            "Add SHA-1 $sha1 in Firebase Console → Project Settings → Your Android app, " +
-            "or sign CI builds with DEBUG_KEYSTORE_B64. (Saved to Downloads/NexusPOS)"
+internal fun classifyAuthDiagnostic(
+    packageName: String,
+    sha1: String,
+    error: Throwable
+): AuthDiagnostic {
+    val rawDetail = error.message.orEmpty().trim()
+    val isReauth = rawDetail.contains("[16]") || rawDetail.contains("reauth failed", ignoreCase = true)
+    return if (isConfigOrReauthBlock(error)) {
+        AuthDiagnostic(
+            title = if (isReauth) "Google Sign-In blocked (Account reauth failed)" else "Google Sign-In setup mismatch",
+            message = if (isReauth) {
+                "Play Services returned [16] Account reauth failed and stale session cache was cleared. " +
+                    "This APK's signing SHA-1 is usually missing in Firebase Console → Project Settings → Your Android app."
+            } else {
+                "Google Sign-In couldn't verify this APK (${rawDetail.ifBlank { error.javaClass.simpleName }}). " +
+                    "Add the SHA-1 below in Firebase Console or continue offline."
+            },
+            packageName = packageName,
+            sha1 = sha1,
+            isConfigMismatch = true
+        )
     } else {
-        error.localizedMessage ?: "Sign in failed ($raw)"
+        AuthDiagnostic(
+            title = "Sign-in didn't finish",
+            message = error.localizedMessage?.takeIf { it.isNotBlank() }
+                ?: "Sign-in failed (${error.javaClass.simpleName}). You can retry or continue offline.",
+            packageName = packageName,
+            sha1 = sha1,
+            isConfigMismatch = false
+        )
     }
+}
+
+private suspend fun safeClearCredentialState(credentialManager: CredentialManager) {
+    runCatching {
+        withContext(NonCancellable) {
+            credentialManager.clearCredentialState(ClearCredentialStateRequest())
+        }
+    }.onFailure { Log.w("Auth", "Could not clear stale credential state: ${it.message}") }
 }
 
 fun attemptAutoSignIn(
@@ -134,18 +178,21 @@ fun onGoogleSignInClicked(
     onAuthSuccess: () -> Unit,
     onAuthError: (String) -> Unit,
     scope: CoroutineScope,
-    onAuthCancelled: (String?) -> Unit = {}
+    onAuthCancelled: (String?) -> Unit = {},
+    onAuthDiagnostic: (AuthDiagnostic) -> Unit = {}
 ) {
     val activity = context.findActivity() ?: run {
         val msg = "Unable to launch Google Sign-In without an Activity context"
         AppErrorLogger.logError("AUTH", msg, screenOrAction = "AuthScreen")
         onAuthError(msg)
+        onAuthDiagnostic(AuthDiagnostic("Sign-in unavailable", msg))
         return
     }
     val clientId = resolveWebClientId(activity) ?: resolveWebClientId(context) ?: run {
-        val msg = "Google Sign-In config missing: default_web_client_id not found. Check GOOGLE_SERVICES_JSON secret in GitHub."
+        val msg = "Google Sign-In config missing: default_web_client_id not found. Check google-services.json or CI secret."
         AppErrorLogger.logError("AUTH", msg, screenOrAction = "AuthScreen")
         onAuthError(msg)
+        onAuthDiagnostic(AuthDiagnostic("Config missing", msg, packageName = activity.packageName, isConfigMismatch = true))
         return
     }
     val activeCredManager = try {
@@ -170,6 +217,7 @@ fun onGoogleSignInClicked(
                 val msg = "Unexpected credential type received: ${cred.type}"
                 AppErrorLogger.logError("AUTH", msg, screenOrAction = "AuthScreen")
                 onAuthError(msg)
+                onAuthDiagnostic(AuthDiagnostic("Sign-in error", msg, packageName = activity.packageName))
             }
         } catch (e: GetCredentialCancellationException) {
             val sha1 = getAppSigningSha1(activity)
@@ -181,20 +229,16 @@ fun onGoogleSignInClicked(
                 screenOrAction = "AuthScreen",
                 throwable = e
             )
-            val looksBlockedByConfig = detail.contains("28444") ||
-                detail.contains("developer", ignoreCase = true) ||
-                detail.contains("reauth", ignoreCase = true) ||
-                detail.contains("not set up", ignoreCase = true) ||
-                detail.contains("10:", ignoreCase = true) ||
-                detail.contains("16:", ignoreCase = true)
-            if (looksBlockedByConfig) {
-                onAuthError(
-                    "Google Sign-In was blocked ($detail). Check SHA-1 $sha1 in Firebase Console → Project Settings → Your Android app."
-                )
+            if (isConfigOrReauthBlock(e)) {
+                safeClearCredentialState(activeCredManager)
+                val diag = classifyAuthDiagnostic(activity.packageName, sha1, e)
+                onAuthDiagnostic(diag)
+                onAuthError("${diag.title}. SHA-1: $sha1")
             } else {
-                onAuthCancelled(
-                    "Sign-in didn't complete. If you picked an account and nothing happened, this APK's SHA-1 ($sha1) is likely missing in Firebase Console. Saved to Downloads/NexusPOS."
-                )
+                val hint = if (detail.isBlank()) null else {
+                    "Sign-in didn't complete. If you picked an account and it closed, verify SHA-1 ($sha1) in Firebase Console."
+                }
+                onAuthCancelled(hint)
             }
         } catch (e: CancellationException) {
             throw e
@@ -207,7 +251,12 @@ fun onGoogleSignInClicked(
                 screenOrAction = "AuthScreen",
                 throwable = e
             )
-            onAuthError(buildFriendlyAuthError(activity, e))
+            if (isConfigOrReauthBlock(e)) {
+                safeClearCredentialState(activeCredManager)
+            }
+            val diag = classifyAuthDiagnostic(activity.packageName, sha1, e)
+            onAuthDiagnostic(diag)
+            onAuthError("${diag.title}: ${diag.message}")
         }
     }
 }

@@ -9,10 +9,16 @@ import kotlinx.coroutines.flow.Flow
 
 @Dao
 interface OrganisationDao {
-    @Query("SELECT * FROM organisations WHERE owner_uid = :ownerUid LIMIT 1")
+    @Query("SELECT * FROM organisations WHERE owner_uid = :ownerUid ORDER BY created_at_ms ASC LIMIT 1")
     fun observeByOwner(ownerUid: String): Flow<OrganisationEntity?>
 
-    @Query("SELECT * FROM organisations WHERE owner_uid = :ownerUid LIMIT 1")
+    @Query("SELECT * FROM organisations WHERE owner_uid = :ownerUid ORDER BY created_at_ms ASC")
+    fun observeAllByOwner(ownerUid: String): Flow<List<OrganisationEntity>>
+
+    @Query("SELECT * FROM organisations WHERE owner_uid = :ownerUid ORDER BY created_at_ms ASC")
+    suspend fun getAllByOwner(ownerUid: String): List<OrganisationEntity>
+
+    @Query("SELECT * FROM organisations WHERE owner_uid = :ownerUid ORDER BY created_at_ms ASC LIMIT 1")
     suspend fun getByOwner(ownerUid: String): OrganisationEntity?
 
     @Query("SELECT * FROM organisations WHERE id = :orgId LIMIT 1")
@@ -26,6 +32,9 @@ interface OrganisationDao {
 
     @Query("UPDATE organisations SET sync_state = :syncState, updated_at_ms = :updatedAtMs WHERE id = :orgId")
     suspend fun markSyncState(orgId: String, syncState: String, updatedAtMs: Long)
+
+    @Query("DELETE FROM organisations WHERE id = :orgId")
+    suspend fun deleteById(orgId: String)
 }
 
 @Dao

@@ -253,6 +253,8 @@ data class SupplierLedgerEntity(
     val credit: Double = 0.0,
     @ColumnInfo(name = "payment_mode") val paymentMode: String = "",
     val note: String = "",
+    @ColumnInfo(name = "attachment_path") val attachmentPath: String = "",
+    @ColumnInfo(name = "attachment_label") val attachmentLabel: String = "",
     @ColumnInfo(name = "employee_name") val employeeName: String,
     @ColumnInfo(name = "created_at_ms") val createdAtMs: Long
 )

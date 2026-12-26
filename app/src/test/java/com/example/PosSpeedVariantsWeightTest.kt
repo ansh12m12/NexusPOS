@@ -30,7 +30,7 @@ import com.example.core.database.ProductVariantEntity
 import com.example.core.database.RetailCoreDatabase
 import com.example.core.datastore.ThemePalette
 import com.example.ui.screens.PosHubScreen
-import com.example.ui.screens.VariantPickerDialog
+import com.example.ui.screens.PosProductGridCard
 import com.example.ui.screens.WeightEntryDialog
 import com.example.ui.theme.RetailCoreTheme
 import com.example.ui.viewmodel.PosViewModel
@@ -309,7 +309,7 @@ class PosSpeedVariantsWeightTest {
     }
 
     @Test
-    fun variantPickerDialog_keepsZeroStockVariantEnabledAndClickable() {
+    fun inlineVariantChip_keepsZeroStockVariantEnabledAndClickable() {
         var picked: ProductVariantEntity? = null
         val product = ProductEntity(
             id = "p_oil", orgId = "org1", name = "Coconut Oil", sku = "OIL", barcode = "",
@@ -326,17 +326,19 @@ class PosSpeedVariantsWeightTest {
         )
         composeRule.setContent {
             RetailCoreTheme(darkTheme = false, palette = ThemePalette.WARM_CERAMIC) {
-                VariantPickerDialog(
+                PosProductGridCard(
                     product = product,
                     variants = listOf(zeroVariant),
+                    qtyInCart = 0.0,
                     cartQtyByVariantId = emptyMap(),
+                    isExpanded = true,
                     currencySymbol = "₹",
-                    onSelectVariant = { picked = it },
-                    onDismiss = {}
+                    onTapParent = {},
+                    onSelectVariant = { picked = it }
                 )
             }
         }
-        composeRule.onNodeWithTag("variant_option_oil-500").assertIsDisplayed().assertIsEnabled().performClick()
+        composeRule.onNodeWithTag("pos_inline_variant_oil-500").assertIsDisplayed().assertIsEnabled().performClick()
         assertEquals("v_500", picked?.id)
     }
 

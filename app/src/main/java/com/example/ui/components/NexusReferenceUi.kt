@@ -84,6 +84,7 @@ import androidx.compose.ui.unit.sp
 import com.example.ui.theme.LocalNexusSemanticColors
 import com.example.ui.theme.TabularNumberStyle
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlin.math.abs
 
 /**
@@ -123,10 +124,7 @@ fun Modifier.staggeredEntrance(
         val offsetY = remember { Animatable(18f) }
         LaunchedEffect(Unit) {
             delay((index.coerceAtLeast(0) * 35L).coerceAtMost(210L))
-            alpha.animateTo(1f, animationSpec = tween(260))
-        }
-        LaunchedEffect(Unit) {
-            delay((index.coerceAtLeast(0) * 35L).coerceAtMost(210L))
+            launch { alpha.animateTo(1f, animationSpec = tween(240)) }
             offsetY.animateTo(
                 0f,
                 animationSpec = spring(
@@ -712,7 +710,7 @@ fun NexusGroupedRow(
 }
 
 /**
- * Smooth sliding segmented pill control matching More's Appearance & Palette switchers.
+ * Smooth sliding segmented pill control matching the capsule glider switcher aesthetic.
  */
 @Composable
 fun <T> NexusSegmentedControl(
@@ -722,71 +720,157 @@ fun <T> NexusSegmentedControl(
     modifier: Modifier = Modifier,
     testTagPrefix: String = "segment"
 ) {
+    NexusGliderTabs(
+        items = options.map { (_, label) ->
+            NexusGliderTabItem(
+                label = label,
+                testTag = "${testTagPrefix}_${label.lowercase().replace(Regex("[^a-z0-9]+"), "_")}"
+            )
+        },
+        selectedIndex = options.indexOfFirst { it.first == selectedOption }.coerceAtLeast(0),
+        onSelect = { idx ->
+            options.getOrNull(idx)?.let { onSelect(it.first) }
+        },
+        modifier = modifier
+    )
+}
+
+/**
+ * Tab descriptor for [NexusGliderTabs] with an optional notification badge count.
+ */
+data class NexusGliderTabItem(
+    val label: String,
+    val badgeCount: Int = 0,
+    val testTag: String = ""
+)
+
+/**
+ * Pill-shaped sliding glider tab switcher inspired by modern capsule switchers:
+ * soft ambient track, spring-animated capsule glider behind the active label,
+ * and optional notification badges that illuminate when selected.
+ */
+@Composable
+fun NexusGliderTabs(
+    items: List<NexusGliderTabItem>,
+    selectedIndex: Int,
+    onSelect: (Int) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    if (items.isEmpty()) return
     val haptic = LocalHapticFeedback.current
     val reducedMotion = rememberReducedMotion()
-    val selectedIndex = options.indexOfFirst { it.first == selectedOption }.coerceAtLeast(0)
-    val count = options.size.coerceAtLeast(1)
+    val safeIndex = selectedIndex.coerceIn(0, items.lastIndex)
+    val count = items.size
 
-    BoxWithConstraints(
+    Surface(
+        shape = RoundedCornerShape(99.dp),
+        color = MaterialTheme.colorScheme.surface,
+        tonalElevation = 1.dp,
+        shadowElevation = 2.dp,
+        border = BorderStroke(1.dp, LocalNexusSemanticColors.current.borderSubtle),
         modifier = modifier
             .fillMaxWidth()
-            .height(48.dp)
-            .clip(RoundedCornerShape(12.dp))
-            .background(MaterialTheme.colorScheme.surfaceVariant)
-            .padding(3.dp)
+            .height(50.dp)
     ) {
-        val segmentWidth = maxWidth / count
-        val thumbOffset by animateDpAsState(
-            targetValue = segmentWidth * selectedIndex,
-            animationSpec = if (reducedMotion) tween(0) else MotionSpec.snappySpring(),
-            label = "segment_thumb"
-        )
-        Surface(
-            shape = RoundedCornerShape(9.dp),
-            color = MaterialTheme.colorScheme.surface,
-            shadowElevation = 1.dp,
-            border = BorderStroke(0.5.dp, LocalNexusSemanticColors.current.borderSubtle),
+        BoxWithConstraints(
             modifier = Modifier
-                .offset(x = thumbOffset)
-                .width(segmentWidth)
+                .fillMaxWidth()
                 .fillMaxHeight()
-        ) {}
+                .padding(4.dp)
+        ) {
+            val segmentWidth = maxWidth / count
+            val thumbOffset by animateDpAsState(
+                targetValue = segmentWidth * safeIndex,
+                animationSpec = if (reducedMotion) tween(0) else MotionSpec.snappySpring(),
+                label = "glider_thumb"
+            )
+            Box(
+                modifier = Modifier
+                    .offset(x = thumbOffset)
+                    .width(segmentWidth)
+                    .fillMaxHeight()
+                    .clip(RoundedCornerShape(99.dp))
+                    .background(MaterialTheme.colorScheme.primaryContainer)
+            )
 
-        Row(modifier = Modifier.fillMaxWidth().fillMaxHeight()) {
-            options.forEach { (value, label) ->
-                val isSelected = value == selectedOption
-                val textColor by animateColorAsState(
-                    targetValue = if (isSelected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
-                    animationSpec = tween(140),
-                    label = "segment_label"
-                )
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxHeight()
-                        .clip(RoundedCornerShape(9.dp))
-                        .semantics { selected = isSelected }
-                        .clickable(
-                            role = Role.Tab,
-                            onClick = {
-                                if (!isSelected) haptic.tapLight()
-                                onSelect(value)
-                            }
-                        )
-                        .testTag("${testTagPrefix}_${label.lowercase().replace(Regex("[^a-z0-9]+"), "_")}"),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        text = label,
-                        style = MaterialTheme.typography.labelMedium.copy(
-                            fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium
-                        ),
-                        color = textColor,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .fillMaxHeight()
+            ) {
+                items.forEachIndexed { idx, item ->
+                    val isSelected = idx == safeIndex
+                    val textColor by animateColorAsState(
+                        targetValue = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                        animationSpec = tween(150),
+                        label = "glider_label"
                     )
+                    val badgeBg by animateColorAsState(
+                        targetValue = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant,
+                        animationSpec = tween(150),
+                        label = "glider_badge_bg"
+                    )
+                    val badgeFg by animateColorAsState(
+                        targetValue = if (isSelected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+                        animationSpec = tween(150),
+                        label = "glider_badge_fg"
+                    )
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                            .clip(RoundedCornerShape(99.dp))
+                            .semantics { selected = isSelected }
+                            .clickable(
+                                role = Role.Tab,
+                                onClick = {
+                                    if (!isSelected) haptic.tapLight()
+                                    onSelect(idx)
+                                }
+                            )
+                            .then(
+                                if (item.testTag.isNotBlank()) Modifier.testTag(item.testTag) else Modifier
+                            ),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.Center,
+                            modifier = Modifier.padding(horizontal = 4.dp)
+                        ) {
+                            Text(
+                                text = item.label,
+                                style = MaterialTheme.typography.labelMedium.copy(
+                                    fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium
+                                ),
+                                color = textColor,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            if (item.badgeCount > 0) {
+                                Spacer(Modifier.width(4.dp))
+                                Box(
+                                    modifier = Modifier
+                                        .clip(CircleShape)
+                                        .background(badgeBg)
+                                        .padding(horizontal = 5.dp, vertical = 1.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = if (item.badgeCount > 99) "99+" else item.badgeCount.toString(),
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontWeight = FontWeight.Bold
+                                        ),
+                                        color = badgeFg,
+                                        maxLines = 1
+                                    )
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }
     }
 }
+

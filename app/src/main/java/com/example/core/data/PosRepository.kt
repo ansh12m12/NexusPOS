@@ -594,6 +594,9 @@ class PosRepository(private val db: RetailCoreDatabase) {
                             paymentMode = "CREDIT",
                             dueDateMs = dueMs,
                             note = "POS Invoice $invoiceNo",
+                            billSaleId = saleId,
+                            billInvoiceNo = invoiceNo,
+                            attachmentLabel = "POS Bill $invoiceNo",
                             employeeId = actor.id,
                             employeeName = actor.displayName,
                             createdAtMs = nowMs
@@ -865,6 +868,9 @@ class PosRepository(private val db: RetailCoreDatabase) {
                         paymentMode = "CREDIT_NOTE",
                         dueDateMs = 0L,
                         note = "Return ${sale.invoiceNo}: ${reason.trim()}",
+                        billSaleId = sale.id,
+                        billInvoiceNo = sale.invoiceNo,
+                        attachmentLabel = "Return Bill ${sale.invoiceNo}",
                         employeeId = actor.id,
                         employeeName = actor.displayName,
                         createdAtMs = nowMs

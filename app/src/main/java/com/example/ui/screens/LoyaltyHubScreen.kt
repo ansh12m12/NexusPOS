@@ -158,15 +158,21 @@ fun LoyaltyHubScreen(
                 }
             }
 
-            PrimaryTabRow(selectedTabIndex = selectedTab) {
-                listOf("Cards", "Ledger", "Rewards", "Rules").forEachIndexed { idx, label ->
-                    Tab(
-                        selected = selectedTab == idx,
-                        onClick = { selectedTab = idx },
-                        text = { Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                        modifier = Modifier.testTag("loyalty_tab_${label.lowercase()}")
-                    )
-                }
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 6.dp)
+            ) {
+                com.example.ui.components.NexusGliderTabs(
+                    items = listOf("Cards", "Ledger", "Rewards", "Rules").map { label ->
+                        com.example.ui.components.NexusGliderTabItem(
+                            label = label,
+                            testTag = "loyalty_tab_${label.lowercase()}"
+                        )
+                    },
+                    selectedIndex = selectedTab,
+                    onSelect = { selectedTab = it }
+                )
             }
 
             when (selectedTab) {

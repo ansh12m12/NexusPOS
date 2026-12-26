@@ -38,7 +38,10 @@ fun AutomationSettingsSection(
     businessName: String,
     currencySymbol: String,
     current: AutomationSettings,
-    onSave: (AutomationSettings) -> Unit
+    onSave: (AutomationSettings) -> Unit,
+    showUpiSection: Boolean = true,
+    overrideUpiVpa: String? = null,
+    overrideUpiPayeeName: String? = null
 ) {
     var upiVpa by remember(current) { mutableStateOf(current.upiVpa) }
     var upiPayee by remember(current) { mutableStateOf(current.upiPayeeName.ifBlank { businessName }) }
@@ -57,46 +60,60 @@ fun AutomationSettingsSection(
     var tplOverdue by remember(current) { mutableStateOf(current.templateOverdue) }
     var tplReceipt by remember(current) { mutableStateOf(current.templateReceipt) }
 
-    val upiInvalid = upiVpa.isNotBlank() && !UpiLinkBuilder.isValidVpa(upiVpa)
+    val effectiveUpiVpa = overrideUpiVpa ?: upiVpa
+    val effectiveUpiPayee = overrideUpiPayeeName ?: upiPayee
+    val upiInvalid = effectiveUpiVpa.isNotBlank() && !UpiLinkBuilder.isValidVpa(effectiveUpiVpa)
 
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        FormSectionCard(
-            icon = Icons.Rounded.QrCode2,
-            title = "UPI Payment Links & QR",
-            subtitle = "Embed zero-fee payment links inside SMS and WhatsApp reminders"
-        ) {
+        if (showUpiSection) {
+            FormSectionCard(
+                icon = Icons.Rounded.QrCode2,
+                title = "UPI Payment Links & QR",
+                subtitle = "Embed zero-fee payment links inside SMS and WhatsApp reminders"
+            ) {
+                NexusTextField(
+                    value = upiVpa,
+                    onValueChange = { upiVpa = it.trim() },
+                    label = "Store UPI ID (VPA)",
+                    infoText = "Standard UPI ID used to generate upi://pay links and QR codes inside payment requests.",
+                    infoExample = "myshop@okaxis",
+                    isError = upiInvalid,
+                    inputTestTag = "settings_upi_vpa_input",
+                    modifier = Modifier.fillMaxWidth()
+                )
+                if (upiInvalid) {
+                    DuplicateWarningBadge(message = "Enter a valid UPI ID containing '@' (example: shop@okhdfcbank).")
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                    NexusTextField(
+                        value = upiPayee,
+                        onValueChange = { upiPayee = it },
+                        label = "Payee Name",
+                        infoText = "Name shown to customers inside GPay/PhonePe/Paytm when they tap your payment link.",
+                        infoExample = businessName.ifBlank { "Sharma Mart" },
+                        modifier = Modifier.weight(1.6f)
+                    )
+                    NexusTextField(
+                        value = countryCode,
+                        onValueChange = { if (it.all(Char::isDigit)) countryCode = it.take(4) },
+                        label = "CC (+)",
+                        infoText = "Default country dialing code prepended to 10-digit numbers for WhatsApp deep links.",
+                        infoExample = "91",
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        modifier = Modifier.weight(0.7f)
+                    )
+                }
+            }
+        } else {
             NexusTextField(
-                value = upiVpa,
-                onValueChange = { upiVpa = it.trim() },
-                label = "Store UPI ID (VPA)",
-                infoText = "Standard UPI ID used to generate upi://pay links and QR codes inside payment requests.",
-                infoExample = "myshop@okaxis",
-                isError = upiInvalid,
-                inputTestTag = "settings_upi_vpa_input",
+                value = countryCode,
+                onValueChange = { if (it.all(Char::isDigit)) countryCode = it.take(4) },
+                label = "Default Country Dialing Code (+)",
+                infoText = "Default country dialing code prepended to 10-digit numbers for WhatsApp deep links.",
+                infoExample = "91",
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                 modifier = Modifier.fillMaxWidth()
             )
-            if (upiInvalid) {
-                DuplicateWarningBadge(message = "Enter a valid UPI ID containing '@' (example: shop@okhdfcbank).")
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
-                NexusTextField(
-                    value = upiPayee,
-                    onValueChange = { upiPayee = it },
-                    label = "Payee Name",
-                    infoText = "Name shown to customers inside GPay/PhonePe/Paytm when they tap your payment link.",
-                    infoExample = businessName.ifBlank { "Sharma Mart" },
-                    modifier = Modifier.weight(1.6f)
-                )
-                NexusTextField(
-                    value = countryCode,
-                    onValueChange = { if (it.all(Char::isDigit)) countryCode = it.take(4) },
-                    label = "CC (+)",
-                    infoText = "Default country dialing code prepended to 10-digit numbers for WhatsApp deep links.",
-                    infoExample = "91",
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    modifier = Modifier.weight(0.7f)
-                )
-            }
         }
 
         FormSectionCard(
@@ -233,8 +250,8 @@ fun AutomationSettingsSection(
             onClick = {
                 onSave(
                     current.copy(
-                        upiVpa = upiVpa.trim(),
-                        upiPayeeName = upiPayee.trim(),
+                        upiVpa = effectiveUpiVpa.trim(),
+                        upiPayeeName = effectiveUpiPayee.trim(),
                         defaultCountryCode = countryCode.filter(Char::isDigit).ifBlank { "91" },
                         overdueEnabled = overdueEnabled,
                         overdueMode = overdueMode,

@@ -63,6 +63,10 @@ data class CreditLedgerEntity(
     @ColumnInfo(name = "payment_mode") val paymentMode: String = "",
     @ColumnInfo(name = "due_date_ms") val dueDateMs: Long = 0L,
     val note: String = "",
+    @ColumnInfo(name = "bill_sale_id") val billSaleId: String = "",
+    @ColumnInfo(name = "bill_invoice_no") val billInvoiceNo: String = "",
+    @ColumnInfo(name = "attachment_path") val attachmentPath: String = "",
+    @ColumnInfo(name = "attachment_label") val attachmentLabel: String = "",
     @ColumnInfo(name = "employee_id") val employeeId: String,
     @ColumnInfo(name = "employee_name") val employeeName: String,
     @ColumnInfo(name = "created_at_ms") val createdAtMs: Long

@@ -1,6 +1,7 @@
 package com.example.ui.screens
 
 import android.net.Uri
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
@@ -24,6 +25,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Archive
 import androidx.compose.material.icons.rounded.Chat
@@ -88,6 +90,8 @@ import com.example.core.security.RbacPolicy
 import com.example.ui.components.BrandedEmptyState
 import com.example.ui.components.CeramicComboboxSearch
 import com.example.ui.components.KpiMetricCard
+import com.example.ui.components.NexusGliderTabItem
+import com.example.ui.components.NexusGliderTabs
 import com.example.ui.components.NexusPressCard
 import com.example.ui.components.NexusSearchField
 import com.example.ui.components.NexusStatusTag
@@ -118,8 +122,15 @@ fun StockHubScreen(
     branch: BranchEntity?,
     actor: EmployeeEntity,
     defaultCountryCode: String = "91",
+    initialTab: Int = 0,
+    initialTabNonce: Int = 0,
+    suppliersOnlyMode: Boolean = false,
+    onBack: (() -> Unit)? = null,
     onShowMessage: (String) -> Unit
 ) {
+    if (suppliersOnlyMode && onBack != null) {
+        BackHandler { onBack() }
+    }
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
@@ -159,7 +170,14 @@ fun StockHubScreen(
         }
     }
 
-    var selectedTab by remember { mutableIntStateOf(0) }
+    var selectedTab by remember(suppliersOnlyMode) {
+        mutableIntStateOf(if (suppliersOnlyMode) initialTab.coerceIn(2, 3) else initialTab)
+    }
+    LaunchedEffect(initialTab, initialTabNonce, suppliersOnlyMode) {
+        if (initialTabNonce > 0) {
+            selectedTab = if (suppliersOnlyMode) initialTab.coerceIn(2, 3) else initialTab
+        }
+    }
     var searchQuery by remember { mutableStateOf("") }
     var filterMode by remember { mutableStateOf("ALL") }
     var showSearchScanner by remember { mutableStateOf(false) }
@@ -264,95 +282,144 @@ fun StockHubScreen(
                     .staggeredEntrance(0, reducedMotion),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                NexusTabTitle(
-                    title = "Stock",
-                    subtitle = if (canViewCost) {
-                        "${valuation.productCount} products worth $currencySymbol${String.format(Locale.getDefault(), "%,.0f", valuation.totalValue)} at cost"
-                    } else {
-                        "${valuation.productCount} products · ${valuation.lowStockCount} low · ${valuation.outOfStockCount} out"
-                    },
-                    trailing = {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            if (canEdit) {
+                if (suppliersOnlyMode) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        if (onBack != null) {
+                            IconButton(
+                                onClick = onBack,
+                                modifier = Modifier.testTag("suppliers_back_button")
+                            ) {
+                                Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
+                            }
+                        }
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Suppliers & POs",
+                                style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold)
+                            )
+                            Text(
+                                text = "${suppliers.size} vendors · ${purchaseOrders.size} purchase orders",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                } else {
+                    NexusTabTitle(
+                        title = "Stock",
+                        subtitle = if (canViewCost) {
+                            "${valuation.productCount} products worth $currencySymbol${String.format(Locale.getDefault(), "%,.0f", valuation.totalValue)} at cost"
+                        } else {
+                            "${valuation.productCount} products · ${valuation.lowStockCount} low · ${valuation.outOfStockCount} out"
+                        },
+                        trailing = {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                if (canEdit) {
+                                    IconButton(
+                                        onClick = { importCsvLauncher.launch(arrayOf("text/csv", "text/comma-separated-values", "text/*")) },
+                                        modifier = Modifier.testTag("stock_import_csv_button")
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.UploadFile,
+                                            contentDescription = "Import CSV",
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                }
                                 IconButton(
-                                    onClick = { importCsvLauncher.launch(arrayOf("text/csv", "text/comma-separated-values", "text/*")) },
-                                    modifier = Modifier.testTag("stock_import_csv_button")
+                                    onClick = { exportCsvLauncher.launch("nexuspos_products.csv") },
+                                    modifier = Modifier.testTag("stock_export_csv_button")
                                 ) {
                                     Icon(
-                                        imageVector = Icons.Rounded.UploadFile,
-                                        contentDescription = "Import CSV",
+                                        imageVector = Icons.Rounded.Download,
+                                        contentDescription = "Export CSV",
                                         tint = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 }
                             }
-                            IconButton(
-                                onClick = { exportCsvLauncher.launch("nexuspos_products.csv") },
-                                modifier = Modifier.testTag("stock_export_csv_button")
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Download,
-                                    contentDescription = "Export CSV",
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
                         }
+                    )
+                    // 4 quick-action tiles matching reference design
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        StockQuickTile(
+                            label = "Stock in",
+                            icon = Icons.Rounded.Download,
+                            onClick = { selectedTab = 3 },
+                            modifier = Modifier.weight(1f)
+                        )
+                        StockQuickTile(
+                            label = "Adjust",
+                            icon = Icons.Rounded.SwapVert,
+                            onClick = {
+                                if (canEdit && products.isNotEmpty()) adjustingProduct = products.first()
+                                else selectedTab = 1
+                            },
+                            modifier = Modifier.weight(1f)
+                        )
+                        StockQuickTile(
+                            label = "Suppliers",
+                            icon = Icons.Rounded.Inventory2,
+                            onClick = { selectedTab = 2 },
+                            modifier = Modifier.weight(1f)
+                        )
+                        StockQuickTile(
+                            label = "Restock",
+                            icon = Icons.Rounded.Chat,
+                            onClick = {
+                                restockSupplierId = null
+                                showRestockSheet = true
+                            },
+                            modifier = Modifier.weight(1f).testTag("stock_quick_restock_tile")
+                        )
                     }
-                )
-                // 4 quick-action tiles matching reference design
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    StockQuickTile(
-                        label = "Stock in",
-                        icon = Icons.Rounded.Download,
-                        onClick = { selectedTab = 3 },
-                        modifier = Modifier.weight(1f)
-                    )
-                    StockQuickTile(
-                        label = "Adjust",
-                        icon = Icons.Rounded.SwapVert,
-                        onClick = {
-                            if (canEdit && products.isNotEmpty()) adjustingProduct = products.first()
-                            else selectedTab = 1
-                        },
-                        modifier = Modifier.weight(1f)
-                    )
-                    StockQuickTile(
-                        label = "Suppliers",
-                        icon = Icons.Rounded.Inventory2,
-                        onClick = { selectedTab = 2 },
-                        modifier = Modifier.weight(1f)
-                    )
-                    StockQuickTile(
-                        label = "Restock",
-                        icon = Icons.Rounded.Chat,
-                        onClick = {
-                            restockSupplierId = null
-                            showRestockSheet = true
-                        },
-                        modifier = Modifier.weight(1f).testTag("stock_quick_restock_tile")
-                    )
                 }
             }
 
             // Tab Bar
-            PrimaryTabRow(
-                selectedTabIndex = selectedTab,
-                containerColor = MaterialTheme.colorScheme.surface
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 6.dp)
             ) {
-                stockTabTitles.forEachIndexed { index, title ->
-                    Tab(
-                        selected = selectedTab == index,
-                        onClick = { selectedTab = index },
-                        text = {
-                            Text(
-                                text = title,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
+                if (suppliersOnlyMode) {
+                    NexusGliderTabs(
+                        items = listOf(
+                            NexusGliderTabItem(
+                                label = "Suppliers",
+                                badgeCount = suppliers.size,
+                                testTag = "suppliers_tab_vendors"
+                            ),
+                            NexusGliderTabItem(
+                                label = "PO & GRN",
+                                badgeCount = purchaseOrders.count { it.status == "PENDING" || it.status == "ORDERED" },
+                                testTag = "suppliers_tab_po"
+                            )
+                        ),
+                        selectedIndex = (selectedTab - 2).coerceIn(0, 1),
+                        onSelect = { selectedTab = it + 2 }
+                    )
+                } else {
+                    NexusGliderTabs(
+                        items = stockTabTitles.mapIndexed { index, title ->
+                            NexusGliderTabItem(
+                                label = title,
+                                badgeCount = when (index) {
+                                    2 -> suppliers.size
+                                    3 -> purchaseOrders.count { it.status == "PENDING" || it.status == "ORDERED" }
+                                    else -> 0
+                                },
+                                testTag = "stock_tab_${title.lowercase().replace(" ", "_")}"
                             )
                         },
-                        modifier = Modifier.testTag("stock_tab_${title.lowercase().replace(" ", "_")}")
+                        selectedIndex = selectedTab.coerceIn(0, stockTabTitles.lastIndex),
+                        onSelect = { selectedTab = it }
                     )
                 }
             }
@@ -655,6 +722,37 @@ fun StockHubScreen(
                                 onRecordPayment = { sup, amt, mode, note ->
                                     vm.recordSupplierPayment(branchId, actor, sup, amt, mode, note)
                                 },
+                                onRecordPaymentDetailed = { sup, amt, mode, note, refNo, entryType, createdAtMs, attachPath, attachLabel ->
+                                    vm.recordSupplierPayment(
+                                        branchId = branchId,
+                                        actor = actor,
+                                        supplier = sup,
+                                        amount = amt,
+                                        mode = mode,
+                                        note = note,
+                                        attachmentPath = attachPath,
+                                        attachmentLabel = attachLabel,
+                                        createdAtMs = createdAtMs,
+                                        refNo = refNo,
+                                        entryType = entryType
+                                    )
+                                },
+                                onRecordDebitDetailed = { sup, amt, entryType, refNo, mode, note, createdAtMs, attachPath, attachLabel ->
+                                    vm.recordSupplierDebit(
+                                        branchId = branchId,
+                                        actor = actor,
+                                        supplier = sup,
+                                        amount = amt,
+                                        entryType = entryType,
+                                        refNo = refNo,
+                                        mode = mode,
+                                        note = note,
+                                        attachmentPath = attachPath,
+                                        attachmentLabel = attachLabel,
+                                        createdAtMs = createdAtMs
+                                    )
+                                },
+                                onLoadPoByRef = { refId -> vm.loadPoDetailForLedger(refId) },
                                 onSendRestock = { supId ->
                                     restockSupplierId = supId
                                     showRestockSheet = true
