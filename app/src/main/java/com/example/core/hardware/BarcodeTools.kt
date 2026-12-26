@@ -135,6 +135,7 @@ fun BarcodeLabelDialog(
 @Composable
 fun BarcodeScannerDialog(
     title: String = "Scan Barcode / QR",
+    beepEnabled: Boolean = SoundFeedback.scanBeepEnabled,
     onResult: (String) -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -216,6 +217,9 @@ fun BarcodeScannerDialog(
                                                     val value = barcodes.firstOrNull()?.rawValue
                                                     if (!value.isNullOrBlank() && !emitted) {
                                                         emitted = true
+                                                        if (beepEnabled) {
+                                                            executor.execute { SoundFeedback.playScanBeep(true) }
+                                                        }
                                                         onResult(value)
                                                     }
                                                 }

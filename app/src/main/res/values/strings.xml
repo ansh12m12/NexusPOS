@@ -89,4 +89,16 @@
     <string name="staff_add">Add Employee</string>
     <string name="access_restricted">Restricted by Role Permission</string>
     <string name="access_restricted_desc">Ask a Store Manager or Owner to access this module.</string>
+
+    <!-- Wave 5 Power-User Controls & Diagnostics -->
+    <string name="menu_sync_log">Sync Queue &amp; Logs</string>
+    <string name="menu_sync_log_desc">Inspect pending, failed &amp; synced records</string>
+    <string name="settings_oled_black">OLED True-Black</string>
+    <string name="settings_oled_black_desc">Pure black background in dark mode</string>
+    <string name="settings_scan_beep">Scanner Beep Sound</string>
+    <string name="settings_scan_beep_desc">Play a short beep when a barcode scans</string>
+    <string name="menu_error_logs">Error Logs &amp; Diagnostics</string>
+    <string name="menu_error_logs_desc">Auto-saved to Downloads/NexusPOS</string>
+    <string name="kds_serve_all">Serve All</string>
+    <string name="dash_insights">Insights</string>
 </resources>

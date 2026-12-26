@@ -39,6 +39,8 @@ import androidx.compose.material.icons.rounded.MergeType
 import androidx.compose.material.icons.rounded.People
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Print
+import androidx.compose.material.icons.rounded.DoneAll
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Restaurant
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.SwapHoriz
@@ -52,26 +54,32 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import com.example.ui.components.NexusTextField
+import com.example.ui.components.ThermalReceiptPaperCard
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Tab
 import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
+import com.example.core.automation.MessageDispatcher
 import com.example.core.config.FeatureFlags
 import com.example.core.database.DiningOrderEntity
 import com.example.core.database.EmployeeEntity
@@ -90,6 +98,7 @@ import com.example.ui.components.confirmTick
 import com.example.ui.components.tapLight
 import com.example.ui.theme.TabularNumberStyle
 import com.example.ui.viewmodel.RestaurantViewModel
+import kotlinx.coroutines.delay
 import java.util.Locale
 
 private enum class RestaurantTab(val label: String) {
@@ -131,12 +140,22 @@ fun RestaurantHubScreen(
     var selectedTabIndex by remember(availableTabs) { mutableIntStateOf(0) }
     val activeTab = availableTabs.getOrElse(selectedTabIndex) { availableTabs.first() }
 
+    val context = LocalContext.current
     var showAddTableDialog by remember { mutableStateOf(false) }
     var transferSourceTable by remember { mutableStateOf<RestaurantTableEntity?>(null) }
     var mergeSourceTable by remember { mutableStateOf<RestaurantTableEntity?>(null) }
     var showAddModifierDialog by remember { mutableStateOf(false) }
     var kotSlipPreview by remember { mutableStateOf<String?>(null) }
     var voidKotTarget by remember { mutableStateOf<KotTicketEntity?>(null) }
+
+    // Live 15s clock so table & KDS SLA timers stay accurate without manual refreshes.
+    var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(15_000L)
+            nowMs = System.currentTimeMillis()
+        }
+    }
 
     Column(
         modifier = Modifier
@@ -208,6 +227,7 @@ fun RestaurantHubScreen(
                 RestaurantTab.TABLES -> TablesGridSection(
                     tables = tables,
                     orders = orders,
+                    nowMs = nowMs,
                     currencyCode = org.currencyCode,
                     splitTransferEnabled = flags.splitTransferEnabled,
                     onOpenTable = { table ->
@@ -231,9 +251,14 @@ fun RestaurantHubScreen(
                 RestaurantTab.KITCHEN -> KitchenDisplaySection(
                     tickets = kotTickets,
                     itemsByTicket = kotItemsByTicket,
+                    nowMs = nowMs,
                     onAdvanceStatus = { ticket, next ->
                         vm.advanceKotStatus(ticket.id, next)
                         onShowMessage("${ticket.kotNo} marked $next")
+                    },
+                    onBumpAllReady = { readyTickets ->
+                        readyTickets.forEach { vm.advanceKotStatus(it.id, "SERVED") }
+                        onShowMessage("Served ${readyTickets.size} ready KOT${if (readyTickets.size == 1) "" else "s"}")
                     },
                     onVoidRequest = { voidKotTarget = it },
                     onPrintSlip = { ticket ->
@@ -357,20 +382,31 @@ fun RestaurantHubScreen(
             onDismissRequest = { kotSlipPreview = null },
             title = { Text("KOT Slip Preview") },
             text = {
-                Surface(
-                    shape = MaterialTheme.shapes.small,
-                    color = MaterialTheme.colorScheme.surfaceVariant,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text(
-                        text = slip,
-                        style = TabularNumberStyle.merge(MaterialTheme.typography.bodySmall),
-                        modifier = Modifier.padding(12.dp)
-                    )
-                }
+                ThermalReceiptPaperCard(
+                    receiptText = slip,
+                    badgeText = "Kitchen Order Ticket",
+                    title = org.businessName.uppercase(),
+                    testTag = "kot_slip_paper_preview"
+                )
             },
             confirmButton = {
-                Button(onClick = { kotSlipPreview = null }) { Text("Done") }
+                Button(
+                    onClick = { kotSlipPreview = null },
+                    modifier = Modifier.testTag("kot_slip_done_button")
+                ) { Text("Done") }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = {
+                        val shared = MessageDispatcher.openShareSheet(context, slip, "Share KOT Slip")
+                        if (!shared) onShowMessage("No share app available")
+                    },
+                    modifier = Modifier.testTag("kot_slip_share_button")
+                ) {
+                    Icon(Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text("Share")
+                }
             }
         )
     }
@@ -380,6 +416,7 @@ fun RestaurantHubScreen(
 private fun TablesGridSection(
     tables: List<RestaurantTableEntity>,
     orders: List<DiningOrderEntity>,
+    nowMs: Long,
     currencyCode: String,
     splitTransferEnabled: Boolean,
     onOpenTable: (RestaurantTableEntity) -> Unit,
@@ -396,13 +433,32 @@ private fun TablesGridSection(
         if (selectedZone == "All") tables else tables.filter { it.zone == selectedZone }
     }
     val orderMap = remember(orders) { orders.associateBy { it.id } }
+    val freeCount = remember(tables) { tables.count { it.status == "AVAILABLE" } }
+    val occupiedCount = remember(tables) { tables.count { it.status == "OCCUPIED" } }
+    val billedCount = remember(tables) { tables.count { it.status == "BILLED" } }
+    val reservedCount = remember(tables) { tables.count { it.status == "RESERVED" } }
 
     Column(modifier = Modifier.fillMaxSize()) {
+        if (tables.isNotEmpty()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState())
+                    .padding(start = 16.dp, end = 16.dp, top = 10.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                StatusCountPill("Free", freeCount, MaterialTheme.colorScheme.primary)
+                StatusCountPill("Occupied", occupiedCount, MaterialTheme.colorScheme.tertiary)
+                StatusCountPill("Billed", billedCount, MaterialTheme.colorScheme.secondary)
+                StatusCountPill("Reserved", reservedCount, MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .horizontalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp, vertical = 10.dp),
+                .padding(horizontal = 16.dp, vertical = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             zones.forEach { z ->
@@ -412,7 +468,8 @@ private fun TablesGridSection(
                         haptic.tapLight()
                         selectedZone = z
                     },
-                    label = { Text(z) }
+                    label = { Text(z) },
+                    modifier = Modifier.testTag("table_zone_${z.lowercase().replace(" ", "_")}")
                 )
             }
         }
@@ -514,7 +571,12 @@ private fun TablesGridSection(
                                 )
                             }
                             if (order != null) {
-                                val elapsedMin = ((System.currentTimeMillis() - table.occupiedAtMs) / 60_000L).coerceAtLeast(0L)
+                                val elapsedMin = ((nowMs - table.occupiedAtMs) / 60_000L).coerceAtLeast(0L)
+                                val timeColor = when {
+                                    elapsedMin >= 60L -> MaterialTheme.colorScheme.error
+                                    elapsedMin >= 30L -> MaterialTheme.colorScheme.tertiary
+                                    else -> badgeColor
+                                }
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -526,8 +588,8 @@ private fun TablesGridSection(
                                         color = MaterialTheme.colorScheme.onSurface
                                     )
                                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-                                        Icon(Icons.Rounded.Schedule, contentDescription = null, modifier = Modifier.size(13.dp), tint = badgeColor)
-                                        Text("${elapsedMin}m", style = TabularNumberStyle.merge(MaterialTheme.typography.labelSmall), color = badgeColor)
+                                        Icon(Icons.Rounded.Schedule, contentDescription = null, modifier = Modifier.size(13.dp), tint = timeColor)
+                                        Text("${elapsedMin}m", style = TabularNumberStyle.merge(MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold)), color = timeColor)
                                     }
                                 }
                             }
@@ -560,32 +622,135 @@ private fun TablesGridSection(
 }
 
 @Composable
+private fun StatusCountPill(
+    label: String,
+    count: Int,
+    accent: androidx.compose.ui.graphics.Color
+) {
+    Surface(
+        shape = RoundedCornerShape(100),
+        color = accent.copy(alpha = 0.12f),
+        border = BorderStroke(1.dp, accent.copy(alpha = 0.25f))
+    ) {
+        Text(
+            text = "$label · $count",
+            style = TabularNumberStyle.merge(MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold)),
+            color = accent,
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+        )
+    }
+}
+
+@Composable
 private fun KitchenDisplaySection(
     tickets: List<KotTicketEntity>,
     itemsByTicket: Map<String, List<KotItemEntity>>,
+    nowMs: Long,
     onAdvanceStatus: (KotTicketEntity, String) -> Unit,
+    onBumpAllReady: (List<KotTicketEntity>) -> Unit,
     onVoidRequest: (KotTicketEntity) -> Unit,
     onPrintSlip: (KotTicketEntity) -> Unit
 ) {
     val stations = listOf("ALL", "KITCHEN", "BAR", "DESSERT")
+    val statuses = listOf("ALL", "NEW", "PREPARING", "READY")
     var selectedStation by remember { mutableStateOf("ALL") }
-    val filtered = remember(tickets, selectedStation) {
-        if (selectedStation == "ALL") tickets else tickets.filter { it.station == selectedStation }
+    var selectedStatus by remember { mutableStateOf("ALL") }
+
+    val delayedCount = remember(tickets, nowMs) {
+        tickets.count { ((nowMs - it.createdAtMs) / 60_000L) >= 15L }
+    }
+    val readyTickets = remember(tickets) { tickets.filter { it.status == "READY" } }
+
+    val filtered = remember(tickets, selectedStation, selectedStatus) {
+        tickets.filter { t ->
+            (selectedStation == "ALL" || t.station == selectedStation) &&
+                (selectedStatus == "ALL" || t.status == selectedStatus)
+        }
     }
 
     Column(modifier = Modifier.fillMaxSize()) {
+        if (tickets.isNotEmpty()) {
+            Surface(
+                shape = MaterialTheme.shapes.medium,
+                color = if (delayedCount > 0) MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.5f) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
+                border = BorderStroke(
+                    1.dp,
+                    if (delayedCount > 0) MaterialTheme.colorScheme.error.copy(alpha = 0.35f) else MaterialTheme.colorScheme.outlineVariant
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 16.dp, end = 16.dp, top = 10.dp)
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            "${tickets.size} open · $delayedCount delayed (≥15m) · ${readyTickets.size} ready",
+                            style = TabularNumberStyle.merge(MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold)),
+                            color = if (delayedCount > 0) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            "Live SLA timers refresh every 15s",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    if (readyTickets.isNotEmpty()) {
+                        Button(
+                            onClick = { onBumpAllReady(readyTickets) },
+                            modifier = Modifier
+                                .height(48.dp)
+                                .testTag("kds_bump_all_ready_button")
+                        ) {
+                            Icon(Icons.Rounded.DoneAll, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text(stringResource(R.string.kds_serve_all))
+                        }
+                    }
+                }
+            }
+        }
+
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .horizontalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp, vertical = 10.dp),
+                .padding(start = 16.dp, end = 16.dp, top = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             stations.forEach { st ->
                 FilterChip(
                     selected = st == selectedStation,
                     onClick = { selectedStation = st },
-                    label = { Text(st) }
+                    label = { Text(st) },
+                    modifier = Modifier.testTag("kds_station_${st.lowercase()}")
+                )
+            }
+        }
+
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp, vertical = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            statuses.forEach { st ->
+                val count = if (st == "ALL") {
+                    tickets.count { selectedStation == "ALL" || it.station == selectedStation }
+                } else {
+                    tickets.count { (selectedStation == "ALL" || it.station == selectedStation) && it.status == st }
+                }
+                FilterChip(
+                    selected = st == selectedStatus,
+                    onClick = { selectedStatus = st },
+                    label = { Text("$st ($count)") },
+                    modifier = Modifier.testTag("kds_status_${st.lowercase()}")
                 )
             }
         }
@@ -608,7 +773,7 @@ private fun KitchenDisplaySection(
         ) {
             items(filtered, key = { it.id }) { ticket ->
                 val items = itemsByTicket[ticket.id].orEmpty()
-                val elapsedMin = ((System.currentTimeMillis() - ticket.createdAtMs) / 60_000L).coerceAtLeast(0L)
+                val elapsedMin = ((nowMs - ticket.createdAtMs) / 60_000L).coerceAtLeast(0L)
                 val nextStatus = when (ticket.status) {
                     "NEW" -> "PREPARING"
                     "PREPARING" -> "READY"

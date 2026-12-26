@@ -50,6 +50,7 @@
     <string name="nav_pos">બિલિંગ</string>
     <string name="nav_customers">ગ્રાહકો</string>
     <string name="nav_stock">સ્ટોક</string>
+    <string name="nav_help">મદદ</string>
     <string name="nav_more">વધુ</string>
 
     <!-- Dashboard -->
@@ -88,4 +89,16 @@
     <string name="staff_add">કર્મચારી ઉમેરો</string>
     <string name="access_restricted">પરવાનગી પ્રતિબંધિત</string>
     <string name="access_restricted_desc">આ મોડ્યુલ માટે સ્ટોર મેનેજર અથવા માલિકનો સંપર્ક કરો.</string>
+
+    <!-- Wave 5 Power-User Controls & Diagnostics -->
+    <string name="menu_sync_log">સિંક કતાર અને લોગ</string>
+    <string name="menu_sync_log_desc">બાકી, નિષ્ફળ અને સિંક થયેલ રેકોર્ડ જુઓ</string>
+    <string name="settings_oled_black">OLED ટ્રૂ-બ્લેક</string>
+    <string name="settings_oled_black_desc">ડાર્ક મોડમાં સંપૂર્ણ કાળો બેકગ્રાઉન્ડ</string>
+    <string name="settings_scan_beep">સ્કેનર બીપ અવાજ</string>
+    <string name="settings_scan_beep_desc">બારકોડ સ્કેન થતાં નાનો બીપ અવાજ વગાડો</string>
+    <string name="menu_error_logs">ભૂલ લોગ અને નિદાન</string>
+    <string name="menu_error_logs_desc">Downloads/NexusPOS માં આપમેળે સાચવાયેલ</string>
+    <string name="kds_serve_all">બધા પીરસો</string>
+    <string name="dash_insights">ઇનસાઇટ્સ</string>
 </resources>

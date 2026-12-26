@@ -1,9 +1,14 @@
 package com.example.ui.components
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandHorizontally
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -222,12 +227,13 @@ fun NexusTextField(
         keyboardActions = keyboardActions,
         shape = NexusControlShape,
         colors = OutlinedTextFieldDefaults.colors(
-            focusedContainerColor = MaterialTheme.colorScheme.surface,
-            unfocusedContainerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.36f),
-            disabledContainerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.18f),
-            errorContainerColor = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.18f),
-            focusedBorderColor = MaterialTheme.colorScheme.primary,
-            unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant,
+            focusedContainerColor = LocalNexusSemanticColors.current.inputFocused,
+            unfocusedContainerColor = LocalNexusSemanticColors.current.inputResting,
+            disabledContainerColor = LocalNexusSemanticColors.current.inputResting.copy(alpha = 0.5f),
+            errorContainerColor = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.28f),
+            focusedBorderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.72f),
+            unfocusedBorderColor = Color.Transparent,
+            errorBorderColor = MaterialTheme.colorScheme.error,
             focusedLabelColor = MaterialTheme.colorScheme.primary,
             unfocusedLabelColor = MaterialTheme.colorScheme.onSurfaceVariant,
             cursorColor = MaterialTheme.colorScheme.primary
@@ -566,9 +572,11 @@ data class NexusNavDestination(
 )
 
 /**
- * Elevated compact bottom navigation bar with hairline top divider, animated active pill
- * indicator, spring icon bounce, haptic feedback, and guaranteed 48.dp+ touch targets even
- * with 6 destinations on compact phones.
+ * Floating warm-ceramic rounded dock inspired by AppDock:
+ * - Soft ceramic tray with subtle top specular rim & elevation
+ * - Lifted active ceramic pill with expanding inline label for the selected tab
+ * - Subtle vertical hairline divider before the final utility tab ("more")
+ * - Guaranteed 48.dp+ touch targets, badgeDot support, and haptic feedback
  */
 @Composable
 fun NexusNavigationBar(
@@ -584,108 +592,133 @@ fun NexusNavigationBar(
         modifier = modifier
             .fillMaxWidth()
             .windowInsetsPadding(WindowInsets.navigationBars)
-            .padding(horizontal = 12.dp, vertical = 8.dp)
+            .padding(horizontal = 14.dp, vertical = 8.dp),
+        contentAlignment = Alignment.Center
     ) {
         Surface(
-            color = MaterialTheme.colorScheme.surface,
-            tonalElevation = 3.dp,
-            shadowElevation = 10.dp,
-            shape = RoundedCornerShape(26.dp),
-            border = BorderStroke(1.dp, semantics.borderSubtle),
+            color = semantics.dockBackground,
+            tonalElevation = 2.dp,
+            shadowElevation = 12.dp,
+            shape = RoundedCornerShape(30.dp),
+            border = BorderStroke(1.dp, semantics.borderSubtle.copy(alpha = 0.75f)),
             modifier = Modifier.fillMaxWidth()
         ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(64.dp)
-                    .padding(horizontal = 6.dp, vertical = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceEvenly
-            ) {
-                destinations.forEach { dest ->
-                    val isSelected = dest.id == selectedId
-                    val pillColor by animateColorAsState(
-                        targetValue = if (isSelected) MaterialTheme.colorScheme.primaryContainer else Color.Transparent,
-                        animationSpec = tween(if (reducedMotion) 0 else 180),
-                        label = "nav_pill_color"
-                    )
-                    val pillWidth by animateDpAsState(
-                        targetValue = if (isSelected) 54.dp else 34.dp,
-                        animationSpec = if (reducedMotion) tween(0) else MotionSpec.snappySpring(),
-                        label = "nav_pill_width"
-                    )
-                    val iconTint by animateColorAsState(
-                        targetValue = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                        animationSpec = tween(if (reducedMotion) 0 else 160),
-                        label = "nav_icon_tint"
-                    )
-                    val labelColor by animateColorAsState(
-                        targetValue = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                        animationSpec = tween(if (reducedMotion) 0 else 160),
-                        label = "nav_label_color"
-                    )
-                    val iconScale by animateFloatAsState(
-                        targetValue = if (!reducedMotion && isSelected) 1.1f else 1f,
-                        animationSpec = if (reducedMotion) tween(0) else MotionSpec.snappySpring(),
-                        label = "nav_icon_scale"
-                    )
-                    Column(
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxHeight()
-                            .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-                            .clip(RoundedCornerShape(18.dp))
-                            .semantics { selected = isSelected }
-                            .clickable(
-                                role = Role.Tab,
-                                onClick = {
-                                    if (!isSelected) haptic.tapLight()
-                                    onSelect(dest.id)
-                                }
-                            )
-                            .testTag("nav_tab_${dest.id}"),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.Center
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .height(30.dp)
-                                .width(pillWidth)
-                                .clip(RoundedCornerShape(15.dp))
-                                .background(pillColor),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = if (isSelected) dest.selectedIcon else dest.unselectedIcon,
-                                contentDescription = dest.label,
-                                tint = iconTint,
+            Box(modifier = Modifier.fillMaxWidth()) {
+                // Soft top specular highlight rim
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 24.dp)
+                        .height(1.dp)
+                        .background(semantics.dockActivePill.copy(alpha = 0.65f))
+                        .align(Alignment.TopCenter)
+                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(64.dp)
+                        .padding(horizontal = 6.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    destinations.forEachIndexed { index, dest ->
+                        val isSelected = dest.id == selectedId
+                        val showDividerBefore = destinations.size >= 4 && index == destinations.lastIndex && dest.id == "more"
+                        if (showDividerBefore) {
+                            Box(
                                 modifier = Modifier
-                                    .size(21.dp)
-                                    .scale(iconScale)
+                                    .padding(horizontal = 2.dp)
+                                    .width(1.dp)
+                                    .height(26.dp)
+                                    .background(semantics.borderSubtle.copy(alpha = 0.9f))
                             )
-                            if (dest.badgeDot) {
-                                Box(
-                                    modifier = Modifier
-                                        .align(Alignment.TopEnd)
-                                        .padding(top = 4.dp, end = 10.dp)
-                                        .size(7.dp)
-                                        .clip(CircleShape)
-                                        .background(semantics.warning)
-                                )
+                        }
+                        val pillBg by animateColorAsState(
+                            targetValue = if (isSelected) semantics.dockActivePill else Color.Transparent,
+                            animationSpec = tween(if (reducedMotion) 0 else 200),
+                            label = "dock_pill_bg"
+                        )
+                        val pillElev by animateDpAsState(
+                            targetValue = if (isSelected) 3.dp else 0.dp,
+                            animationSpec = tween(if (reducedMotion) 0 else 180),
+                            label = "dock_pill_elev"
+                        )
+                        val iconTint by animateColorAsState(
+                            targetValue = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                            animationSpec = tween(if (reducedMotion) 0 else 160),
+                            label = "dock_icon_tint"
+                        )
+                        val iconScale by animateFloatAsState(
+                            targetValue = if (!reducedMotion && isSelected) 1.06f else 1f,
+                            animationSpec = if (reducedMotion) tween(0) else MotionSpec.snappySpring(),
+                            label = "dock_icon_scale"
+                        )
+                        Surface(
+                            onClick = {
+                                if (!isSelected) haptic.tapLight()
+                                onSelect(dest.id)
+                            },
+                            color = pillBg,
+                            shadowElevation = pillElev,
+                            shape = RoundedCornerShape(24.dp),
+                            border = if (isSelected) BorderStroke(0.75.dp, semantics.borderSubtle.copy(alpha = 0.6f)) else null,
+                            modifier = Modifier
+                                .height(50.dp)
+                                .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                                .then(if (isSelected) Modifier.weight(1.65f) else Modifier.weight(1f))
+                                .padding(horizontal = 2.dp)
+                                .semantics {
+                                    selected = isSelected
+                                }
+                                .testTag("nav_tab_${dest.id}")
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxHeight()
+                                    .padding(horizontal = if (isSelected) 10.dp else 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.Center
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        imageVector = if (isSelected) dest.selectedIcon else dest.unselectedIcon,
+                                        contentDescription = dest.label,
+                                        tint = iconTint,
+                                        modifier = Modifier
+                                            .size(22.dp)
+                                            .scale(iconScale)
+                                    )
+                                    if (dest.badgeDot) {
+                                        Box(
+                                            modifier = Modifier
+                                                .align(Alignment.TopEnd)
+                                                .size(7.dp)
+                                                .clip(CircleShape)
+                                                .background(semantics.warning)
+                                        )
+                                    }
+                                }
+                                AnimatedVisibility(
+                                    visible = isSelected,
+                                    enter = expandHorizontally(if (reducedMotion) tween(0) else MotionSpec.snappySpring()) +
+                                        fadeIn(tween(if (reducedMotion) 0 else 140)),
+                                    exit = shrinkHorizontally(tween(if (reducedMotion) 0 else 120)) +
+                                        fadeOut(tween(if (reducedMotion) 0 else 90))
+                                ) {
+                                    Text(
+                                        text = dest.label,
+                                        style = MaterialTheme.typography.labelMedium.copy(
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.Bold
+                                        ),
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.padding(start = 6.dp)
+                                    )
+                                }
                             }
                         }
-                        Spacer(Modifier.height(2.dp))
-                        Text(
-                            text = dest.label,
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontSize = 11.sp,
-                                lineHeight = 13.sp,
-                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
-                            ),
-                            color = labelColor,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
                     }
                 }
             }
@@ -694,7 +727,7 @@ fun NexusNavigationBar(
 }
 
 /**
- * Matching sleek navigation rail for tablets/foldables (>= 600.dp).
+ * Matching sleek ceramic navigation rail for tablets/foldables (>= 600.dp).
  */
 @Composable
 fun NexusNavigationRail(
@@ -704,8 +737,9 @@ fun NexusNavigationRail(
     modifier: Modifier = Modifier
 ) {
     val haptic = LocalHapticFeedback.current
+    val semantics = LocalNexusSemanticColors.current
     Surface(
-        color = MaterialTheme.colorScheme.surface,
+        color = semantics.dockBackground,
         tonalElevation = 1.dp,
         modifier = modifier.fillMaxHeight()
     ) {
@@ -721,7 +755,7 @@ fun NexusNavigationRail(
                 destinations.forEach { dest ->
                     val isSelected = dest.id == selectedId
                     val pillColor by animateColorAsState(
-                        targetValue = if (isSelected) MaterialTheme.colorScheme.primaryContainer else Color.Transparent,
+                        targetValue = if (isSelected) semantics.dockActivePill else Color.Transparent,
                         animationSpec = tween(180),
                         label = "rail_pill_color"
                     )

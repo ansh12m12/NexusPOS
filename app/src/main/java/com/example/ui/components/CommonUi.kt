@@ -103,14 +103,41 @@ fun KpiMetricCard(
     icon: ImageVector,
     accentColor: Color,
     containerColor: Color,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onClick: (() -> Unit)? = null
 ) {
-    Surface(
-        modifier = modifier,
-        shape = MaterialTheme.shapes.medium,
-        color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
-    ) {
+    val surfaceShape = RoundedCornerShape(18.dp)
+    if (onClick != null) {
+        Surface(
+            onClick = onClick,
+            modifier = modifier,
+            shape = surfaceShape,
+            color = MaterialTheme.colorScheme.surface,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+        ) {
+            KpiMetricCardContent(title, value, subtitle, icon, accentColor, containerColor)
+        }
+    } else {
+        Surface(
+            modifier = modifier,
+            shape = surfaceShape,
+            color = MaterialTheme.colorScheme.surface,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+        ) {
+            KpiMetricCardContent(title, value, subtitle, icon, accentColor, containerColor)
+        }
+    }
+}
+
+@Composable
+private fun KpiMetricCardContent(
+    title: String,
+    value: String,
+    subtitle: String,
+    icon: ImageVector,
+    accentColor: Color,
+    containerColor: Color
+) {
         Column(modifier = Modifier.padding(16.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -158,7 +185,6 @@ fun KpiMetricCard(
                 overflow = TextOverflow.Ellipsis
             )
         }
-    }
 }
 
 @Composable

@@ -67,6 +67,8 @@ data class SaleItemEntity(
     @ColumnInfo(name = "sale_id") val saleId: String,
     @ColumnInfo(name = "product_id") val productId: String,
     @ColumnInfo(name = "product_name") val productName: String,
+    @ColumnInfo(name = "variant_id") val variantId: String = "",
+    @ColumnInfo(name = "variant_name") val variantName: String = "",
     val sku: String = "",
     @ColumnInfo(name = "hsn_code") val hsnCode: String = "",
     val unit: String = "PCS",

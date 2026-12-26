@@ -195,6 +195,14 @@ class RetailCoreViewModel(
         viewModelScope.launch { preferences.setThemePalette(palette) }
     }
 
+    fun setOledTrueBlack(enabled: Boolean) {
+        viewModelScope.launch { preferences.setOledTrueBlack(enabled) }
+    }
+
+    fun setScanBeepEnabled(enabled: Boolean) {
+        viewModelScope.launch { preferences.setScanBeepEnabled(enabled) }
+    }
+
     fun setLanguage(language: AppLanguage) {
         viewModelScope.launch { preferences.setLanguage(language) }
     }

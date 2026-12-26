@@ -17,7 +17,8 @@ data class InventoryValuationSummary(
     @ColumnInfo(name = "total_value") val totalValue: Double,
     @ColumnInfo(name = "product_count") val productCount: Int,
     @ColumnInfo(name = "low_stock_count") val lowStockCount: Int,
-    @ColumnInfo(name = "out_of_stock_count") val outOfStockCount: Int
+    @ColumnInfo(name = "out_of_stock_count") val outOfStockCount: Int,
+    @ColumnInfo(name = "oversold_count") val oversoldCount: Int = 0
 )
 
 @Dao
@@ -47,10 +48,11 @@ interface ProductDao {
     suspend fun getAllActive(orgId: String): List<ProductEntity>
 
     @Query("""
-        SELECT COALESCE(SUM(stock_qty * purchase_price), 0.0) AS total_value,
+        SELECT COALESCE(SUM(CASE WHEN stock_qty > 0 THEN stock_qty * purchase_price ELSE 0.0 END), 0.0) AS total_value,
                COUNT(*) AS product_count,
                COALESCE(SUM(CASE WHEN stock_qty > 0 AND stock_qty <= min_stock THEN 1 ELSE 0 END), 0) AS low_stock_count,
-               COALESCE(SUM(CASE WHEN stock_qty <= 0 THEN 1 ELSE 0 END), 0) AS out_of_stock_count
+               COALESCE(SUM(CASE WHEN stock_qty <= 0 THEN 1 ELSE 0 END), 0) AS out_of_stock_count,
+               COALESCE(SUM(CASE WHEN stock_qty < 0 THEN 1 ELSE 0 END), 0) AS oversold_count
         FROM products
         WHERE org_id = :orgId AND status = 'ACTIVE'
     """)
@@ -82,6 +84,45 @@ interface ProductDao {
 
     @Query("SELECT * FROM price_history WHERE product_id = :productId ORDER BY created_at_ms DESC")
     fun observePriceHistory(productId: String): Flow<List<PriceHistoryEntity>>
+
+    @Query("UPDATE products SET stock_qty = :newQty, has_variants = :hasVariants, variant_summary = :variantSummary, updated_at_ms = :updatedAtMs WHERE id = :productId")
+    suspend fun updateVariantSync(productId: String, newQty: Double, hasVariants: Boolean, variantSummary: String, updatedAtMs: Long)
+}
+
+@Dao
+interface ProductVariantDao {
+    @Query("SELECT * FROM product_variants WHERE org_id = :orgId AND active = 1 ORDER BY product_id ASC, sort_order ASC, variant_name ASC")
+    fun observeActiveByOrg(orgId: String): Flow<List<ProductVariantEntity>>
+
+    @Query("SELECT * FROM product_variants WHERE product_id = :productId AND active = 1 ORDER BY sort_order ASC, variant_name ASC")
+    fun observeActiveForProduct(productId: String): Flow<List<ProductVariantEntity>>
+
+    @Query("SELECT * FROM product_variants WHERE product_id = :productId AND active = 1 ORDER BY sort_order ASC, variant_name ASC")
+    suspend fun getActiveForProduct(productId: String): List<ProductVariantEntity>
+
+    @Query("SELECT * FROM product_variants WHERE id = :variantId LIMIT 1")
+    suspend fun getById(variantId: String): ProductVariantEntity?
+
+    @Query("SELECT * FROM product_variants WHERE org_id = :orgId AND active = 1 AND ((barcode != '' AND UPPER(barcode) = UPPER(:code)) OR (sku != '' AND UPPER(sku) = UPPER(:code))) LIMIT 1")
+    suspend fun findByBarcodeOrSku(orgId: String, code: String): ProductVariantEntity?
+
+    @Query("SELECT COALESCE(SUM(stock_qty), 0.0) FROM product_variants WHERE product_id = :productId AND active = 1")
+    suspend fun sumActiveStock(productId: String): Double
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(variant: ProductVariantEntity)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertAll(variants: List<ProductVariantEntity>)
+
+    @Query("UPDATE product_variants SET stock_qty = :newQty, updated_at_ms = :updatedAtMs WHERE id = :variantId")
+    suspend fun updateStockQty(variantId: String, newQty: Double, updatedAtMs: Long)
+
+    @Query("UPDATE product_variants SET active = 0, updated_at_ms = :updatedAtMs WHERE id = :variantId")
+    suspend fun deactivate(variantId: String, updatedAtMs: Long)
+
+    @Query("DELETE FROM product_variants WHERE product_id = :productId")
+    suspend fun deleteForProduct(productId: String)
 }
 
 @Dao

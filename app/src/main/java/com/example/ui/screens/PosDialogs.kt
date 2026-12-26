@@ -88,6 +88,7 @@ import com.example.core.hardware.PairedPrinterDevice
 import com.example.ui.components.DuplicateWarningBadge
 import com.example.ui.components.FormInfoPill
 import com.example.ui.components.FormSectionCard
+import com.example.ui.components.ThermalReceiptPaperCard
 import com.example.ui.components.FullPageFormScaffold
 import com.example.ui.components.NexusPrimaryButton
 import com.example.ui.components.NexusTextField
@@ -114,11 +115,15 @@ fun CartLineEditDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(line.productName) },
+        title = { Text(line.displayTitle) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
-                    text = "Available: ${trimPosQty(line.maxAvailableStock)} ${line.unit} · Tax: ${trimPosQty(line.taxRatePercent)}%",
+                    text = if (line.maxAvailableStock <= 0.0) {
+                        "Stock: ${trimPosQty(line.maxAvailableStock)} ${line.unit} (unstocked — sale allowed) · Tax: ${trimPosQty(line.taxRatePercent)}%"
+                    } else {
+                        "Available: ${trimPosQty(line.maxAvailableStock)} ${line.unit} · Tax: ${trimPosQty(line.taxRatePercent)}%"
+                    },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -126,7 +131,7 @@ fun CartLineEditDialog(
                     value = qtyText,
                     onValueChange = { qtyText = it },
                     label = "Quantity (${line.unit})",
-                    infoText = "Number of units to bill. Decimals are supported for weight or volume items like KG or Liters.",
+                    infoText = "Number of units to bill. Decimals (up to 3 digits) are supported for weight or volume items.",
                     infoExample = "1.5",
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     modifier = Modifier.fillMaxWidth()
@@ -878,6 +883,7 @@ fun ReceiptPreviewAndPrintDialog(
     currencySymbol: String,
     customerPhone: String = "",
     defaultCountryCode: String = "91",
+    upiVpa: String = "",
     onShowMessage: (String) -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -960,22 +966,34 @@ fun ReceiptPreviewAndPrintDialog(
                     }
                 }
 
-                Surface(
-                    shape = RoundedCornerShape(8.dp),
-                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text(
-                        text = receiptText,
-                        fontFamily = FontFamily.Monospace,
-                        fontSize = if (widthChars == 32) 11.sp else 9.sp,
-                        lineHeight = 14.sp,
-                        modifier = Modifier
-                            .padding(12.dp)
-                            .horizontalScroll(rememberScrollState())
-                    )
+                val qrData = remember(org.businessName, org.currencyCode, detail.sale, upiVpa) {
+                    val pendingAmt = if (detail.sale.creditTotal > 0.009) detail.sale.creditTotal else detail.sale.grandTotal
+                    val upiUri = if (upiVpa.isNotBlank() && detail.sale.creditTotal > 0.009) {
+                        UpiLinkBuilder.buildPayUri(
+                            vpa = upiVpa,
+                            payeeName = org.businessName,
+                            amount = pendingAmt,
+                            currencyCode = org.currencyCode,
+                            note = detail.sale.invoiceNo
+                        )
+                    } else ""
+                    if (upiUri.isNotBlank()) {
+                        upiUri to "Scan to pay ${fmtMoney(currencySymbol, pendingAmt)} via UPI"
+                    } else {
+                        "NPOS|INV:${detail.sale.invoiceNo}|TOTAL:${"%.2f".format(detail.sale.grandTotal)}|STORE:${org.businessName.take(24)}" to
+                            "Invoice ref: ${detail.sale.invoiceNo}"
+                    }
                 }
+
+                ThermalReceiptPaperCard(
+                    receiptText = receiptText,
+                    badgeText = if (widthChars == 32) "58mm Thermal" else "80mm Thermal",
+                    title = org.businessName.uppercase(),
+                    subtitle = detail.sale.invoiceNo,
+                    qrPayload = qrData.first,
+                    qrCaption = qrData.second,
+                    testTag = "receipt_paper_preview"
+                )
 
                 if (showPrinterList && pairedDevices.isNotEmpty()) {
                     HorizontalDivider()
@@ -1130,8 +1148,9 @@ fun ReturnSaleDialog(
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
-                            Text(item.productName, style = MaterialTheme.typography.bodyMedium)
-                            Text("Sold ${trimPosQty(item.qty)} · Rem ${trimPosQty(rem)} · ${fmtMoney(currencySymbol, item.unitPriceSnapshot)}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            val title = if (item.variantName.isNotBlank()) "${item.productName} (${item.variantName})" else item.productName
+                            Text(title, style = MaterialTheme.typography.bodyMedium)
+                            Text("Sold ${trimPosQty(item.qty)} ${item.unit} · Rem ${trimPosQty(rem)} · ${fmtMoney(currencySymbol, item.unitPriceSnapshot)}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                         NexusTextField(
                             value = qtyMap[item.id].orEmpty(),
@@ -1186,4 +1205,4 @@ internal fun fmtMoney(symbol: String, value: Double): String =
     "$symbol${String.format(Locale.getDefault(), "%.2f", value)}"
 
 internal fun trimPosQty(qty: Double): String =
-    if (qty % 1.0 == 0.0) qty.toLong().toString() else String.format(Locale.US, "%.2f", qty)
+    com.example.core.data.WeightUnitHelper.formatQty(qty)

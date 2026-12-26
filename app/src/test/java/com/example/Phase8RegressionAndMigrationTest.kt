@@ -63,8 +63,8 @@ class Phase8RegressionAndMigrationTest {
         val helper = FrameworkSQLiteOpenHelperFactory().create(config)
         val sqlite = helper.writableDatabase
 
-        // Apply every explicit migration sequentially in order (v1 -> v9)
-        assertEquals(8, RetailCoreDatabase.ALL_MIGRATIONS.size)
+        // Apply every explicit migration sequentially in order (v1 -> v10)
+        assertEquals(9, RetailCoreDatabase.ALL_MIGRATIONS.size)
         for (migration in RetailCoreDatabase.ALL_MIGRATIONS) {
             migration.migrate(sqlite)
         }
@@ -105,11 +105,20 @@ class Phase8RegressionAndMigrationTest {
             "branch_transfers", "backup_records", "sync_conflicts", "pharmacy_dispense_logs",
             // Flagship / Restaurant Suite (v8)
             "restaurant_tables", "dining_orders", "kot_tickets", "kot_items",
-            "modifier_groups", "modifier_options", "product_meta"
+            "modifier_groups", "modifier_options", "product_meta",
+            // Product Variants & Weight (v10)
+            "product_variants"
         )
         for (tbl in requiredTables) {
             assertTrue("Missing migrated table: $tbl", tbl in tableNames)
         }
+
+        val productCols = mutableSetOf<String>()
+        sqlite.query("PRAGMA table_info(`products`)").use { c ->
+            while (c.moveToNext()) productCols.add(c.getString(1))
+        }
+        assertTrue(productCols.contains("sell_by_weight"))
+        assertTrue(productCols.contains("has_variants"))
 
         helper.close()
         SQLiteDatabase.deleteDatabase(ctx.getDatabasePath(dbName))

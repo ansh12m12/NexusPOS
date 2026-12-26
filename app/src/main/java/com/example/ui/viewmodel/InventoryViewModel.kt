@@ -6,9 +6,11 @@ import com.example.core.data.InventoryRepository
 import com.example.core.data.PoLineDraft
 import com.example.core.data.ProductInput
 import com.example.core.data.SupplierInput
+import com.example.core.data.WeightUnitHelper
 import com.example.core.database.EmployeeEntity
 import com.example.core.database.InventoryValuationSummary
 import com.example.core.database.ProductEntity
+import com.example.core.database.ProductVariantEntity
 import com.example.core.database.PurchaseOrderEntity
 import com.example.core.database.PurchaseOrderItemEntity
 import com.example.core.database.StockMovementEntity
@@ -29,6 +31,14 @@ class InventoryViewModel(
 ) : ViewModel() {
 
     val products: StateFlow<List<ProductEntity>> = repo.observeProducts(orgId)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
+
+    val variantsByProductId: StateFlow<Map<String, List<ProductVariantEntity>>> = repo.observeAllVariants(orgId)
+        .map { list -> list.groupBy { it.productId } }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyMap())
+
+    val oversoldProducts: StateFlow<List<ProductEntity>> = products
+        .map { list -> list.filter { it.stockQty < 0.0 } }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
 
     val lowStockProducts: StateFlow<List<ProductEntity>> = repo.observeLowStock(orgId)
@@ -96,12 +106,15 @@ class InventoryViewModel(
         refType: String,
         qtyDelta: Double,
         note: String,
+        variantId: String = "",
+        variantName: String = "",
         onDone: () -> Unit = {}
     ) {
         viewModelScope.launch {
-            repo.adjustStock(orgId, branchId, actor, product.id, refType, qtyDelta, note)
+            repo.adjustStock(orgId, branchId, actor, product.id, refType, qtyDelta, note, variantId = variantId)
                 .onSuccess { newBal ->
-                    _message.value = "Updated ${product.name} balance to $newBal ${product.unit}"
+                    val label = if (variantName.isNotBlank()) "${product.name} ($variantName)" else product.name
+                    _message.value = "Updated $label balance to ${WeightUnitHelper.formatQtyWithUnit(newBal, product.unit)}"
                     onDone()
                 }
                 .onFailure { _message.value = it.message ?: "Adjustment failed" }

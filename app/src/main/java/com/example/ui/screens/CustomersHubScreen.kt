@@ -84,6 +84,7 @@ import com.example.core.security.RbacPolicy
 import com.example.ui.components.AccessRestrictedCard
 import com.example.ui.components.AnimatedTabularNumber
 import com.example.ui.components.BrandedEmptyState
+import com.example.ui.components.CeramicComboboxSearch
 import com.example.ui.components.KpiMetricCard
 import com.example.ui.components.NexusInitialAvatar
 import com.example.ui.components.NexusSearchField
@@ -382,15 +383,29 @@ fun CustomersHubScreen(
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         item {
-                            NexusSearchField(
-                                value = searchQuery,
-                                onValueChange = { searchQuery = it },
+                            CeramicComboboxSearch(
+                                query = searchQuery,
+                                onQueryChange = { searchQuery = it },
                                 placeholder = "Search name, code, or mobile",
-                                infoTitle = "Search Customers",
-                                infoText = "Find any customer account by full name, auto-generated customer code, or mobile number.",
-                                infoExample = "Rohan or 98765",
-                                inputTestTag = "customers_search_input",
-                                modifier = Modifier.fillMaxWidth()
+                                suggestions = filteredCustomers,
+                                itemKey = { it.id },
+                                itemTitle = { it.name },
+                                itemSubtitle = { c ->
+                                    listOf(c.phone, c.customerCode).filter { it.isNotBlank() }.joinToString(" · ")
+                                },
+                                itemTrailing = { c ->
+                                    val bal = balances[c.id] ?: 0.0
+                                    if (bal > 0.01) "${fmtMoney(currencySymbol, bal)} due" else "Settled"
+                                },
+                                onSelect = { cust ->
+                                    profileCustomer = cust
+                                },
+                                emptyActionLabel = if (searchQuery.isNotBlank()) "Add \"$searchQuery\" as Customer" else null,
+                                onEmptyAction = {
+                                    editingCustomer = null
+                                    showEditor = true
+                                },
+                                searchTestTag = "customers_search_input"
                             )
                         }
                         item {

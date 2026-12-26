@@ -134,7 +134,7 @@ fun onGoogleSignInClicked(
     onAuthSuccess: () -> Unit,
     onAuthError: (String) -> Unit,
     scope: CoroutineScope,
-    onAuthCancelled: () -> Unit = {}
+    onAuthCancelled: (String?) -> Unit = {}
 ) {
     val activity = context.findActivity() ?: run {
         val msg = "Unable to launch Google Sign-In without an Activity context"
@@ -142,11 +142,16 @@ fun onGoogleSignInClicked(
         onAuthError(msg)
         return
     }
-    val clientId = resolveWebClientId(context) ?: run {
+    val clientId = resolveWebClientId(activity) ?: resolveWebClientId(context) ?: run {
         val msg = "Google Sign-In config missing: default_web_client_id not found. Check GOOGLE_SERVICES_JSON secret in GitHub."
         AppErrorLogger.logError("AUTH", msg, screenOrAction = "AuthScreen")
         onAuthError(msg)
         return
+    }
+    val activeCredManager = try {
+        CredentialManager.create(activity)
+    } catch (_: Exception) {
+        credentialManager
     }
     val signInOption = GetSignInWithGoogleOption.Builder(serverClientId = clientId).build()
     val request = GetCredentialRequest.Builder()
@@ -154,31 +159,55 @@ fun onGoogleSignInClicked(
         .build()
     scope.launch {
         try {
-            val cred = credentialManager.getCredential(activity, request).credential
+            val cred = activeCredManager.getCredential(activity, request).credential
             if (cred is CustomCredential && cred.type == TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) {
                 val token = GoogleIdTokenCredential.createFrom(cred.data).idToken
-                Firebase.auth.signInWithCredential(GoogleAuthProvider.getCredential(token, null)).await()
+                withContext(NonCancellable) {
+                    Firebase.auth.signInWithCredential(GoogleAuthProvider.getCredential(token, null)).await()
+                }
                 onAuthSuccess()
             } else {
-                val msg = "Unexpected credential type received"
+                val msg = "Unexpected credential type received: ${cred.type}"
                 AppErrorLogger.logError("AUTH", msg, screenOrAction = "AuthScreen")
                 onAuthError(msg)
             }
         } catch (e: GetCredentialCancellationException) {
-            Log.w("Auth", "Google Sign-In flow cancelled or dismissed: ${e.message}", e)
-            onAuthCancelled()
+            val sha1 = getAppSigningSha1(activity)
+            val detail = e.message.orEmpty()
+            Log.w("Auth", "Google Sign-In cancelled or blocked (SHA-1=$sha1): $detail", e)
+            AppErrorLogger.logWarning(
+                category = "AUTH",
+                message = "Google Sign-In cancelled/dismissed (pkg=${activity.packageName}, SHA-1=$sha1, detail=${detail.ifBlank { "none" }})",
+                screenOrAction = "AuthScreen",
+                throwable = e
+            )
+            val looksBlockedByConfig = detail.contains("28444") ||
+                detail.contains("developer", ignoreCase = true) ||
+                detail.contains("reauth", ignoreCase = true) ||
+                detail.contains("not set up", ignoreCase = true) ||
+                detail.contains("10:", ignoreCase = true) ||
+                detail.contains("16:", ignoreCase = true)
+            if (looksBlockedByConfig) {
+                onAuthError(
+                    "Google Sign-In was blocked ($detail). Check SHA-1 $sha1 in Firebase Console → Project Settings → Your Android app."
+                )
+            } else {
+                onAuthCancelled(
+                    "Sign-in didn't complete. If you picked an account and nothing happened, this APK's SHA-1 ($sha1) is likely missing in Firebase Console. Saved to Downloads/NexusPOS."
+                )
+            }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             Log.e("Auth", "Google Sign-In failed", e)
-            val sha1 = getAppSigningSha1(context)
+            val sha1 = getAppSigningSha1(activity)
             AppErrorLogger.logError(
                 category = "AUTH",
-                message = "Google Sign-In failed (pkg=${context.packageName}, SHA-1=$sha1): ${e.javaClass.simpleName}: ${e.message}",
+                message = "Google Sign-In failed (pkg=${activity.packageName}, SHA-1=$sha1): ${e.javaClass.simpleName}: ${e.message}",
                 screenOrAction = "AuthScreen",
                 throwable = e
             )
-            onAuthError(buildFriendlyAuthError(context, e))
+            onAuthError(buildFriendlyAuthError(activity, e))
         }
     }
 }

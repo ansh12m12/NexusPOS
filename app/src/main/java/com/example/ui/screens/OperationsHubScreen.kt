@@ -5,6 +5,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -19,6 +20,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
@@ -33,6 +35,7 @@ import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -89,7 +92,8 @@ fun OperationsHubScreen(
     cloudProvider: String,
     onTriggerManualSync: () -> Unit,
     onShowMessage: (String) -> Unit,
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    initialTab: Int = 0
 ) {
     BackHandler { onBack() }
 
@@ -114,7 +118,8 @@ fun OperationsHubScreen(
     val busy by vm.busy.collectAsStateWithLifecycle()
 
     val fmt = remember { SimpleDateFormat("dd MMM, hh:mm a", Locale.getDefault()) }
-    var selectedTab by remember { mutableIntStateOf(0) }
+    var selectedTab by remember(initialTab) { mutableIntStateOf(initialTab.coerceIn(0, 3)) }
+    var syncLogFilter by remember { mutableStateOf("ALL") }
     var showAddBranch by remember { mutableStateOf(false) }
     var showTransfer by remember { mutableStateOf(false) }
     var showExportDialog by remember { mutableStateOf(false) }
@@ -355,28 +360,97 @@ fun OperationsHubScreen(
                         }
                     }
                 }
-                item { Text("Outbox Queue (${syncQueue.count { it.status != "SYNCED" }} pending)", style = MaterialTheme.typography.titleSmall) }
-                if (syncQueue.isEmpty()) {
-                    item { Text("Outbox is empty — all changes are saved safely.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                item {
+                    val pendingCount = syncQueue.count { it.status == "PENDING" }
+                    val failedCount = syncQueue.count { it.status == "FAILED" }
+                    val syncedCount = syncQueue.count { it.status == "SYNCED" }
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            "Sync Log (${pendingCount} pending · ${failedCount} failed · ${syncedCount} synced)",
+                            style = TabularNumberStyle.merge(MaterialTheme.typography.titleSmall)
+                        )
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            listOf("ALL", "PENDING", "FAILED", "SYNCED").forEach { status ->
+                                val count = if (status == "ALL") syncQueue.size else syncQueue.count { it.status == status }
+                                FilterChip(
+                                    selected = syncLogFilter == status,
+                                    onClick = { syncLogFilter = status },
+                                    label = { Text("$status ($count)") },
+                                    modifier = Modifier.testTag("sync_log_filter_${status.lowercase()}")
+                                )
+                            }
+                        }
+                    }
+                }
+                val filteredQueue = if (syncLogFilter == "ALL") syncQueue else syncQueue.filter { it.status == syncLogFilter }
+                if (filteredQueue.isEmpty()) {
+                    item {
+                        Text(
+                            if (syncQueue.isEmpty()) {
+                                "Outbox is empty — all changes are saved safely."
+                            } else {
+                                "No $syncLogFilter sync records found."
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                 } else {
-                    items(syncQueue, key = { it.id }) { item ->
+                    items(filteredQueue, key = { it.id }) { item ->
+                        val statusColor = when (item.status) {
+                            "SYNCED" -> MaterialTheme.colorScheme.primary
+                            "FAILED" -> MaterialTheme.colorScheme.error
+                            else -> MaterialTheme.colorScheme.tertiary
+                        }
                         Surface(
                             shape = MaterialTheme.shapes.medium,
                             color = MaterialTheme.colorScheme.surface,
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                            modifier = Modifier.fillMaxWidth()
+                            border = BorderStroke(1.dp, statusColor.copy(alpha = 0.35f)),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("sync_log_item_${item.id}")
                         ) {
-                            Row(modifier = Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text("${item.entityType} (${item.operation}) · ${item.status}", style = MaterialTheme.typography.labelLarge)
-                                    Text("Retries: ${item.retryCount}" + if (item.lastError.isNotBlank()) " · ${item.lastError}" else "", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Row(
+                                modifier = Modifier.padding(12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        Text("${item.entityType} (${item.operation})", style = MaterialTheme.typography.labelLarge)
+                                        Text(
+                                            item.status,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = statusColor
+                                        )
+                                    }
+                                    Text(
+                                        fmt.format(Date(item.createdAtMs)) + " · Retries: ${item.retryCount}",
+                                        style = TabularNumberStyle.merge(MaterialTheme.typography.bodySmall),
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    if (item.lastError.isNotBlank()) {
+                                        Text(
+                                            item.lastError,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.error
+                                        )
+                                    }
                                 }
                                 if (item.status == "FAILED") {
-                                    TextButton(onClick = {
-                                        vm.retrySyncItem(actor, activeBranch?.id ?: "default_branch", item.id) { res ->
-                                            res.onSuccess { onShowMessage("Queued for immediate retry") }
-                                        }
-                                    }) { Text("Retry") }
+                                    TextButton(
+                                        onClick = {
+                                            vm.retrySyncItem(actor, activeBranch?.id ?: "default_branch", item.id) { res ->
+                                                res.onSuccess { onShowMessage("Queued for immediate retry") }
+                                            }
+                                        },
+                                        modifier = Modifier.testTag("sync_retry_${item.id}")
+                                    ) { Text("Retry") }
                                 }
                             }
                         }

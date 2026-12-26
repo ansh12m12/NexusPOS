@@ -47,9 +47,10 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         KotItemEntity::class,
         ModifierGroupEntity::class,
         ModifierOptionEntity::class,
-        ProductMetaEntity::class
+        ProductMetaEntity::class,
+        ProductVariantEntity::class
     ],
-    version = 9,
+    version = 10,
     exportSchema = false
 )
 abstract class RetailCoreDatabase : RoomDatabase() {
@@ -62,6 +63,7 @@ abstract class RetailCoreDatabase : RoomDatabase() {
 
     // Phase 2 DAOs
     abstract fun productDao(): ProductDao
+    abstract fun productVariantDao(): ProductVariantDao
     abstract fun stockMovementDao(): StockMovementDao
     abstract fun supplierDao(): SupplierDao
     abstract fun purchaseOrderDao(): PurchaseOrderDao
@@ -836,8 +838,44 @@ abstract class RetailCoreDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_9_10 = object : Migration(9, 10) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `products` ADD COLUMN `sell_by_weight` INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE `products` ADD COLUMN `has_variants` INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("""
+                    CREATE TABLE IF NOT EXISTS `product_variants` (
+                        `id` TEXT NOT NULL,
+                        `org_id` TEXT NOT NULL,
+                        `product_id` TEXT NOT NULL,
+                        `variant_name` TEXT NOT NULL,
+                        `sku` TEXT NOT NULL,
+                        `barcode` TEXT NOT NULL,
+                        `purchase_price` REAL NOT NULL,
+                        `selling_price` REAL NOT NULL,
+                        `mrp` REAL NOT NULL,
+                        `stock_qty` REAL NOT NULL,
+                        `min_stock` REAL NOT NULL,
+                        `unit` TEXT NOT NULL,
+                        `sort_order` INTEGER NOT NULL,
+                        `active` INTEGER NOT NULL,
+                        `created_at_ms` INTEGER NOT NULL,
+                        `updated_at_ms` INTEGER NOT NULL,
+                        PRIMARY KEY(`id`),
+                        FOREIGN KEY(`product_id`) REFERENCES `products`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE
+                    )
+                """.trimIndent())
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_product_variants_org_id_product_id` ON `product_variants` (`org_id`, `product_id`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_product_variants_org_id_barcode` ON `product_variants` (`org_id`, `barcode`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_product_variants_org_id_sku` ON `product_variants` (`org_id`, `sku`)")
+                db.execSQL("ALTER TABLE `sale_items` ADD COLUMN `variant_id` TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE `sale_items` ADD COLUMN `variant_name` TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE `stock_movements` ADD COLUMN `variant_id` TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE `stock_movements` ADD COLUMN `variant_name` TEXT NOT NULL DEFAULT ''")
+            }
+        }
+
         val ALL_MIGRATIONS: Array<Migration> = arrayOf(
-            MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9
+            MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10
         )
 
         fun build(context: Context): RetailCoreDatabase =

@@ -19,26 +19,33 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AddPhotoAlternate
 import androidx.compose.material.icons.rounded.AttachMoney
 import androidx.compose.material.icons.rounded.Category
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.EventNote
 import androidx.compose.material.icons.rounded.Inventory2
 import androidx.compose.material.icons.rounded.QrCode2
 import androidx.compose.material.icons.rounded.QrCodeScanner
+import androidx.compose.material.icons.rounded.Scale
+import androidx.compose.material.icons.rounded.Style
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -54,7 +61,10 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import com.example.core.data.ProductInput
+import com.example.core.data.ProductVariantDraft
+import com.example.core.data.WeightUnitHelper
 import com.example.core.database.ProductEntity
+import com.example.core.database.ProductVariantEntity
 import com.example.core.database.SupplierEntity
 import com.example.core.datastore.AppPreferences
 import com.example.core.datastore.ProductFormDraft
@@ -87,7 +97,8 @@ fun ProductEditorDialog(
     onDismiss: () -> Unit,
     existingProducts: List<ProductEntity> = emptyList(),
     orgId: String = "",
-    currencySymbol: String = "₹"
+    currencySymbol: String = "₹",
+    existingVariants: List<ProductVariantEntity> = emptyList()
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -119,6 +130,45 @@ fun ProductEditorDialog(
     var batchNumber by remember { mutableStateOf(existing?.batchNumber.orEmpty()) }
     var expiryDaysInput by remember { mutableStateOf(initialExpiryDays) }
     var variantSummary by remember { mutableStateOf(existing?.variantSummary.orEmpty()) }
+    var sellByWeight by remember {
+        mutableStateOf(
+            existing?.let { WeightUnitHelper.isWeightedProduct(it.unit, it.sellByWeight) } ?: false
+        )
+    }
+
+    data class EditableVariantRow(
+        val key: String,
+        val id: String? = null,
+        val name: String = "",
+        val sku: String = "",
+        val barcode: String = "",
+        val purchasePrice: String = "",
+        val sellingPrice: String = "",
+        val stockQty: String = "0",
+        val minStock: String = "0",
+        val unit: String = ""
+    )
+
+    val variantRows = remember(existing?.id, existingVariants) {
+        mutableStateListOf<EditableVariantRow>().apply {
+            existingVariants.forEachIndexed { i, v ->
+                add(
+                    EditableVariantRow(
+                        key = v.id,
+                        id = v.id,
+                        name = v.variantName,
+                        sku = v.sku,
+                        barcode = v.barcode,
+                        purchasePrice = WeightUnitHelper.formatQty(v.purchasePrice),
+                        sellingPrice = WeightUnitHelper.formatQty(v.sellingPrice),
+                        stockQty = WeightUnitHelper.formatQty(v.stockQty),
+                        minStock = WeightUnitHelper.formatQty(v.minStock),
+                        unit = v.unit
+                    )
+                )
+            }
+        }
+    }
 
     var error by remember { mutableStateOf<String?>(null) }
     var showScanner by remember { mutableStateOf(false) }
@@ -284,6 +334,22 @@ fun ProductEditorDialog(
                 if (draftEnabled) {
                     scope.launch { prefs.clearProductDraft(orgId) }
                 }
+                val variantDrafts = variantRows
+                    .filter { it.name.trim().isNotEmpty() }
+                    .map { row ->
+                        ProductVariantDraft(
+                            id = row.id,
+                            variantName = row.name.trim(),
+                            sku = row.sku.trim(),
+                            barcode = row.barcode.trim(),
+                            purchasePrice = row.purchasePrice.toDoubleOrNull() ?: buy,
+                            sellingPrice = row.sellingPrice.toDoubleOrNull() ?: sell,
+                            mrp = maxOf(row.sellingPrice.toDoubleOrNull() ?: sell, mrp.toDoubleOrNull() ?: sell),
+                            stockQty = row.stockQty.toDoubleOrNull() ?: 0.0,
+                            minStock = row.minStock.toDoubleOrNull() ?: 0.0,
+                            unit = row.unit.trim().ifBlank { unit }
+                        )
+                    }
                 onSave(
                     ProductInput(
                         existingId = existing?.id,
@@ -308,7 +374,9 @@ fun ProductEditorDialog(
                         batchNumber = batchNumber,
                         expiryDateMs = expMs,
                         serialNumber = "",
-                        variantSummary = variantSummary
+                        variantSummary = variantSummary,
+                        sellByWeight = sellByWeight || WeightUnitHelper.isWeightOrVolumeUnit(unit),
+                        variants = variantDrafts
                     )
                 )
             }
@@ -630,26 +698,71 @@ fun ProductEditorDialog(
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 commonUnits.forEach { u ->
-                    FilterChip(selected = unit == u, onClick = { unit = u }, label = { Text(u) })
+                    FilterChip(
+                        selected = unit == u,
+                        onClick = {
+                            unit = u
+                            if (WeightUnitHelper.isWeightOrVolumeUnit(u)) {
+                                sellByWeight = true
+                            }
+                        },
+                        label = { Text(u) },
+                        modifier = Modifier.testTag("unit_chip_${u.lowercase()}")
+                    )
+                }
+            }
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Icon(
+                        Icons.Rounded.Scale,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            "Sell & Stock by Weight / Decimal",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Text(
+                            "Enables 100g, 250g, 500g, 1kg quick chips and price-to-weight entry at POS.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Switch(
+                        checked = sellByWeight,
+                        onCheckedChange = { sellByWeight = it },
+                        modifier = Modifier.testTag("product_sell_by_weight_switch")
+                    )
                 }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
                 NexusTextField(
                     value = minStock,
                     onValueChange = { minStock = it },
-                    label = "Min Alert Qty",
+                    label = "Min Alert Qty ($unit)",
                     infoText = "Low-stock alert threshold. When stock drops to or below this number, NexusPOS flags it for reorder.",
-                    infoExample = "5",
+                    infoExample = if (sellByWeight) "2.5" else "5",
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     modifier = Modifier.weight(1f)
                 )
-                if (existing == null) {
+                if (existing == null && variantRows.isEmpty()) {
                     NexusTextField(
                         value = openingStock,
                         onValueChange = { openingStock = it },
-                        label = "Opening Stock",
-                        infoText = "Starting physical quantity currently on your shelf. Recorded as an initial stock movement.",
-                        infoExample = "25",
+                        label = "Opening Stock ($unit)",
+                        infoText = "Starting physical quantity currently on your shelf. Supports decimal weights like 12.5 kg.",
+                        infoExample = if (sellByWeight) "12.5" else "25",
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                         modifier = Modifier.weight(1f)
                     )
@@ -657,11 +770,167 @@ fun ProductEditorDialog(
             }
         }
 
-        // Section 5: Batch, Expiry & Variants
+        // Section 5: Product Variants (Size / Pack / Color)
+        FormSectionCard(
+            icon = Icons.Rounded.Style,
+            title = "Product Variants",
+            subtitle = "Optional sizes, packs, or colors — each with its own price, SKU, and stock"
+        ) {
+            Text(
+                "Quick presets",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Row(
+                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                val applyPreset = { labels: List<String> ->
+                    labels.forEachIndexed { idx, lbl ->
+                        if (variantRows.none { it.name.equals(lbl, ignoreCase = true) }) {
+                            variantRows.add(
+                                EditableVariantRow(
+                                    key = "preset_${System.nanoTime()}_$idx",
+                                    name = lbl,
+                                    sku = if (cleanSku.isNotBlank()) "$cleanSku-${lbl.uppercase().replace(" ", "")}" else "",
+                                    purchasePrice = purchasePrice,
+                                    sellingPrice = sellingPrice,
+                                    stockQty = "0",
+                                    unit = unit
+                                )
+                            )
+                        }
+                    }
+                }
+                FilterChip(
+                    selected = false,
+                    onClick = { applyPreset(listOf("250g", "500g", "1kg")) },
+                    label = { Text("250g / 500g / 1kg") }
+                )
+                FilterChip(
+                    selected = false,
+                    onClick = { applyPreset(listOf("S", "M", "L", "XL")) },
+                    label = { Text("S / M / L / XL") }
+                )
+                FilterChip(
+                    selected = false,
+                    onClick = { applyPreset(listOf("Single", "Pack of 6")) },
+                    label = { Text("Single / Pack") }
+                )
+            }
+
+            variantRows.forEachIndexed { index, row ->
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            NexusTextField(
+                                value = row.name,
+                                onValueChange = { variantRows[index] = row.copy(name = it) },
+                                label = "Variant Name *",
+                                infoText = "E.g. 500g Pack, Red / Large, Bottle 1L.",
+                                infoExample = "500g Pack",
+                                inputTestTag = "variant_name_input_$index",
+                                modifier = Modifier.weight(1f)
+                            )
+                            IconButton(
+                                onClick = { variantRows.removeAt(index) },
+                                modifier = Modifier.testTag("remove_variant_button_$index")
+                            ) {
+                                Icon(
+                                    Icons.Rounded.DeleteOutline,
+                                    contentDescription = "Remove variant",
+                                    tint = MaterialTheme.colorScheme.error
+                                )
+                            }
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                            NexusTextField(
+                                value = row.sellingPrice,
+                                onValueChange = { variantRows[index] = row.copy(sellingPrice = it) },
+                                label = "Price ($currencySymbol)",
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                                inputTestTag = "variant_price_input_$index",
+                                modifier = Modifier.weight(1f)
+                            )
+                            NexusTextField(
+                                value = row.stockQty,
+                                onValueChange = { variantRows[index] = row.copy(stockQty = it) },
+                                label = "Stock (${row.unit.ifBlank { unit }})",
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                                inputTestTag = "variant_stock_input_$index",
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                            if (canEditCost) {
+                                NexusTextField(
+                                    value = row.purchasePrice,
+                                    onValueChange = { variantRows[index] = row.copy(purchasePrice = it) },
+                                    label = "Cost ($currencySymbol)",
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                            NexusTextField(
+                                value = row.barcode,
+                                onValueChange = { variantRows[index] = row.copy(barcode = it) },
+                                label = "Barcode / SKU",
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                    }
+                }
+            }
+
+            OutlinedButton(
+                onClick = {
+                    variantRows.add(
+                        EditableVariantRow(
+                            key = "new_${System.nanoTime()}",
+                            sku = if (cleanSku.isNotBlank()) "$cleanSku-V${variantRows.size + 1}" else "",
+                            purchasePrice = purchasePrice,
+                            sellingPrice = sellingPrice,
+                            stockQty = "0",
+                            unit = unit
+                        )
+                    )
+                },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("add_variant_button")
+            ) {
+                Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("Add Variant")
+            }
+
+            if (variantRows.isNotEmpty()) {
+                val totalVarStock = variantRows.sumOf { it.stockQty.toDoubleOrNull() ?: 0.0 }
+                Text(
+                    text = "Parent stock auto-syncs to ${WeightUnitHelper.formatQtyWithUnit(totalVarStock, unit)} across ${variantRows.size} variant(s).",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.primary
+                )
+            }
+        }
+
+        // Section 6: Batch, Expiry & Notes
         FormSectionCard(
             icon = Icons.Rounded.EventNote,
-            title = "Batch, Expiry & Variants",
-            subtitle = if (pharmacyMode) "Required for Pharmacy Mode compliance" else "Optional tracking for lot, expiry, and sizes"
+            title = "Batch & Expiry",
+            subtitle = if (pharmacyMode) "Required for Pharmacy Mode compliance" else "Optional tracking for lot and expiry dates"
         ) {
             NexusTextField(
                 value = batchNumber,
@@ -687,14 +956,16 @@ fun ProductEditorDialog(
                     color = MaterialTheme.colorScheme.primary
                 )
             }
-            NexusTextField(
-                value = variantSummary,
-                onValueChange = { variantSummary = it },
-                label = "Variants",
-                infoText = "Optional size, color, flavor, or portion details displayed under the product name.",
-                infoExample = "Size M/L, Red/Blue",
-                modifier = Modifier.fillMaxWidth()
-            )
+            if (variantRows.isEmpty()) {
+                NexusTextField(
+                    value = variantSummary,
+                    onValueChange = { variantSummary = it },
+                    label = "Short Label / Pack Note",
+                    infoText = "Optional short note displayed under the product name (e.g. Organic, Fresh Lot).",
+                    infoExample = "Fresh Lot",
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
         }
     }
 
@@ -727,7 +998,9 @@ fun ProductEditorDialog(
 fun StockAdjustDialog(
     product: ProductEntity,
     onAdjust: (refType: String, delta: Double, note: String) -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    variants: List<ProductVariantEntity> = emptyList(),
+    onAdjustVariant: ((variantId: String, variantName: String, refType: String, delta: Double, note: String) -> Unit)? = null
 ) {
     val types = listOf(
         "ADJUSTMENT_IN" to "Stock In (+)",
@@ -736,16 +1009,44 @@ fun StockAdjustDialog(
         "EXPIRED" to "Expired (-)"
     )
     var selectedType by remember { mutableStateOf("ADJUSTMENT_IN") }
+    var selectedVariant by remember(variants) { mutableStateOf(variants.firstOrNull()) }
     var qtyText by remember { mutableStateOf("") }
     var note by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
+
+    val activeUnit = selectedVariant?.unit?.ifBlank { product.unit } ?: product.unit
+    val currentBal = selectedVariant?.stockQty ?: product.stockQty
+    val isWeighted = WeightUnitHelper.isWeightedProduct(activeUnit, product.sellByWeight)
 
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Adjust Stock · ${product.name}") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("Current balance: ${product.stockQty} ${product.unit}", style = MaterialTheme.typography.bodyMedium)
+                if (variants.isNotEmpty()) {
+                    Text("Select Variant", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Row(
+                        modifier = Modifier.horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        variants.forEach { v ->
+                            FilterChip(
+                                selected = selectedVariant?.id == v.id,
+                                onClick = { selectedVariant = v },
+                                label = { Text("${v.variantName} (${WeightUnitHelper.formatQty(v.stockQty)})") }
+                            )
+                        }
+                    }
+                }
+                Text(
+                    text = if (currentBal < 0.0) {
+                        "Current balance: ${WeightUnitHelper.formatQtyWithUnit(currentBal, activeUnit)} (oversold — reconcile)"
+                    } else {
+                        "Current balance: ${WeightUnitHelper.formatQtyWithUnit(currentBal, activeUnit)}"
+                    },
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = if (currentBal < 0.0) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface
+                )
                 Row(
                     modifier = Modifier.horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -758,12 +1059,39 @@ fun StockAdjustDialog(
                         )
                     }
                 }
+                if (isWeighted || currentBal < 0.0) {
+                    Row(
+                        modifier = Modifier.horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        if (currentBal < 0.0) {
+                            FilterChip(
+                                selected = false,
+                                onClick = {
+                                    selectedType = "ADJUSTMENT_IN"
+                                    qtyText = WeightUnitHelper.formatQty(-currentBal)
+                                    note = "Reconcile unrecorded POS stock"
+                                },
+                                label = { Text("Reset to 0 (+${WeightUnitHelper.formatQty(-currentBal)})") }
+                            )
+                        }
+                        if (isWeighted) {
+                            WeightUnitHelper.weightPresetsForUnit(activeUnit).forEach { preset ->
+                                FilterChip(
+                                    selected = false,
+                                    onClick = { qtyText = WeightUnitHelper.formatQty(preset.qtyInProductUnit) },
+                                    label = { Text(preset.label) }
+                                )
+                            }
+                        }
+                    }
+                }
                 NexusTextField(
                     value = qtyText,
                     onValueChange = { qtyText = it; error = null },
-                    label = "Quantity (${product.unit})",
-                    infoText = "Positive number of units to add or remove from stock balance. Sign is set by the movement chip above.",
-                    infoExample = "10",
+                    label = "Quantity ($activeUnit)",
+                    infoText = "Positive quantity (supports decimals like 0.5 or 2.25) to add or remove from stock balance.",
+                    infoExample = if (isWeighted) "2.5" else "10",
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -788,7 +1116,12 @@ fun StockAdjustDialog(
                         error = "Enter a positive quantity."
                     } else {
                         val signed = if (selectedType == "ADJUSTMENT_IN") qty else -qty
-                        onAdjust(selectedType, signed, note)
+                        val sv = selectedVariant
+                        if (sv != null && onAdjustVariant != null) {
+                            onAdjustVariant(sv.id, sv.variantName, selectedType, signed, note)
+                        } else {
+                            onAdjust(selectedType, signed, note)
+                        }
                     }
                 }
             ) { Text("Record Movement") }

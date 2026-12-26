@@ -97,8 +97,10 @@ import com.example.ui.components.NexusTabTitle
 import com.example.ui.components.NexusTagTone
 import com.example.ui.components.NexusTextField
 import com.example.ui.components.RoleChip
+import com.example.ui.components.ThemeSwatchCarousel
 import com.example.ui.components.rememberReducedMotion
 import com.example.ui.components.staggeredEntrance
+import androidx.compose.foundation.isSystemInDarkTheme
 import com.example.ui.theme.LocalNexusSemanticColors
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -113,16 +115,21 @@ fun MoreHubScreen(
     isOnline: Boolean,
     pendingSyncCount: Int,
     themeMode: ThemeMode = ThemeMode.SYSTEM,
-    themePalette: ThemePalette = ThemePalette.INDIGO_SLATE,
+    themePalette: ThemePalette = ThemePalette.WARM_CERAMIC,
+    oledTrueBlack: Boolean = false,
+    scanBeepEnabled: Boolean = true,
     language: AppLanguage = AppLanguage.ENGLISH,
     onThemeChange: (ThemeMode) -> Unit = {},
     onPaletteChange: (ThemePalette) -> Unit = {},
+    onOledTrueBlackChange: (Boolean) -> Unit = {},
+    onScanBeepChange: (Boolean) -> Unit = {},
     onOpenSettings: () -> Unit,
     onOpenAudit: () -> Unit,
     onOpenStaff: () -> Unit,
     onOpenLoyalty: () -> Unit = {},
     onOpenFinance: () -> Unit = {},
     onOpenOperations: () -> Unit = {},
+    onOpenSyncLogs: () -> Unit = onOpenOperations,
     onOpenRestaurant: () -> Unit = {},
     onOpenFeatures: () -> Unit = {},
     onOpenHelp: () -> Unit = {},
@@ -308,6 +315,15 @@ fun MoreHubScreen(
                     testTag = "menu_sync_item"
                 )
                 NexusGroupedRow(
+                    title = stringResource(R.string.menu_sync_log),
+                    subtitle = stringResource(R.string.menu_sync_log_desc),
+                    trailingValue = if (pendingSyncCount > 0) "$pendingSyncCount open" else null,
+                    valueTone = NexusTagTone.WARNING,
+                    icon = Icons.Rounded.History,
+                    onClick = onOpenSyncLogs,
+                    testTag = "menu_sync_log_item"
+                )
+                NexusGroupedRow(
                     title = "Language",
                     trailingValue = language.displayName,
                     icon = Icons.Rounded.Business,
@@ -322,8 +338,8 @@ fun MoreHubScreen(
                     testTag = "menu_help_item"
                 )
                 NexusGroupedRow(
-                    title = "Error Logs & Diagnostics",
-                    subtitle = "Auto-saved to Downloads/NexusPOS",
+                    title = stringResource(R.string.menu_error_logs),
+                    subtitle = stringResource(R.string.menu_error_logs_desc),
                     trailingValue = if (errorCount > 0) "$errorCount logged" else null,
                     valueTone = NexusTagTone.WARNING,
                     icon = Icons.Rounded.BugReport,
@@ -355,15 +371,64 @@ fun MoreHubScreen(
                         style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
                         color = MaterialTheme.colorScheme.onSurface
                     )
-                    NexusSegmentedControl(
-                        options = listOf(
-                            ThemePalette.INDIGO_SLATE to "Indigo Slate",
-                            ThemePalette.EMERALD_COMMERCE to "Emerald"
-                        ),
-                        selectedOption = themePalette,
-                        onSelect = onPaletteChange,
-                        testTagPrefix = "more_palette"
+                    val previewDark = when (themeMode) {
+                        ThemeMode.DARK -> true
+                        ThemeMode.LIGHT -> false
+                        ThemeMode.SYSTEM -> isSystemInDarkTheme()
+                    }
+                    ThemeSwatchCarousel(
+                        selected = themePalette,
+                        darkTheme = previewDark,
+                        oledDark = oledTrueBlack,
+                        onSelect = onPaletteChange
                     )
+                    Spacer(Modifier.height(2.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = stringResource(R.string.settings_oled_black),
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = stringResource(R.string.settings_oled_black_desc),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Switch(
+                            checked = oledTrueBlack,
+                            onCheckedChange = onOledTrueBlackChange,
+                            modifier = Modifier.testTag("more_oled_black_switch")
+                        )
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = stringResource(R.string.settings_scan_beep),
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = stringResource(R.string.settings_scan_beep_desc),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Switch(
+                            checked = scanBeepEnabled,
+                            onCheckedChange = onScanBeepChange,
+                            modifier = Modifier.testTag("more_scan_beep_switch")
+                        )
+                    }
                 }
             }
 
@@ -445,10 +510,14 @@ fun SettingsScreen(
     org: OrganisationEntity,
     employee: EmployeeEntity,
     themeMode: ThemeMode,
-    themePalette: ThemePalette = ThemePalette.INDIGO_SLATE,
+    themePalette: ThemePalette = ThemePalette.WARM_CERAMIC,
+    oledTrueBlack: Boolean = false,
+    scanBeepEnabled: Boolean = true,
     language: AppLanguage,
     onThemeChange: (ThemeMode) -> Unit,
     onPaletteChange: (ThemePalette) -> Unit = {},
+    onOledTrueBlackChange: (Boolean) -> Unit = {},
+    onScanBeepChange: (Boolean) -> Unit = {},
     onSave: (
         businessName: String,
         gstin: String,
@@ -514,15 +583,55 @@ fun SettingsScreen(
                         testTagPrefix = "settings_theme_mode"
                     )
                     Text("Color Palette", style = MaterialTheme.typography.titleMedium)
-                    NexusSegmentedControl(
-                        options = listOf(
-                            ThemePalette.INDIGO_SLATE to "Indigo Slate",
-                            ThemePalette.EMERALD_COMMERCE to "Emerald"
-                        ),
-                        selectedOption = themePalette,
-                        onSelect = onPaletteChange,
-                        testTagPrefix = "settings_palette"
+                    val settingsPreviewDark = when (themeMode) {
+                        ThemeMode.DARK -> true
+                        ThemeMode.LIGHT -> false
+                        ThemeMode.SYSTEM -> isSystemInDarkTheme()
+                    }
+                    ThemeSwatchCarousel(
+                        selected = themePalette,
+                        darkTheme = settingsPreviewDark,
+                        oledDark = oledTrueBlack,
+                        onSelect = onPaletteChange
                     )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(stringResource(R.string.settings_oled_black), style = MaterialTheme.typography.titleSmall)
+                            Text(
+                                stringResource(R.string.settings_oled_black_desc),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Switch(
+                            checked = oledTrueBlack,
+                            onCheckedChange = onOledTrueBlackChange,
+                            modifier = Modifier.testTag("settings_oled_black_switch")
+                        )
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(stringResource(R.string.settings_scan_beep), style = MaterialTheme.typography.titleSmall)
+                            Text(
+                                stringResource(R.string.settings_scan_beep_desc),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Switch(
+                            checked = scanBeepEnabled,
+                            onCheckedChange = onScanBeepChange,
+                            modifier = Modifier.testTag("settings_scan_beep_switch")
+                        )
+                    }
                     Text(stringResource(R.string.settings_language), style = MaterialTheme.typography.titleMedium)
                     Row(
                         modifier = Modifier.horizontalScroll(rememberScrollState()),

@@ -78,6 +78,7 @@ import com.example.ui.components.NexusNavigationBar
 import com.example.ui.components.NexusNavigationRail
 import com.example.ui.components.rememberReducedMotion
 import com.example.core.diagnostics.AppErrorLogger
+import com.example.core.hardware.SoundFeedback
 import com.example.ui.screens.AuditLogScreen
 import com.example.ui.screens.AuthScreen
 import com.example.ui.screens.BusinessSetupScreen
@@ -145,6 +146,9 @@ class MainActivity : ComponentActivity() {
             val localizedContext = remember(prefs.language) {
                 createLocalizedContext(this, prefs.language)
             }
+            LaunchedEffect(prefs.scanBeepEnabled) {
+                SoundFeedback.scanBeepEnabled = prefs.scanBeepEnabled
+            }
             CompositionLocalProvider(
                 LocalContext provides localizedContext,
                 LocalConfiguration provides localizedContext.resources.configuration,
@@ -153,7 +157,11 @@ class MainActivity : ComponentActivity() {
                 LocalViewModelStoreOwner provides this,
                 LocalLifecycleOwner provides this
             ) {
-                RetailCoreTheme(darkTheme = darkTheme, palette = prefs.themePalette) {
+                RetailCoreTheme(
+                    darkTheme = darkTheme,
+                    palette = prefs.themePalette,
+                    oledDark = prefs.oledTrueBlack
+                ) {
                     RetailCoreRoot(
                         prefs = prefs,
                         onOnboardingDone = {
@@ -480,6 +488,7 @@ private fun AuthenticatedRetailCoreShell(
     var currentTab by remember { mutableStateOf(AppTab.HOME) }
     var moreSubScreen by remember { mutableStateOf(MoreSubScreen.HUB) }
     var financeInitialTab by remember { mutableStateOf(0) }
+    var opsInitialTab by remember { mutableStateOf(0) }
 
     LaunchedEffect(visibleTabs) {
         if (currentTab !in visibleTabs) {
@@ -693,9 +702,13 @@ private fun AuthenticatedRetailCoreShell(
                                     pendingSyncCount = pendingSyncCount,
                                     themeMode = prefs.themeMode,
                                     themePalette = prefs.themePalette,
+                                    oledTrueBlack = prefs.oledTrueBlack,
+                                    scanBeepEnabled = prefs.scanBeepEnabled,
                                     language = prefs.language,
                                     onThemeChange = vm::setThemeMode,
                                     onPaletteChange = vm::setThemePalette,
+                                    onOledTrueBlackChange = vm::setOledTrueBlack,
+                                    onScanBeepChange = vm::setScanBeepEnabled,
                                     onOpenSettings = { moreSubScreen = MoreSubScreen.SETTINGS },
                                     onOpenAudit = { moreSubScreen = MoreSubScreen.AUDIT },
                                     onOpenStaff = { moreSubScreen = MoreSubScreen.STAFF },
@@ -704,7 +717,14 @@ private fun AuthenticatedRetailCoreShell(
                                         financeInitialTab = 0
                                         moreSubScreen = MoreSubScreen.FINANCE
                                     },
-                                    onOpenOperations = { moreSubScreen = MoreSubScreen.OPERATIONS },
+                                    onOpenOperations = {
+                                        opsInitialTab = 0
+                                        moreSubScreen = MoreSubScreen.OPERATIONS
+                                    },
+                                    onOpenSyncLogs = {
+                                        opsInitialTab = 1
+                                        moreSubScreen = MoreSubScreen.OPERATIONS
+                                    },
                                     onOpenRestaurant = { moreSubScreen = MoreSubScreen.RESTAURANT },
                                     onOpenFeatures = { moreSubScreen = MoreSubScreen.FEATURES },
                                     onOpenHelp = { moreSubScreen = MoreSubScreen.HELP },
@@ -788,7 +808,8 @@ private fun AuthenticatedRetailCoreShell(
                                         AppErrorLogger.logIfFailureMessage(msg, source = "OPERATIONS")
                                         scope.launch { snackbarHostState.showSnackbar(msg) }
                                     },
-                                    onBack = { moreSubScreen = MoreSubScreen.HUB }
+                                    onBack = { moreSubScreen = MoreSubScreen.HUB },
+                                    initialTab = opsInitialTab
                                 )
                                 MoreSubScreen.FINANCE -> FinanceHubScreen(
                                     vm = financeVm,
@@ -824,9 +845,13 @@ private fun AuthenticatedRetailCoreShell(
                                     employee = currentStaff,
                                     themeMode = prefs.themeMode,
                                     themePalette = prefs.themePalette,
+                                    oledTrueBlack = prefs.oledTrueBlack,
+                                    scanBeepEnabled = prefs.scanBeepEnabled,
                                     language = prefs.language,
                                     onThemeChange = vm::setThemeMode,
                                     onPaletteChange = vm::setThemePalette,
+                                    onOledTrueBlackChange = vm::setOledTrueBlack,
+                                    onScanBeepChange = vm::setScanBeepEnabled,
                                     onSave = { bName, gstin, phone, addr, tax, cur, pharm, lang ->
                                         vm.saveBusinessSettings(bName, gstin, phone, addr, tax, cur, pharm, lang)
                                     },

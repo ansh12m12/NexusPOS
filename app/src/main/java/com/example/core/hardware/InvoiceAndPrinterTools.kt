@@ -249,16 +249,18 @@ object ThermalReceiptFormatter {
         sb.appendLine(sep)
 
         for (item in detail.items) {
-            sb.appendLine(item.productName.take(w))
-            val qtyStr = if (item.qty % 1.0 == 0.0) item.qty.toLong().toString() else String.format(Locale.US, "%.2f", item.qty)
-            val left = "  $qtyStr ${item.unit} x ${String.format(Locale.US, "%.2f", item.unitPriceSnapshot)}"
+            val title = if (item.variantName.isNotBlank()) "${item.productName} (${item.variantName})" else item.productName
+            sb.appendLine(title.take(w))
+            val qtyStr = com.example.core.data.WeightUnitHelper.formatQty(item.qty)
+            val unitLabel = com.example.core.data.WeightUnitHelper.shortUnitLabel(item.unit)
+            val left = "  $qtyStr $unitLabel x ${String.format(Locale.US, "%.2f", item.unitPriceSnapshot)}"
             val right = "$currencySymbol${String.format(Locale.US, "%.2f", item.lineTotal)}"
             pair(left, right)
             if (item.discountAmount > 0.0) {
                 pair("  Disc", "-${String.format(Locale.US, "%.2f", item.discountAmount)}")
             }
             if (item.returnedQty > 0.0) {
-                pair("  Returned", "${trimQty(item.returnedQty)} ${item.unit}")
+                pair("  Returned", "${com.example.core.data.WeightUnitHelper.formatQty(item.returnedQty)} $unitLabel")
             }
         }
 

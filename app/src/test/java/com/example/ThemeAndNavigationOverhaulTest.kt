@@ -24,7 +24,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [36])
+@Config(sdk = [36], qualifiers = "w411dp-h891dp")
 class ThemeAndNavigationOverhaulTest {
 
     @get:Rule
@@ -114,7 +114,8 @@ class ThemeAndNavigationOverhaulTest {
         composeRule.onNodeWithTag("more_theme_mode_dark").performScrollTo().performClick()
         assertEquals(ThemeMode.DARK, selectedMode)
 
-        composeRule.onNodeWithTag("more_palette_emerald").performScrollTo().performClick()
+        composeRule.onNodeWithTag("more_oled_black_switch").performScrollTo()
+        composeRule.onNodeWithTag("theme_swatch_emerald_commerce").performScrollTo().performClick()
         assertEquals(ThemePalette.EMERALD_COMMERCE, selectedPalette)
     }
 }

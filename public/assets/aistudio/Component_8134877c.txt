@@ -1,0 +1,3239 @@
+Tab code: 
+
+"use client";
+
+import {
+  forwardRef,
+  useCallback,
+  useId,
+  useRef,
+  useState,
+  type ComponentPropsWithoutRef,
+  type KeyboardEvent,
+  type MouseEvent,
+  type ReactNode,
+} from "react";
+import Link from "next/link";
+import {
+  AnimatePresence,
+  LayoutGroup,
+  motion,
+  useMotionTemplate,
+  useMotionValue,
+  useReducedMotion,
+} from "motion/react";
+
+const EASE_OUT = [0.22, 1, 0.36, 1] as const;
+
+const PILL_SPRING = {
+  type: "spring" as const,
+  stiffness: 420,
+  damping: 34,
+  mass: 0.85,
+};
+
+const HOVER_SPRING = {
+  type: "spring" as const,
+  stiffness: 480,
+  damping: 36,
+  mass: 0.7,
+};
+
+function cx(...classes: Array<string | false | null | undefined>) {
+  return classes.filter(Boolean).join(" ");
+}
+
+/* -------------------------------------------------------------------------- */
+/* Inline Duotone App Icons (with subtle state-aware SVG choreography)        */
+/* -------------------------------------------------------------------------- */
+
+function HomeDuotoneIcon({ active }: { active: boolean }) {
+  return (
+    <svg
+      viewBox="0 0 20 20"
+      fill="none"
+      aria-hidden="true"
+      focusable="false"
+      className="h-[18px] w-[18px]"
+    >
+      <path
+        d="M3.5 9.15L10 3.75L16.5 9.15V15.25C16.5 16.08 15.83 16.75 15 16.75H5C4.17 16.75 3.5 16.08 3.5 15.25V9.15Z"
+        fill="currentColor"
+        fillOpacity={active ? 0.18 : 0.06}
+        className="transition-[fill-opacity] duration-250"
+      />
+      <path
+        d="M3.5 9.15L10 3.75L16.5 9.15V15.25C16.5 16.08 15.83 16.75 15 16.75H5C4.17 16.75 3.5 16.08 3.5 15.25V9.15Z"
+        stroke="currentColor"
+        strokeWidth="1.5"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+      <path
+        d="M8.25 16.75V12.6C8.25 12.05 8.7 11.6 9.25 11.6H10.75C11.3 11.6 11.75 12.05 11.75 12.6V16.75"
+        stroke="currentColor"
+        strokeWidth="1.45"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
+
+function ExploreDuotoneIcon({ active }: { active: boolean }) {
+  return (
+    <svg
+      viewBox="0 0 20 20"
+      fill="none"
+      aria-hidden="true"
+      focusable="false"
+      className="h-[18px] w-[18px]"
+    >
+      <circle
+        cx="10"
+        cy="10"
+        r="7.25"
+        fill="currentColor"
+        fillOpacity={active ? 0.14 : 0.05}
+        stroke="currentColor"
+        strokeWidth="1.5"
+        className="transition-[fill-opacity] duration-250"
+      />
+      <path
+        d="M12.95 7.05L11.2 11.2L7.05 12.95L8.8 8.8L12.95 7.05Z"
+        fill="currentColor"
+        fillOpacity={active ? 0.35 : 0.12}
+        stroke="currentColor"
+        strokeWidth="1.35"
+        strokeLinejoin="round"
+        style={{
+          transformOrigin: "10px 10px",
+          transform: active ? "rotate(18deg)" : "rotate(0deg)",
+        }}
+        className="transition-[transform,fill-opacity] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]"
+      />
+    </svg>
+  );
+}
+
+function ProjectsDuotoneIcon({ active }: { active: boolean }) {
+  return (
+    <svg
+      viewBox="0 0 20 20"
+      fill="none"
+      aria-hidden="true"
+      focusable="false"
+      className="h-[18px] w-[18px]"
+    >
+      <path
+        d="M10 3.25L16.5 6.85L10 10.45L3.5 6.85L10 3.25Z"
+        fill="currentColor"
+        fillOpacity={active ? 0.22 : 0.08}
+        stroke="currentColor"
+        strokeWidth="1.5"
+        strokeLinejoin="round"
+        style={{ transform: active ? "translateY(-0.5px)" : "translateY(0)" }}
+        className="transition-[transform,fill-opacity] duration-250 ease-[cubic-bezier(0.22,1,0.36,1)]"
+      />
+      <path
+        d="M3.5 10.25L10 13.85L16.5 10.25"
+        stroke="currentColor"
+        strokeWidth="1.5"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+      <path
+        d="M3.5 13.5L10 17.1L16.5 13.5"
+        stroke="currentColor"
+        strokeWidth="1.5"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        style={{ transform: active ? "translateY(0.5px)" : "translateY(0)" }}
+        className="transition-transform duration-250 ease-[cubic-bezier(0.22,1,0.36,1)]"
+      />
+    </svg>
+  );
+}
+
+function InboxDuotoneIcon({ active }: { active: boolean }) {
+  return (
+    <svg
+      viewBox="0 0 20 20"
+      fill="none"
+      aria-hidden="true"
+      focusable="false"
+      className="h-[18px] w-[18px]"
+    >
+      <path
+        d="M3.25 11.25H6.85L8 12.95H12L13.15 11.25H16.75V14C16.75 15.24 15.74 16.25 14.5 16.25H5.5C4.26 16.25 3.25 15.24 3.25 14V11.25Z"
+        fill="currentColor"
+        fillOpacity={active ? 0.22 : 0.08}
+        className="transition-[fill-opacity] duration-250"
+      />
+      <rect
+        x="3.25"
+        y="3.75"
+        width="13.5"
+        height="12.5"
+        rx="2.5"
+        stroke="currentColor"
+        strokeWidth="1.5"
+      />
+      <path
+        d="M3.5 11.25H6.85L8 12.95H12L13.15 11.25H16.5"
+        stroke="currentColor"
+        strokeWidth="1.5"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
+
+function SavedDuotoneIcon({ active }: { active: boolean }) {
+  return (
+    <svg
+      viewBox="0 0 20 20"
+      fill="none"
+      aria-hidden="true"
+      focusable="false"
+      className="h-[18px] w-[18px]"
+    >
+      <path
+        d="M5.5 4.25C5.5 3.28 6.28 2.5 7.25 2.5H12.75C13.72 2.5 14.5 3.28 14.5 4.25V16.85C14.5 17.4 13.88 17.71 13.45 17.38L10.35 15.02Q10 14.75 9.65 15.02L6.55 17.38C6.12 17.71 5.5 17.4 5.5 16.85V4.25Z"
+        fill="currentColor"
+        fillOpacity={active ? 0.22 : 0.07}
+        stroke="currentColor"
+        strokeWidth="1.5"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        className="transition-[fill-opacity] duration-250"
+      />
+      <path
+        d="M7.75 5.5H12.25"
+        stroke="currentColor"
+        strokeOpacity={active ? 0.65 : 0.35}
+        strokeWidth="1.25"
+        strokeLinecap="round"
+        className="transition-[stroke-opacity] duration-250"
+      />
+    </svg>
+  );
+}
+
+function SlidersDuotoneIcon({ active }: { active: boolean }) {
+  return (
+    <svg
+      viewBox="0 0 20 20"
+      fill="none"
+      aria-hidden="true"
+      focusable="false"
+      className="h-[18px] w-[18px]"
+    >
+      <path
+        d="M3.5 6.5H16.5M3.5 13.5H16.5"
+        stroke="currentColor"
+        strokeWidth="1.5"
+        strokeLinecap="round"
+      />
+      <g
+        style={{ transform: active ? "translateX(4.5px)" : "translateX(0px)" }}
+        className="transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]"
+      >
+        <circle
+          cx="7.75"
+          cy="6.5"
+          r="2.25"
+          fill="var(--app-dock-knob-bg, #ffffff)"
+        />
+        <circle
+          cx="7.75"
+          cy="6.5"
+          r="2.25"
+          fill="currentColor"
+          fillOpacity={active ? 0.22 : 0.08}
+          stroke="currentColor"
+          strokeWidth="1.5"
+        />
+      </g>
+      <g
+        style={{ transform: active ? "translateX(-4.5px)" : "translateX(0px)" }}
+        className="transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]"
+      >
+        <circle
+          cx="12.25"
+          cy="13.5"
+          r="2.25"
+          fill="var(--app-dock-knob-bg, #ffffff)"
+        />
+        <circle
+          cx="12.25"
+          cy="13.5"
+          r="2.25"
+          fill="currentColor"
+          fillOpacity={active ? 0.22 : 0.08}
+          stroke="currentColor"
+          strokeWidth="1.5"
+        />
+      </g>
+    </svg>
+  );
+}
+
+/* -------------------------------------------------------------------------- */
+/* Types & Defaults                                                           */
+/* -------------------------------------------------------------------------- */
+
+export type AppDockItem = Readonly<{
+  id: string;
+  title: string;
+  icon: ReactNode | ((state: { active: boolean }) => ReactNode);
+  href?: string;
+  /** Optional subtle hairline separator rendered before this item. */
+  dividerBefore?: boolean;
+  onSelect?: () => void;
+}>;
+
+export type AppDockProps = Readonly<
+  {
+    /** Dock items to display (defaults to 6 handcrafted duotone app items). */
+    items?: readonly AppDockItem[];
+    /** Controlled active item id. */
+    activeId?: string;
+    /** Initial active item id for uncontrolled usage (defaults to first item). */
+    defaultActiveId?: string;
+    /** Fires when a dock item is selected. */
+    onActiveChange?: (id: string) => void;
+    /** Keep the active item expanded with its inline label (default: true). */
+    expandActive?: boolean;
+    /** Additional classes applied to the floating dock bar. */
+    dockClassName?: string;
+  } & Omit<ComponentPropsWithoutRef<"div">, "children">
+>;
+
+const DEFAULT_ITEMS: readonly AppDockItem[] = [
+  {
+    id: "home",
+    title: "Home",
+    icon: ({ active }) => <HomeDuotoneIcon active={active} />,
+  },
+  {
+    id: "explore",
+    title: "Explore",
+    icon: ({ active }) => <ExploreDuotoneIcon active={active} />,
+  },
+  {
+    id: "projects",
+    title: "Projects",
+    icon: ({ active }) => <ProjectsDuotoneIcon active={active} />,
+  },
+  {
+    id: "inbox",
+    title: "Inbox",
+    icon: ({ active }) => <InboxDuotoneIcon active={active} />,
+  },
+  {
+    id: "saved",
+    title: "Saved",
+    icon: ({ active }) => <SavedDuotoneIcon active={active} />,
+  },
+  {
+    id: "settings",
+    title: "Settings",
+    dividerBefore: true,
+    icon: ({ active }) => <SlidersDuotoneIcon active={active} />,
+  },
+];
+
+/* -------------------------------------------------------------------------- */
+/* Dock Item Element                                                          */
+/* -------------------------------------------------------------------------- */
+
+interface DockActionProps {
+  item: AppDockItem;
+  isActive: boolean;
+  isHovered: boolean;
+  expandActive: boolean;
+  activePillId: string;
+  hoverPillId: string;
+  reducedMotion: boolean;
+  onSelect: () => void;
+  onHoverStart: () => void;
+  onFocusItem: () => void;
+  onKeyDown: (event: KeyboardEvent<HTMLElement>) => void;
+}
+
+function DockAction({
+  item,
+  isActive,
+  isHovered,
+  expandActive,
+  activePillId,
+  hoverPillId,
+  reducedMotion,
+  onSelect,
+  onHoverStart,
+  onFocusItem,
+  onKeyDown,
+}: DockActionProps) {
+  const showTooltip = isHovered && (!isActive || !expandActive);
+  const renderedIcon =
+    typeof item.icon === "function"
+      ? item.icon({ active: isActive })
+      : item.icon;
+
+  const content = (
+    <>
+      {/* Gliding hover surface behind inactive items */}
+      {isHovered && !isActive && (
+        <motion.span
+          layoutId={hoverPillId}
+          aria-hidden="true"
+          transition={reducedMotion ? { duration: 0.1 } : HOVER_SPRING}
+          className="pointer-events-none absolute inset-0 rounded-[13px] bg-black/[0.045] dark:bg-white/[0.07]"
+        />
+      )}
+
+      {/* Lifted ceramic active surface gliding between selected destinations */}
+      {isActive && (
+        <motion.span
+          layoutId={activePillId}
+          aria-hidden="true"
+          transition={reducedMotion ? { duration: 0.12 } : PILL_SPRING}
+          className="pointer-events-none absolute inset-0 rounded-[13px] bg-white shadow-[0_2px_8px_-2px_rgba(24,24,27,0.12),0_1px_2px_rgba(24,24,27,0.06),inset_0_1px_0_rgba(255,255,255,0.95)] dark:bg-neutral-800 dark:shadow-[0_2px_10px_-2px_rgba(0,0,0,0.45),inset_0_1px_0_rgba(255,255,255,0.1)]"
+        />
+      )}
+
+      {/* Floating dark tooltip on hover for collapsed items */}
+      <AnimatePresence>
+        {showTooltip && (
+          <motion.span
+            initial={
+              reducedMotion
+                ? { opacity: 1, y: 0, x: "-50%" }
+                : { opacity: 0, y: 5, x: "-50%" }
+            }
+            animate={{ opacity: 1, y: 0, x: "-50%" }}
+            exit={reducedMotion ? undefined : { opacity: 0, y: 3, x: "-50%" }}
+            transition={{ duration: 0.15, ease: EASE_OUT }}
+            className="pointer-events-none absolute -top-9 left-1/2 z-30 block w-fit rounded-[7px] bg-neutral-950 px-2.5 py-1 text-[11px] leading-none font-medium tracking-[-0.01em] whitespace-nowrap text-white shadow-[0_6px_16px_-4px_rgba(0,0,0,0.32)] dark:bg-white dark:text-neutral-950"
+          >
+            {item.title}
+          </motion.span>
+        )}
+      </AnimatePresence>
+
+      {/* Foreground icon + smoothly expanding inline label */}
+      <span
+        className={cx(
+          "relative z-10 flex items-center justify-center px-2.5 transition-transform duration-150 group-active:translate-y-[0.5px]",
+          isActive && expandActive && "pr-3",
+        )}
+      >
+        <span
+          className={cx(
+            "flex shrink-0 items-center justify-center transition-colors duration-200",
+            isActive
+              ? "text-neutral-950 dark:text-white"
+              : "text-neutral-500 group-hover:text-neutral-800 dark:text-neutral-400 dark:group-hover:text-neutral-100",
+          )}
+        >
+          {renderedIcon}
+        </span>
+
+        {expandActive && (
+          <motion.span
+            initial={false}
+            animate={{
+              width: isActive ? "auto" : 0,
+              opacity: isActive ? 1 : 0,
+            }}
+            transition={{
+              width: {
+                duration: reducedMotion ? 0 : 0.28,
+                ease: EASE_OUT,
+              },
+              opacity: {
+                duration: reducedMotion ? 0 : isActive ? 0.2 : 0.1,
+                delay: reducedMotion ? 0 : isActive ? 0.05 : 0,
+              },
+            }}
+            aria-hidden={!isActive}
+            className="inline-flex overflow-hidden"
+          >
+            <span className="pl-2 text-[13px] leading-none font-medium tracking-[-0.015em] whitespace-nowrap text-neutral-900 dark:text-neutral-50">
+              {item.title}
+            </span>
+          </motion.span>
+        )}
+      </span>
+    </>
+  );
+
+  const sharedClassName =
+    "group relative flex h-10 min-w-10 cursor-pointer items-center justify-center rounded-[13px] outline-none select-none focus-visible:ring-2 focus-visible:ring-neutral-900/20 focus-visible:ring-offset-1 dark:focus-visible:ring-white/25";
+
+  const isRealLink = Boolean(item.href && item.href !== "#");
+
+  if (isRealLink && item.href) {
+    return (
+      <Link
+        href={item.href}
+        data-dock-item={item.id}
+        aria-label={item.title}
+        aria-current={isActive ? "page" : undefined}
+        onClick={onSelect}
+        onMouseEnter={onHoverStart}
+        onFocus={onFocusItem}
+        onKeyDown={onKeyDown}
+        className={sharedClassName}
+      >
+        {content}
+      </Link>
+    );
+  }
+
+  return (
+    <button
+      type="button"
+      data-dock-item={item.id}
+      aria-label={item.title}
+      aria-current={isActive ? "page" : undefined}
+      onClick={onSelect}
+      onMouseEnter={onHoverStart}
+      onFocus={onFocusItem}
+      onKeyDown={onKeyDown}
+      className={cx(sharedClassName, "border-0 bg-transparent p-0")}
+    >
+      {content}
+    </button>
+  );
+}
+
+/* -------------------------------------------------------------------------- */
+/* AppDock Component                                                          */
+/* -------------------------------------------------------------------------- */
+
+export const AppDock = forwardRef<HTMLDivElement, AppDockProps>(
+  (
+    {
+      className,
+      dockClassName,
+      items = DEFAULT_ITEMS,
+      activeId: controlledActiveId,
+      defaultActiveId,
+      onActiveChange,
+      expandActive = true,
+      ...props
+    },
+    ref,
+  ) => {
+    const [uncontrolledActiveId, setUncontrolledActiveId] = useState<string>(
+      () => defaultActiveId ?? items[0]?.id ?? "",
+    );
+    const [hoveredId, setHoveredId] = useState<string | null>(null);
+
+    const isControlled = controlledActiveId !== undefined;
+    const activeId = isControlled ? controlledActiveId : uncontrolledActiveId;
+
+    const navRef = useRef<HTMLElement | null>(null);
+    const reducedMotion = Boolean(useReducedMotion());
+
+    const rawId = useId();
+    const safeId = rawId.replace(/[^a-zA-Z0-9_-]/g, "");
+    const activePillId = `app-dock-active-${safeId}`;
+    const hoverPillId = `app-dock-hover-${safeId}`;
+
+    // GPU-only top-edge specular sheen tracking cursor X across the dock
+    const pointerX = useMotionValue(-160);
+    const sheenOpacity = useMotionValue(0);
+    const topSheen = useMotionTemplate`radial-gradient(110px circle at ${pointerX}px 0px, rgba(255,255,255,0.95), transparent 72%)`;
+
+    const handleNavMouseMove = useCallback(
+      (event: MouseEvent<HTMLElement>) => {
+        if (reducedMotion || !navRef.current) return;
+        const rect = navRef.current.getBoundingClientRect();
+        pointerX.set(event.clientX - rect.left);
+        sheenOpacity.set(1);
+      },
+      [pointerX, reducedMotion, sheenOpacity],
+    );
+
+    const handleNavMouseLeave = useCallback(() => {
+      setHoveredId(null);
+      sheenOpacity.set(0);
+    }, [sheenOpacity]);
+
+    const handleSelect = useCallback(
+      (item: AppDockItem) => {
+        if (!isControlled) {
+          setUncontrolledActiveId(item.id);
+        }
+        onActiveChange?.(item.id);
+        item.onSelect?.();
+      },
+      [isControlled, onActiveChange],
+    );
+
+    const handleItemKeyDown = useCallback(
+      (event: KeyboardEvent<HTMLElement>, index: number) => {
+        let nextIndex: number | null = null;
+
+        if (event.key === "ArrowRight") {
+          nextIndex = (index + 1) % items.length;
+        } else if (event.key === "ArrowLeft") {
+          nextIndex = (index - 1 + items.length) % items.length;
+        } else if (event.key === "Home") {
+          nextIndex = 0;
+        } else if (event.key === "End") {
+          nextIndex = items.length - 1;
+        }
+
+        if (nextIndex !== null) {
+          event.preventDefault();
+          const nextItem = items[nextIndex];
+          if (!nextItem) return;
+          const el = navRef.current?.querySelector<HTMLElement>(
+            `[data-dock-item="${nextItem.id}"]`,
+          );
+          el?.focus();
+        }
+      },
+      [items],
+    );
+
+    return (
+      <div
+        ref={ref}
+        data-slot="app-dock"
+        className={cx("relative overflow-visible pt-10 font-sans", className)}
+        {...props}
+      >
+        <LayoutGroup id={`app-dock-group-${safeId}`}>
+          <motion.nav
+            ref={navRef}
+            layout={!reducedMotion}
+            transition={{
+              layout: { duration: reducedMotion ? 0 : 0.28, ease: EASE_OUT },
+            }}
+            aria-label="App navigation"
+            onMouseMove={handleNavMouseMove}
+            onMouseLeave={handleNavMouseLeave}
+            onBlur={(event) => {
+              if (!navRef.current?.contains(event.relatedTarget as Node)) {
+                setHoveredId(null);
+              }
+            }}
+            style={
+              {
+                "--app-dock-knob-bg": "#ffffff",
+              } as React.CSSProperties
+            }
+            className={cx(
+              "relative mx-auto flex w-fit items-center gap-1 rounded-[18px] bg-[#F2F1EC]/92 p-1.5 backdrop-blur-2xl",
+              "shadow-[0_18px_40px_-14px_rgba(24,24,27,0.14),0_4px_12px_-3px_rgba(24,24,27,0.06),inset_0_1px_0_rgba(255,255,255,0.9),inset_0_-1px_2px_rgba(24,24,27,0.04)]",
+              "dark:bg-neutral-900/90 dark:shadow-[0_20px_42px_-12px_rgba(0,0,0,0.6),inset_0_1px_0_rgba(255,255,255,0.1)] dark:[--app-dock-knob-bg:#262626]",
+              dockClassName,
+            )}
+          >
+            {/* Cursor-tracking specular light along the top rim */}
+            <motion.span
+              aria-hidden="true"
+              style={{ background: topSheen, opacity: sheenOpacity }}
+              className="pointer-events-none absolute inset-x-3 top-0 h-[1.5px] rounded-full transition-opacity duration-300"
+            />
+
+            {items.map((item, index) => {
+              const isActive = item.id === activeId;
+              const isHovered = item.id === hoveredId;
+
+              return (
+                <div key={item.id} className="flex items-center">
+                  {item.dividerBefore && index > 0 && (
+                    <span
+                      aria-hidden="true"
+                      className="mx-1.5 h-5 w-px rounded-full bg-neutral-900/10 dark:bg-white/10"
+                    />
+                  )}
+                  <DockAction
+                    item={item}
+                    isActive={isActive}
+                    isHovered={isHovered}
+                    expandActive={expandActive}
+                    activePillId={activePillId}
+                    hoverPillId={hoverPillId}
+                    reducedMotion={reducedMotion}
+                    onSelect={() => handleSelect(item)}
+                    onHoverStart={() => setHoveredId(item.id)}
+                    onFocusItem={() => setHoveredId(item.id)}
+                    onKeyDown={(e) => handleItemKeyDown(e, index)}
+                  />
+                </div>
+              );
+            })}
+          </motion.nav>
+        </LayoutGroup>
+      </div>
+    );
+  },
+);
+
+AppDock.displayName = "AppDock";
+
+cobobox input for customer, supplier, product searches: 
+
+"use client";
+
+import {
+  forwardRef,
+  useCallback,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ChangeEvent,
+  type ClipboardEvent,
+  type ComponentPropsWithoutRef,
+  type KeyboardEvent,
+  type MutableRefObject,
+  type Ref,
+  type SVGProps,
+} from "react";
+import { AnimatePresence, motion, useReducedMotion } from "motion/react";
+
+import { cn } from "@/lib/cn";
+
+const EASE_OUT = [0.22, 1, 0.36, 1] as const;
+
+const AUTOFILL_CLEAR =
+  "[&:-webkit-autofill]:[-webkit-background-clip:text] [&:-webkit-autofill:hover]:[-webkit-background-clip:text] [&:-webkit-autofill:focus]:[-webkit-background-clip:text] [&:-webkit-autofill]:[-webkit-text-fill-color:#171717] [&:-webkit-autofill]:[box-shadow:none] [&:-webkit-autofill]:caret-neutral-900 [&:-webkit-autofill]:[transition:background-color_999999s_ease-in-out_0s]";
+
+const GOOEY = {
+  blur: 6,
+  matrix: "1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  0 0 0 26 -12",
+  filterPad: 44,
+  detachGap: 10,
+  dropInset: 4,
+  rawTriggerRadius: 8,
+  visualTriggerRadius: 12,
+  rawPanelRadius: 10,
+  visualPanelRadius: 14,
+} as const;
+
+const SPRINGS = {
+  detachOpen: {
+    type: "spring" as const,
+    stiffness: 300,
+    damping: 22,
+    mass: 0.88,
+  },
+  detachClose: {
+    type: "spring" as const,
+    stiffness: 430,
+    damping: 33,
+    mass: 0.78,
+  },
+  hoverPill: {
+    type: "spring" as const,
+    stiffness: 490,
+    damping: 36,
+    mass: 0.66,
+  },
+  contentEnter: { duration: 0.2, delay: 0.05, ease: EASE_OUT },
+  contentExit: { duration: 0.1, ease: [0.4, 0, 1, 1] as const },
+};
+
+function SearchDuotoneIcon(props: SVGProps<SVGSVGElement>) {
+  return (
+    <svg
+      viewBox="0 0 18 18"
+      fill="none"
+      aria-hidden="true"
+      focusable="false"
+      {...props}
+    >
+      <circle
+        cx="8.25"
+        cy="8.25"
+        r="5"
+        fill="currentColor"
+        fillOpacity="0.14"
+        stroke="currentColor"
+        strokeWidth="1.45"
+      />
+      <path
+        d="M12.1 12.1L15.25 15.25"
+        stroke="currentColor"
+        strokeWidth="1.55"
+        strokeLinecap="round"
+      />
+    </svg>
+  );
+}
+
+function ChevronDownDuotoneIcon(props: SVGProps<SVGSVGElement>) {
+  return (
+    <svg
+      viewBox="0 0 16 16"
+      fill="none"
+      aria-hidden="true"
+      focusable="false"
+      {...props}
+    >
+      <circle cx="8" cy="8" r="6" fill="currentColor" fillOpacity="0.08" />
+      <path
+        d="M5.25 6.85L8 9.6L10.75 6.85"
+        stroke="currentColor"
+        strokeWidth="1.45"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
+
+function ClearDuotoneIcon(props: SVGProps<SVGSVGElement>) {
+  return (
+    <svg
+      viewBox="0 0 16 16"
+      fill="none"
+      aria-hidden="true"
+      focusable="false"
+      {...props}
+    >
+      <circle cx="8" cy="8" r="6" fill="currentColor" fillOpacity="0.1" />
+      <path
+        d="M5.85 5.85L10.15 10.15M10.15 5.85L5.85 10.15"
+        stroke="currentColor"
+        strokeWidth="1.45"
+        strokeLinecap="round"
+      />
+    </svg>
+  );
+}
+
+function AnimatedCheckIcon({
+  checked,
+  reducedMotion,
+  className,
+}: {
+  checked: boolean;
+  reducedMotion: boolean;
+  className?: string;
+}) {
+  return (
+    <svg
+      viewBox="0 0 14 14"
+      fill="none"
+      aria-hidden="true"
+      focusable="false"
+      className={className}
+    >
+      <motion.path
+        d="M3 7.35L5.65 10L11 4.35"
+        stroke="currentColor"
+        strokeWidth="1.75"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        initial={false}
+        animate={{ pathLength: checked ? 1 : 0, opacity: checked ? 1 : 0 }}
+        transition={{ duration: reducedMotion ? 0 : 0.22, ease: EASE_OUT }}
+      />
+    </svg>
+  );
+}
+
+function AlertDuotoneIcon(props: SVGProps<SVGSVGElement>) {
+  return (
+    <svg
+      viewBox="0 0 16 16"
+      fill="none"
+      aria-hidden="true"
+      focusable="false"
+      {...props}
+    >
+      <circle
+        cx="8"
+        cy="8"
+        r="6.25"
+        fill="currentColor"
+        fillOpacity="0.16"
+        stroke="currentColor"
+        strokeWidth="1.25"
+      />
+      <path
+        d="M8 5.1V8.35"
+        stroke="currentColor"
+        strokeWidth="1.4"
+        strokeLinecap="round"
+      />
+      <circle cx="8" cy="10.75" r="0.8" fill="currentColor" />
+    </svg>
+  );
+}
+
+export type ComboboxFieldOption = Readonly<{
+  value: string;
+  label: string;
+  disabled?: boolean;
+}>;
+
+export type ComboboxFieldInputProps = Readonly<
+  {
+    label?: string;
+    hint?: string;
+    error?: boolean;
+    errorMessage?: string;
+    placeholder?: string;
+    emptyMessage?: string;
+    options?: readonly ComboboxFieldOption[];
+    containerClassName?: string;
+    name?: string;
+    onValueChange?: (value: string) => void;
+  } & Omit<
+    ComponentPropsWithoutRef<"input">,
+    "size" | "type" | "value" | "defaultValue" | "onChange" | "role"
+  >
+> & {
+  value?: string;
+  defaultValue?: string;
+  onChange?: (event: ChangeEvent<HTMLInputElement>) => void;
+};
+
+const DEFAULT_OPTIONS: readonly ComboboxFieldOption[] = [
+  { value: "react", label: "React" },
+  { value: "vue", label: "Vue" },
+  { value: "svelte", label: "Svelte" },
+  { value: "angular", label: "Angular" },
+  { value: "solid", label: "Solid" },
+  { value: "next", label: "Next.js" },
+];
+
+function mergeRefs<T>(...refs: Array<Ref<T> | undefined>) {
+  return (node: T | null) => {
+    for (const ref of refs) {
+      if (!ref) continue;
+      if (typeof ref === "function") ref(node);
+      else (ref as MutableRefObject<T | null>).current = node;
+    }
+  };
+}
+
+function findNextEnabledIndex(
+  options: readonly ComboboxFieldOption[],
+  start: number,
+  direction: 1 | -1,
+): number {
+  const count = options.length;
+  if (count === 0) return -1;
+  for (let step = 1; step <= count; step += 1) {
+    const index = (start + direction * step + count) % count;
+    if (!options[index]?.disabled) return index;
+  }
+  return -1;
+}
+
+export const ComboboxFieldInput = forwardRef<
+  HTMLInputElement,
+  ComboboxFieldInputProps
+>(function ComboboxFieldInput(
+  {
+    className,
+    containerClassName,
+    id,
+    label = "Framework",
+    hint,
+    error = false,
+    errorMessage = "Select a valid option.",
+    placeholder = "Search frameworks…",
+    emptyMessage = "No results found.",
+    options = DEFAULT_OPTIONS,
+    disabled,
+    required,
+    name,
+    value,
+    defaultValue = "",
+    onChange,
+    onValueChange,
+    onFocus,
+    onBlur,
+    onPaste,
+    onKeyDown,
+    ...props
+  },
+  ref,
+) {
+  const generatedId = useId();
+  const fieldId = id ?? generatedId;
+  const safeId = fieldId.replace(/[^a-zA-Z0-9_-]/g, "");
+  const filterId = `combo-goo-${safeId}`;
+  const listboxId = `${fieldId}-listbox`;
+  const pillLayoutId = `combo-pill-${safeId}`;
+  const hintId = `${fieldId}-hint`;
+  const errorId = `${fieldId}-error`;
+  const reducedMotion = Boolean(useReducedMotion());
+
+  const rootRef = useRef<HTMLDivElement | null>(null);
+  const triggerWrapRef = useRef<HTMLDivElement | null>(null);
+  const inputRef = useRef<HTMLInputElement | null>(null);
+  const panelRef = useRef<HTMLDivElement | null>(null);
+  const blurTimerRef = useRef<number | null>(null);
+
+  const isControlled = value !== undefined;
+  const [internalValue, setInternalValue] = useState(String(defaultValue));
+  const [query, setQuery] = useState("");
+  const [open, setOpen] = useState(false);
+  const [highlighted, setHighlighted] = useState(-1);
+  const [touched, setTouched] = useState(false);
+  const [pasteKey, setPasteKey] = useState(0);
+  const [shakeKey, setShakeKey] = useState(0);
+
+  const [triggerSize, setTriggerSize] = useState({ width: 320, height: 44 });
+  const [panelHeight, setPanelHeight] = useState(232);
+
+  const currentValue = isControlled ? String(value ?? "") : internalValue;
+  const selectedOption = options.find((o) => o.value === currentValue);
+
+  const filtered = useMemo(() => {
+    const normalized = query.trim().toLowerCase();
+    if (!normalized) return options;
+    return options.filter((o) => o.label.toLowerCase().includes(normalized));
+  }, [options, query]);
+
+  const displayValue = open ? query : (selectedOption?.label ?? query);
+  const hasError = error || Boolean(required && touched && !currentValue);
+
+  useLayoutEffect(() => {
+    const triggerEl = triggerWrapRef.current;
+    const panelEl = panelRef.current;
+    if (!triggerEl && !panelEl) return;
+
+    const measure = () => {
+      if (triggerEl) {
+        const w = triggerEl.offsetWidth;
+        const h = triggerEl.offsetHeight;
+        if (w > 0 && h > 0) {
+          setTriggerSize((prev) =>
+            prev.width === w && prev.height === h
+              ? prev
+              : { width: w, height: h },
+          );
+        }
+      }
+      if (panelEl) {
+        const h = panelEl.offsetHeight;
+        if (h > 0) setPanelHeight((prev) => (prev === h ? prev : h));
+      }
+    };
+
+    measure();
+    const observer = new ResizeObserver(measure);
+    if (triggerEl) observer.observe(triggerEl);
+    if (panelEl) observer.observe(panelEl);
+    return () => observer.disconnect();
+  }, [filtered.length]);
+
+  const emitChange = useCallback(
+    (next: string) => {
+      if (!isControlled) setInternalValue(next);
+      onValueChange?.(next);
+      onChange?.({ target: { value: next } } as ChangeEvent<HTMLInputElement>);
+    },
+    [isControlled, onChange, onValueChange],
+  );
+
+  const close = useCallback(
+    (validate = false) => {
+      if (blurTimerRef.current !== null) {
+        window.clearTimeout(blurTimerRef.current);
+        blurTimerRef.current = null;
+      }
+      setOpen(false);
+      setHighlighted(-1);
+      setQuery(selectedOption?.label ?? "");
+      if (validate && required && !currentValue) {
+        setTouched(true);
+        setShakeKey((prev) => prev + 1);
+      }
+    },
+    [currentValue, required, selectedOption?.label],
+  );
+
+  const openList = useCallback(() => {
+    if (disabled) return;
+    setOpen(true);
+    setQuery("");
+    const idx = options.findIndex((o) => o.value === currentValue);
+    if (idx >= 0 && !options[idx]?.disabled) {
+      setHighlighted(idx);
+      return;
+    }
+    setHighlighted(options.findIndex((o) => !o.disabled));
+  }, [currentValue, disabled, options]);
+
+  const selectOption = useCallback(
+    (option: ComboboxFieldOption) => {
+      if (option.disabled) return;
+      emitChange(option.value);
+      setQuery(option.label);
+      setTouched(false);
+      setOpen(false);
+      setHighlighted(-1);
+    },
+    [emitChange],
+  );
+
+  useEffect(() => {
+    if (!open) return;
+    const onPointerDown = (e: PointerEvent) => {
+      if (!rootRef.current?.contains(e.target as Node)) close(true);
+    };
+    const onEscape = (e: globalThis.KeyboardEvent) => {
+      if (e.key === "Escape") {
+        close(false);
+        inputRef.current?.focus();
+      }
+    };
+    document.addEventListener("pointerdown", onPointerDown);
+    document.addEventListener("keydown", onEscape);
+    return () => {
+      document.removeEventListener("pointerdown", onPointerDown);
+      document.removeEventListener("keydown", onEscape);
+    };
+  }, [close, open]);
+
+  useEffect(() => {
+    inputRef.current?.setCustomValidity(
+      required && !currentValue ? errorMessage : "",
+    );
+  }, [currentValue, errorMessage, required]);
+
+  useEffect(() => {
+    return () => {
+      if (blurTimerRef.current !== null)
+        window.clearTimeout(blurTimerRef.current);
+    };
+  }, []);
+
+  const handleInputChange = useCallback(
+    (event: ChangeEvent<HTMLInputElement>) => {
+      const nextQuery = event.target.value;
+      setQuery(nextQuery);
+      setOpen(true);
+      const normalized = nextQuery.trim().toLowerCase();
+      const nextList = normalized
+        ? options.filter((o) => o.label.toLowerCase().includes(normalized))
+        : options;
+      setHighlighted(nextList.findIndex((o) => !o.disabled));
+      if (!nextQuery.trim()) emitChange("");
+    },
+    [emitChange, options],
+  );
+
+  const handlePaste = useCallback(
+    (event: ClipboardEvent<HTMLInputElement>) => {
+      setPasteKey((prev) => prev + 1);
+      onPaste?.(event);
+    },
+    [onPaste],
+  );
+
+  const handleClear = useCallback(() => {
+    emitChange("");
+    setQuery("");
+    setTouched(false);
+    inputRef.current?.focus();
+  }, [emitChange]);
+
+  const handleKeyDown = useCallback(
+    (event: KeyboardEvent<HTMLInputElement>) => {
+      onKeyDown?.(event);
+      if (event.defaultPrevented || disabled) return;
+
+      if (event.key === "ArrowDown") {
+        event.preventDefault();
+        if (!open) return openList();
+        const next = findNextEnabledIndex(
+          filtered,
+          highlighted < 0 ? -1 : highlighted,
+          1,
+        );
+        if (next >= 0) setHighlighted(next);
+      } else if (event.key === "ArrowUp") {
+        event.preventDefault();
+        if (!open) return openList();
+        const next = findNextEnabledIndex(
+          filtered,
+          highlighted < 0 ? filtered.length : highlighted,
+          -1,
+        );
+        if (next >= 0) setHighlighted(next);
+      } else if (event.key === "Enter" && open && highlighted >= 0) {
+        event.preventDefault();
+        const opt = filtered[highlighted];
+        if (opt) selectOption(opt);
+      } else if (event.key === "Escape" && open) {
+        event.preventDefault();
+        close(false);
+      }
+    },
+    [
+      close,
+      disabled,
+      filtered,
+      highlighted,
+      onKeyDown,
+      open,
+      openList,
+      selectOption,
+    ],
+  );
+
+  const {
+    blur,
+    matrix,
+    filterPad,
+    detachGap,
+    dropInset,
+    rawTriggerRadius,
+    visualTriggerRadius,
+    rawPanelRadius,
+    visualPanelRadius,
+  } = GOOEY;
+
+  const openOffset = triggerSize.height + detachGap;
+  const dropW = Math.max(24, triggerSize.width - dropInset * 2);
+  const dropH = Math.max(20, triggerSize.height - dropInset * 2);
+  const dropletTransition = reducedMotion
+    ? { duration: 0.14, ease: "easeOut" as const }
+    : open
+      ? SPRINGS.detachOpen
+      : SPRINGS.detachClose;
+
+  return (
+    <div
+      ref={rootRef}
+      data-slot="combobox-field-input"
+      data-error={hasError || undefined}
+      data-open={open || undefined}
+      className={cn(
+        "relative w-full max-w-sm font-sans select-none",
+        open ? "z-30" : "z-10",
+        containerClassName,
+      )}
+    >
+      {name ? (
+        <input
+          type="hidden"
+          name={name}
+          value={currentValue}
+          disabled={disabled}
+          readOnly
+        />
+      ) : null}
+
+      <label
+        htmlFor={fieldId}
+        className="mb-1.5 block text-[13px] font-medium tracking-[-0.01em] text-neutral-800"
+      >
+        {label}
+        {required ? (
+          <span className="ml-0.5 text-red-500" aria-hidden="true">
+            *
+          </span>
+        ) : null}
+      </label>
+
+      <motion.div
+        animate={
+          !reducedMotion && hasError && shakeKey > 0
+            ? { x: [0, -4, 3.5, -2, 0] }
+            : { x: 0 }
+        }
+        transition={{ duration: 0.28, ease: EASE_OUT }}
+        className="relative"
+      >
+        <svg
+          aria-hidden="true"
+          className="pointer-events-none absolute h-0 w-0 overflow-hidden"
+        >
+          <defs>
+            <filter
+              id={filterId}
+              x="-15%"
+              y="-15%"
+              width="130%"
+              height="130%"
+              colorInterpolationFilters="sRGB"
+            >
+              <feGaussianBlur
+                in="SourceGraphic"
+                stdDeviation={blur}
+                result="blur"
+              />
+              <feColorMatrix
+                in="blur"
+                mode="matrix"
+                values={matrix}
+                result="goo"
+              />
+            </filter>
+          </defs>
+        </svg>
+
+        {/* Filtered Borderless Liquid Layer (z-10) */}
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute z-10 [filter:drop-shadow(0_16px_34px_rgba(15,23,42,0.085))_drop-shadow(0_3px_8px_rgba(15,23,42,0.045))_drop-shadow(0_1px_2px_rgba(15,23,42,0.03))]"
+          style={{
+            top: -filterPad,
+            left: -filterPad,
+            width: triggerSize.width + filterPad * 2,
+            height: openOffset + panelHeight + filterPad * 2,
+          }}
+        >
+          <div
+            className="relative h-full w-full"
+            style={{ filter: reducedMotion ? undefined : `url(#${filterId})` }}
+          >
+            <div
+              className={cn(
+                "absolute transition-colors duration-200",
+                hasError ? "bg-red-50" : open ? "bg-white" : "bg-[#F5F4F0]",
+              )}
+              style={{
+                top: filterPad,
+                left: filterPad,
+                width: triggerSize.width,
+                height: triggerSize.height,
+                borderRadius: reducedMotion
+                  ? visualTriggerRadius
+                  : rawTriggerRadius,
+              }}
+            />
+
+            <motion.div
+              initial={false}
+              animate={
+                open
+                  ? {
+                      x: 0,
+                      y: openOffset,
+                      width: triggerSize.width,
+                      height: panelHeight,
+                      borderRadius: reducedMotion
+                        ? visualPanelRadius
+                        : rawPanelRadius,
+                    }
+                  : {
+                      x: dropInset,
+                      y: dropInset,
+                      width: dropW,
+                      height: dropH,
+                      borderRadius: reducedMotion
+                        ? Math.max(6, visualTriggerRadius - 2)
+                        : Math.max(4, rawTriggerRadius - 2),
+                    }
+              }
+              transition={dropletTransition}
+              style={{
+                top: filterPad,
+                left: filterPad,
+                willChange: "transform, width, height",
+              }}
+              className="absolute bg-white"
+            />
+          </div>
+        </div>
+
+        {/* Crisp Unfiltered Combobox Input (z-20) */}
+        <div
+          ref={triggerWrapRef}
+          style={{ borderRadius: visualTriggerRadius }}
+          className={cn(
+            "relative z-20 flex h-11 w-full items-center overflow-hidden bg-transparent",
+            disabled && "opacity-55",
+          )}
+        >
+          {!reducedMotion && pasteKey > 0 && (
+            <motion.span
+              key={pasteKey}
+              aria-hidden="true"
+              initial={{ x: "-120%", opacity: 0 }}
+              animate={{ x: "220%", opacity: [0, 0.7, 0] }}
+              transition={{ duration: 0.42, ease: EASE_OUT }}
+              className="pointer-events-none absolute inset-y-0 left-0 w-20 -skew-x-20 bg-gradient-to-r from-transparent via-neutral-900/[0.06] to-transparent"
+            />
+          )}
+
+          <SearchDuotoneIcon
+            className={cn(
+              "pointer-events-none ml-3.5 h-4 w-4 shrink-0 transition-colors duration-200",
+              hasError
+                ? "text-red-500"
+                : open
+                  ? "text-neutral-900"
+                  : "text-neutral-400",
+            )}
+          />
+
+          <input
+            ref={mergeRefs(ref, inputRef)}
+            id={fieldId}
+            type="text"
+            role="combobox"
+            autoComplete="off"
+            disabled={disabled}
+            required={required}
+            value={displayValue}
+            placeholder={placeholder}
+            aria-autocomplete="list"
+            aria-expanded={open}
+            aria-controls={listboxId}
+            aria-activedescendant={
+              open && highlighted >= 0
+                ? `${listboxId}-option-${highlighted}`
+                : undefined
+            }
+            aria-invalid={hasError || undefined}
+            aria-describedby={hasError ? errorId : hint ? hintId : undefined}
+            onChange={handleInputChange}
+            onPaste={handlePaste}
+            onFocus={(e) => {
+              onFocus?.(e);
+              if (!disabled) openList();
+            }}
+            onBlur={(e) => {
+              onBlur?.(e);
+              if (e.defaultPrevented) return;
+              blurTimerRef.current = window.setTimeout(() => close(true), 120);
+            }}
+            onInvalid={(e) => {
+              e.preventDefault();
+              setTouched(true);
+              setShakeKey((prev) => prev + 1);
+              inputRef.current?.focus();
+            }}
+            onKeyDown={handleKeyDown}
+            className={cn(
+              "h-full min-w-0 flex-1 bg-transparent px-2.5 font-sans text-base text-neutral-900 outline-none placeholder:text-neutral-400 md:text-sm",
+              "disabled:cursor-not-allowed disabled:text-neutral-400",
+              AUTOFILL_CLEAR,
+              className,
+            )}
+            {...props}
+          />
+
+          <div className="mr-2.5 flex shrink-0 items-center gap-1">
+            <AnimatePresence initial={false}>
+              {(displayValue.length > 0 || currentValue.length > 0) &&
+              !disabled ? (
+                <motion.button
+                  key="clear"
+                  type="button"
+                  tabIndex={-1}
+                  aria-label="Clear selection"
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={handleClear}
+                  initial={
+                    reducedMotion ? false : { opacity: 0, filter: "blur(2px)" }
+                  }
+                  animate={{ opacity: 1, filter: "blur(0px)" }}
+                  exit={
+                    reducedMotion
+                      ? { opacity: 0 }
+                      : { opacity: 0, filter: "blur(2px)" }
+                  }
+                  transition={{ duration: 0.16, ease: EASE_OUT }}
+                  className="flex size-6 cursor-pointer items-center justify-center rounded-full text-neutral-400 transition-colors duration-150 hover:text-neutral-800 focus-visible:outline-none"
+                >
+                  <ClearDuotoneIcon className="h-4 w-4" />
+                </motion.button>
+              ) : null}
+            </AnimatePresence>
+
+            <ChevronDownDuotoneIcon
+              className={cn(
+                "pointer-events-none h-4 w-4 text-neutral-400 transition-transform duration-250 ease-[cubic-bezier(0.22,1,0.36,1)]",
+                open && "rotate-180 text-neutral-700",
+              )}
+            />
+          </div>
+        </div>
+
+        {/* Crisp Unfiltered Listbox Panel — Zero Scrollbar (z-20) */}
+        <motion.div
+          ref={panelRef}
+          aria-hidden={!open}
+          initial={false}
+          animate={
+            open
+              ? { opacity: 1, y: 0 }
+              : { opacity: 0, y: reducedMotion ? 0 : -5 }
+          }
+          transition={
+            open
+              ? reducedMotion
+                ? { duration: 0.12 }
+                : SPRINGS.contentEnter
+              : SPRINGS.contentExit
+          }
+          style={{
+            top: openOffset,
+            left: 0,
+            width: "100%",
+            borderRadius: visualPanelRadius,
+            pointerEvents: open ? "auto" : "none",
+          }}
+          className="absolute z-20 overflow-hidden p-1.5"
+        >
+          <ul
+            id={listboxId}
+            role="listbox"
+            aria-label={label}
+            onMouseLeave={() => setHighlighted(-1)}
+            className="flex [scrollbar-width:none] flex-col gap-0.5 overflow-hidden [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden"
+          >
+            {filtered.length === 0 ? (
+              <li className="px-3 py-2.5 text-[13px] text-neutral-400">
+                {emptyMessage}
+              </li>
+            ) : (
+              filtered.map((option, index) => {
+                const isSelected = option.value === currentValue;
+                const isHighlighted = open && index === highlighted;
+
+                return (
+                  <li
+                    key={option.value}
+                    id={`${listboxId}-option-${index}`}
+                    role="option"
+                    aria-selected={isSelected}
+                    aria-disabled={option.disabled || undefined}
+                    onMouseEnter={() => {
+                      if (!option.disabled) setHighlighted(index);
+                    }}
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => selectOption(option)}
+                    className={cn(
+                      "relative flex h-[36px] cursor-pointer items-center justify-between gap-2 rounded-[9px] px-3 text-[13.5px] tracking-[-0.01em] transition-colors duration-150",
+                      option.disabled && "cursor-not-allowed opacity-35",
+                      isSelected
+                        ? "font-medium text-neutral-950"
+                        : isHighlighted
+                          ? "text-neutral-950"
+                          : "text-neutral-600",
+                    )}
+                  >
+                    {isHighlighted && !option.disabled ? (
+                      <motion.span
+                        layoutId={pillLayoutId}
+                        aria-hidden="true"
+                        transition={
+                          reducedMotion ? { duration: 0.08 } : SPRINGS.hoverPill
+                        }
+                        className="pointer-events-none absolute inset-0 rounded-[9px] bg-neutral-900/[0.05]"
+                      />
+                    ) : null}
+
+                    <span className="relative z-10 truncate">
+                      {option.label}
+                    </span>
+
+                    <AnimatedCheckIcon
+                      checked={isSelected}
+                      reducedMotion={reducedMotion}
+                      className="relative z-10 h-3.5 w-3.5 shrink-0 text-neutral-900"
+                    />
+                  </li>
+                );
+              })
+            )}
+          </ul>
+        </motion.div>
+      </motion.div>
+
+      <AnimatePresence mode="wait" initial={false}>
+        {hasError ? (
+          <motion.p
+            key="error"
+            id={errorId}
+            role="alert"
+            initial={
+              reducedMotion ? false : { opacity: 0, y: -4, filter: "blur(2px)" }
+            }
+            animate={{ opacity: 1, y: 0, filter: "blur(0px)" }}
+            exit={
+              reducedMotion
+                ? { opacity: 0 }
+                : { opacity: 0, y: -3, filter: "blur(2px)" }
+            }
+            transition={{ duration: reducedMotion ? 0 : 0.2, ease: EASE_OUT }}
+            className="mt-1.5 flex items-center gap-1.5 text-[12px] text-red-600"
+          >
+            <AlertDuotoneIcon className="h-3.5 w-3.5 shrink-0" />
+            <span>{errorMessage}</span>
+          </motion.p>
+        ) : hint ? (
+          <motion.p
+            key="hint"
+            id={hintId}
+            initial={reducedMotion ? false : { opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.16 }}
+            className="mt-1.5 text-[12px] text-neutral-500"
+          >
+            {hint}
+          </motion.p>
+        ) : null}
+      </AnimatePresence>
+    </div>
+  );
+});
+
+ComboboxFieldInput.displayName = "ComboboxFieldInput";
+
+receipt design: 
+
+import { forwardRef, type ComponentPropsWithoutRef } from "react";
+
+import { cn } from "@/lib/cn";
+
+export type ThermalReceiptItem = Readonly<{
+  name: string;
+  price: string;
+}>;
+
+export type ThermalReceiptCardProps = Readonly<
+  {
+    storeName?: string;
+    storeAddress?: string;
+    orderId?: string;
+    date?: string;
+    items?: ThermalReceiptItem[];
+    subtotal?: string;
+    tax?: string;
+    total?: string;
+    footer?: string;
+  } & ComponentPropsWithoutRef<"div">
+>;
+
+const defaultItems: readonly ThermalReceiptItem[] = [
+  { name: "AppUI Pro (Monthly)", price: "₹999" },
+  { name: "Component Pack", price: "₹499" },
+  { name: "Priority Support", price: "₹299" },
+];
+
+// Production-ready Thermal Receipt component — styled with Tailwind CSS.
+export const ThermalReceiptCard = forwardRef<
+  HTMLDivElement,
+  ThermalReceiptCardProps
+>(
+  (
+    {
+      className,
+      storeName = "APPUI COMPONENTS",
+      storeAddress = "Park Street, Kolkata 700016",
+      orderId = "#AUI-2847",
+      date = "06 JUN 2026 · 14:32",
+      items = defaultItems,
+      subtotal = "₹1,797",
+      tax = "₹323",
+      total = "₹2,120",
+      footer = "Thank you for building with AppUI",
+      ...props
+    },
+    ref,
+  ) => (
+    <div
+      ref={ref}
+      data-slot="thermal-receipt-card"
+      className={cn("w-55 font-mono md:max-w-50", className)}
+      {...props}
+    >
+      <div className="relative bg-[#faf8f2] px-4 py-5 text-neutral-800 shadow-md">
+        <div
+          className="pointer-events-none absolute -top-2 right-0 left-0 h-2"
+          style={{
+            background:
+              "radial-gradient(circle at 8px 0, transparent 6px, #faf8f2 6px)",
+            backgroundSize: "16px 8px",
+          }}
+        />
+
+        <div data-slot="thermal-receipt-card-header" className="text-center">
+          <p className="text-[11px] font-bold tracking-[0.2em]">{storeName}</p>
+          <p className="mt-1 text-[8px] leading-snug text-neutral-500">
+            {storeAddress}
+          </p>
+          <p className="mt-2 text-[8px] text-neutral-400">
+            {orderId} · {date}
+          </p>
+        </div>
+
+        <div
+          data-slot="thermal-receipt-card-divider"
+          className="my-3 border-t border-dashed border-neutral-300"
+        />
+
+        <div data-slot="thermal-receipt-card-items" className="space-y-1.5">
+          {items.map((item) => (
+            <div
+              key={item.name}
+              className="flex justify-between gap-2 text-[9px]"
+            >
+              <span className="min-w-0 truncate">{item.name}</span>
+              <span className="shrink-0">{item.price}</span>
+            </div>
+          ))}
+        </div>
+
+        <div className="my-3 border-t border-dashed border-neutral-300" />
+
+        <div className="space-y-0.5 text-[9px]">
+          <div className="flex justify-between text-neutral-500">
+            <span>Subtotal</span>
+            <span>{subtotal}</span>
+          </div>
+          <div className="flex justify-between text-neutral-500">
+            <span>GST 18%</span>
+            <span>{tax}</span>
+          </div>
+          <div className="flex justify-between pt-1 text-[11px] font-bold">
+            <span>TOTAL</span>
+            <span>{total}</span>
+          </div>
+        </div>
+
+        <div className="mt-4 flex flex-col items-center gap-2">
+          <svg
+            width="36"
+            height="36"
+            viewBox="0 0 24 24"
+            fill="none"
+            className="text-neutral-700"
+            aria-hidden
+          >
+            <rect
+              x="3"
+              y="3"
+              width="7"
+              height="7"
+              rx="1.2"
+              fill="currentColor"
+              fillOpacity={0.16}
+              stroke="currentColor"
+              strokeWidth={1.75}
+            />
+            <rect
+              x="14"
+              y="3"
+              width="7"
+              height="7"
+              rx="1.2"
+              fill="currentColor"
+              fillOpacity={0.16}
+              stroke="currentColor"
+              strokeWidth={1.75}
+            />
+            <rect
+              x="3"
+              y="14"
+              width="7"
+              height="7"
+              rx="1.2"
+              fill="currentColor"
+              fillOpacity={0.16}
+              stroke="currentColor"
+              strokeWidth={1.75}
+            />
+            <path
+              d="M5.8 5.8h1.4v1.4H5.8zM16.8 5.8h1.4v1.4h-1.4zM5.8 16.8h1.4v1.4H5.8zM14 14h2.5v2.5H14zM18.5 14H21v2.5h-2.5zM14 18.5h2.5V21H14zM18.5 18.5H21V21h-2.5z"
+              fill="currentColor"
+            />
+          </svg>
+          <p className="text-center text-[7px] leading-snug text-neutral-400">
+            {footer}
+          </p>
+        </div>
+
+        <div
+          className="pointer-events-none absolute right-0 -bottom-2 left-0 h-2"
+          style={{
+            background:
+              "radial-gradient(circle at 8px 8px, transparent 6px, #faf8f2 6px)",
+            backgroundSize: "16px 8px",
+          }}
+        />
+      </div>
+    </div>
+  ),
+);
+
+ThermalReceiptCard.displayName = "ThermalReceiptCard";
+
+Date input:
+
+"use client";
+
+import {
+  forwardRef,
+  useCallback,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ChangeEvent,
+  type ComponentPropsWithoutRef,
+  type KeyboardEvent,
+  type MutableRefObject,
+  type Ref,
+  type SVGProps,
+} from "react";
+import { AnimatePresence, motion, useReducedMotion } from "motion/react";
+
+import { cn } from "@/lib/cn";
+
+const EASE_OUT = [0.22, 1, 0.36, 1] as const;
+
+const GOOEY = {
+  blur: 6,
+  matrix: "1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  0 0 0 26 -12",
+  filterPad: 44,
+  detachGap: 10,
+  dropInset: 4,
+  rawTriggerRadius: 8,
+  visualTriggerRadius: 12,
+  rawPanelRadius: 11,
+  visualPanelRadius: 15,
+} as const;
+
+const SPRINGS = {
+  detachOpen: {
+    type: "spring" as const,
+    stiffness: 295,
+    damping: 22,
+    mass: 0.88,
+  },
+  detachClose: {
+    type: "spring" as const,
+    stiffness: 430,
+    damping: 33,
+    mass: 0.78,
+  },
+  contentEnter: { duration: 0.2, delay: 0.05, ease: EASE_OUT },
+  contentExit: { duration: 0.1, ease: [0.4, 0, 1, 1] as const },
+};
+
+const WEEKDAYS = ["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"] as const;
+
+function CalendarDuotoneIcon(props: SVGProps<SVGSVGElement>) {
+  return (
+    <svg
+      viewBox="0 0 18 18"
+      fill="none"
+      aria-hidden="true"
+      focusable="false"
+      {...props}
+    >
+      <rect
+        x="2.5"
+        y="3.75"
+        width="13"
+        height="11.5"
+        rx="2.5"
+        fill="currentColor"
+        fillOpacity="0.12"
+      />
+      <path
+        d="M2.5 6.25C2.5 4.87 3.62 3.75 5 3.75H13C14.38 3.75 15.5 4.87 15.5 6.25V7.5H2.5V6.25Z"
+        fill="currentColor"
+        fillOpacity="0.22"
+      />
+      <rect
+        x="2.5"
+        y="3.75"
+        width="13"
+        height="11.5"
+        rx="2.5"
+        stroke="currentColor"
+        strokeWidth="1.35"
+      />
+      <path
+        d="M5.75 2.25V4.5M12.25 2.25V4.5M2.75 7.5H15.25"
+        stroke="currentColor"
+        strokeWidth="1.35"
+        strokeLinecap="round"
+      />
+    </svg>
+  );
+}
+
+function ChevronLeftDuotoneIcon(props: SVGProps<SVGSVGElement>) {
+  return (
+    <svg
+      viewBox="0 0 16 16"
+      fill="none"
+      aria-hidden="true"
+      focusable="false"
+      {...props}
+    >
+      <circle cx="8" cy="8" r="6" fill="currentColor" fillOpacity="0.08" />
+      <path
+        d="M9.25 5.25L6.5 8L9.25 10.75"
+        stroke="currentColor"
+        strokeWidth="1.45"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
+
+function ChevronRightDuotoneIcon(props: SVGProps<SVGSVGElement>) {
+  return (
+    <svg
+      viewBox="0 0 16 16"
+      fill="none"
+      aria-hidden="true"
+      focusable="false"
+      {...props}
+    >
+      <circle cx="8" cy="8" r="6" fill="currentColor" fillOpacity="0.08" />
+      <path
+        d="M6.75 5.25L9.5 8L6.75 10.75"
+        stroke="currentColor"
+        strokeWidth="1.45"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
+
+function AlertDuotoneIcon(props: SVGProps<SVGSVGElement>) {
+  return (
+    <svg
+      viewBox="0 0 16 16"
+      fill="none"
+      aria-hidden="true"
+      focusable="false"
+      {...props}
+    >
+      <circle
+        cx="8"
+        cy="8"
+        r="6.25"
+        fill="currentColor"
+        fillOpacity="0.16"
+        stroke="currentColor"
+        strokeWidth="1.25"
+      />
+      <path
+        d="M8 5.1V8.35"
+        stroke="currentColor"
+        strokeWidth="1.4"
+        strokeLinecap="round"
+      />
+      <circle cx="8" cy="10.75" r="0.8" fill="currentColor" />
+    </svg>
+  );
+}
+
+export type DateFieldInputProps = Readonly<
+  {
+    label?: string;
+    hint?: string;
+    error?: boolean;
+    errorMessage?: string;
+    placeholder?: string;
+    containerClassName?: string;
+    openPickerLabel?: string;
+    name?: string;
+    required?: boolean;
+    onValueChange?: (value: string) => void;
+  } & Omit<
+    ComponentPropsWithoutRef<"button">,
+    "size" | "type" | "value" | "defaultValue" | "onChange" | "children"
+  >
+> & {
+  value?: string;
+  defaultValue?: string;
+  min?: string;
+  max?: string;
+  onChange?: (event: ChangeEvent<HTMLInputElement>) => void;
+};
+
+function mergeRefs<T>(...refs: Array<Ref<T> | undefined>) {
+  return (node: T | null) => {
+    for (const ref of refs) {
+      if (!ref) continue;
+      if (typeof ref === "function") ref(node);
+      else (ref as MutableRefObject<T | null>).current = node;
+    }
+  };
+}
+
+function parseIsoDate(value: string): Date | null {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
+  if (!match) return null;
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  const date = new Date(year, month - 1, day);
+  if (
+    date.getFullYear() !== year ||
+    date.getMonth() !== month - 1 ||
+    date.getDate() !== day
+  ) {
+    return null;
+  }
+  return date;
+}
+
+function toIsoDate(date: Date): string {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+}
+
+function formatDisplayDate(value: string): string {
+  const date = parseIsoDate(value);
+  if (!date) return value;
+  return date.toLocaleDateString(undefined, {
+    weekday: "short",
+    year: "numeric",
+    month: "short",
+    day: "numeric",
+  });
+}
+
+function isSameDay(a: Date, b: Date): boolean {
+  return (
+    a.getFullYear() === b.getFullYear() &&
+    a.getMonth() === b.getMonth() &&
+    a.getDate() === b.getDate()
+  );
+}
+
+function startOfMonth(date: Date): Date {
+  return new Date(date.getFullYear(), date.getMonth(), 1);
+}
+
+function addMonths(date: Date, count: number): Date {
+  return new Date(date.getFullYear(), date.getMonth() + count, 1);
+}
+
+function buildMonthGrid(month: Date): Date[] {
+  const first = startOfMonth(month);
+  const start = new Date(first);
+  start.setDate(first.getDate() - first.getDay());
+  return Array.from({ length: 42 }, (_, index) => {
+    const day = new Date(start);
+    day.setDate(start.getDate() + index);
+    return day;
+  });
+}
+
+function isDisabledDay(day: Date, min?: string, max?: string): boolean {
+  const minDate = min ? parseIsoDate(min) : null;
+  const maxDate = max ? parseIsoDate(max) : null;
+  const time = new Date(
+    day.getFullYear(),
+    day.getMonth(),
+    day.getDate(),
+  ).getTime();
+  if (minDate && time < minDate.getTime()) return true;
+  if (maxDate && time > maxDate.getTime()) return true;
+  return false;
+}
+
+export const DateFieldInput = forwardRef<
+  HTMLButtonElement,
+  DateFieldInputProps
+>(function DateFieldInput(
+  {
+    className,
+    containerClassName,
+    id,
+    label = "Date of birth",
+    hint,
+    error = false,
+    errorMessage = "Enter a valid date.",
+    placeholder = "Select a date",
+    openPickerLabel = "Open calendar",
+    disabled,
+    required,
+    name,
+    value,
+    defaultValue = "",
+    min,
+    max,
+    onChange,
+    onValueChange,
+    onClick,
+    onBlur,
+    onKeyDown,
+    ...props
+  },
+  ref,
+) {
+  const generatedId = useId();
+  const fieldId = id ?? generatedId;
+  const safeId = fieldId.replace(/[^a-zA-Z0-9_-]/g, "");
+  const filterId = `date-goo-${safeId}`;
+  const calendarId = `${fieldId}-calendar`;
+  const hintId = `${fieldId}-hint`;
+  const errorId = `${fieldId}-error`;
+  const reducedMotion = Boolean(useReducedMotion());
+
+  const rootRef = useRef<HTMLDivElement | null>(null);
+  const triggerRef = useRef<HTMLButtonElement | null>(null);
+  const panelRef = useRef<HTMLDivElement | null>(null);
+  const today = useMemo(() => new Date(), []);
+
+  const isControlled = value !== undefined;
+  const [internal, setInternal] = useState(String(defaultValue));
+  const [open, setOpen] = useState(false);
+  const [monthDir, setMonthDir] = useState(1);
+  const [touched, setTouched] = useState(false);
+  const [shakeKey, setShakeKey] = useState(0);
+  const [viewMonth, setViewMonth] = useState(() => {
+    const initial = parseIsoDate(
+      isControlled ? String(value ?? "") : String(defaultValue),
+    );
+    return startOfMonth(initial ?? today);
+  });
+
+  const [triggerSize, setTriggerSize] = useState({ width: 320, height: 44 });
+  const [panelHeight, setPanelHeight] = useState(312);
+
+  const current = isControlled ? String(value ?? "") : internal;
+  const selectedDate = parseIsoDate(current);
+  const hasValue = current.length > 0;
+  const monthDays = useMemo(() => buildMonthGrid(viewMonth), [viewMonth]);
+  const monthKey = `${viewMonth.getFullYear()}-${viewMonth.getMonth()}`;
+  const monthLabel = viewMonth.toLocaleDateString(undefined, {
+    month: "long",
+    year: "numeric",
+  });
+  const hasError = error || Boolean(required && touched && !hasValue);
+
+  useLayoutEffect(() => {
+    const triggerEl = triggerRef.current;
+    const panelEl = panelRef.current;
+    if (!triggerEl && !panelEl) return;
+
+    const measure = () => {
+      if (triggerEl) {
+        const w = triggerEl.offsetWidth;
+        const h = triggerEl.offsetHeight;
+        if (w > 0 && h > 0) {
+          setTriggerSize((prev) =>
+            prev.width === w && prev.height === h
+              ? prev
+              : { width: w, height: h },
+          );
+        }
+      }
+      if (panelEl) {
+        const h = panelEl.offsetHeight;
+        if (h > 0) setPanelHeight((prev) => (prev === h ? prev : h));
+      }
+    };
+
+    measure();
+    const observer = new ResizeObserver(measure);
+    if (triggerEl) observer.observe(triggerEl);
+    if (panelEl) observer.observe(panelEl);
+    return () => observer.disconnect();
+  }, [monthKey]);
+
+  const emitChange = useCallback(
+    (next: string) => {
+      if (!isControlled) setInternal(next);
+      onValueChange?.(next);
+      onChange?.({ target: { value: next } } as ChangeEvent<HTMLInputElement>);
+    },
+    [isControlled, onChange, onValueChange],
+  );
+
+  const close = useCallback(
+    (validate = false) => {
+      setOpen(false);
+      if (validate && required && !hasValue) {
+        setTouched(true);
+        setShakeKey((prev) => prev + 1);
+      }
+    },
+    [hasValue, required],
+  );
+
+  const selectDay = useCallback(
+    (day: Date) => {
+      if (isDisabledDay(day, min, max)) return;
+      emitChange(toIsoDate(day));
+      setTouched(false);
+      close(false);
+      triggerRef.current?.focus();
+    },
+    [close, emitChange, max, min],
+  );
+
+  useEffect(() => {
+    if (!open) return;
+    const onPointerDown = (e: PointerEvent) => {
+      if (!rootRef.current?.contains(e.target as Node)) close(true);
+    };
+    const onEscape = (e: globalThis.KeyboardEvent) => {
+      if (e.key === "Escape") {
+        close(false);
+        triggerRef.current?.focus();
+      }
+    };
+    document.addEventListener("pointerdown", onPointerDown);
+    document.addEventListener("keydown", onEscape);
+    return () => {
+      document.removeEventListener("pointerdown", onPointerDown);
+      document.removeEventListener("keydown", onEscape);
+    };
+  }, [close, open]);
+
+  const handleTriggerKeyDown = useCallback(
+    (event: KeyboardEvent<HTMLButtonElement>) => {
+      onKeyDown?.(event);
+      if (event.defaultPrevented || disabled) return;
+      if (
+        event.key === "Enter" ||
+        event.key === " " ||
+        event.key === "ArrowDown"
+      ) {
+        event.preventDefault();
+        if (!open) {
+          if (selectedDate) setViewMonth(startOfMonth(selectedDate));
+          setOpen(true);
+        }
+      }
+    },
+    [disabled, onKeyDown, open, selectedDate],
+  );
+
+  const {
+    blur,
+    matrix,
+    filterPad,
+    detachGap,
+    dropInset,
+    rawTriggerRadius,
+    visualTriggerRadius,
+    rawPanelRadius,
+    visualPanelRadius,
+  } = GOOEY;
+
+  const openOffset = triggerSize.height + detachGap;
+  const dropW = Math.max(24, triggerSize.width - dropInset * 2);
+  const dropH = Math.max(20, triggerSize.height - dropInset * 2);
+  const dropletTransition = reducedMotion
+    ? { duration: 0.14, ease: "easeOut" as const }
+    : open
+      ? SPRINGS.detachOpen
+      : SPRINGS.detachClose;
+
+  const displayLabel = hasValue ? formatDisplayDate(current) : placeholder;
+
+  return (
+    <div
+      ref={rootRef}
+      data-slot="date-field-input"
+      data-error={hasError || undefined}
+      data-open={open || undefined}
+      className={cn(
+        "relative w-full max-w-sm font-sans select-none",
+        open ? "z-30" : "z-10",
+        containerClassName,
+      )}
+    >
+      <input
+        type="text"
+        name={name}
+        value={current}
+        disabled={disabled}
+        required={required}
+        aria-invalid={hasError || undefined}
+        tabIndex={-1}
+        aria-hidden="true"
+        onInvalid={(e) => {
+          e.preventDefault();
+          setTouched(true);
+          setShakeKey((prev) => prev + 1);
+          triggerRef.current?.focus();
+        }}
+        className="sr-only"
+        readOnly
+      />
+
+      <label
+        htmlFor={fieldId}
+        className="mb-1.5 block text-[13px] font-medium tracking-[-0.01em] text-neutral-800"
+      >
+        {label}
+        {required ? (
+          <span className="ml-0.5 text-red-500" aria-hidden="true">
+            *
+          </span>
+        ) : null}
+      </label>
+
+      <motion.div
+        animate={
+          !reducedMotion && hasError && shakeKey > 0
+            ? { x: [0, -4, 3.5, -2, 0] }
+            : { x: 0 }
+        }
+        transition={{ duration: 0.28, ease: EASE_OUT }}
+        className="relative"
+      >
+        <svg
+          aria-hidden="true"
+          className="pointer-events-none absolute h-0 w-0 overflow-hidden"
+        >
+          <defs>
+            <filter
+              id={filterId}
+              x="-15%"
+              y="-15%"
+              width="130%"
+              height="130%"
+              colorInterpolationFilters="sRGB"
+            >
+              <feGaussianBlur
+                in="SourceGraphic"
+                stdDeviation={blur}
+                result="blur"
+              />
+              <feColorMatrix
+                in="blur"
+                mode="matrix"
+                values={matrix}
+                result="goo"
+              />
+            </filter>
+          </defs>
+        </svg>
+
+        {/* Filtered Borderless Liquid Layer (z-10) */}
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute z-10 [filter:drop-shadow(0_16px_34px_rgba(15,23,42,0.085))_drop-shadow(0_3px_8px_rgba(15,23,42,0.045))_drop-shadow(0_1px_2px_rgba(15,23,42,0.03))]"
+          style={{
+            top: -filterPad,
+            left: -filterPad,
+            width: triggerSize.width + filterPad * 2,
+            height: openOffset + panelHeight + filterPad * 2,
+          }}
+        >
+          <div
+            className="relative h-full w-full"
+            style={{ filter: reducedMotion ? undefined : `url(#${filterId})` }}
+          >
+            <div
+              className={cn(
+                "absolute transition-colors duration-200",
+                hasError ? "bg-red-50" : open ? "bg-white" : "bg-[#F5F4F0]",
+              )}
+              style={{
+                top: filterPad,
+                left: filterPad,
+                width: triggerSize.width,
+                height: triggerSize.height,
+                borderRadius: reducedMotion
+                  ? visualTriggerRadius
+                  : rawTriggerRadius,
+              }}
+            />
+
+            <motion.div
+              initial={false}
+              animate={
+                open
+                  ? {
+                      x: 0,
+                      y: openOffset,
+                      width: triggerSize.width,
+                      height: panelHeight,
+                      borderRadius: reducedMotion
+                        ? visualPanelRadius
+                        : rawPanelRadius,
+                    }
+                  : {
+                      x: dropInset,
+                      y: dropInset,
+                      width: dropW,
+                      height: dropH,
+                      borderRadius: reducedMotion
+                        ? Math.max(6, visualTriggerRadius - 2)
+                        : Math.max(4, rawTriggerRadius - 2),
+                    }
+              }
+              transition={dropletTransition}
+              style={{
+                top: filterPad,
+                left: filterPad,
+                willChange: "transform, width, height",
+              }}
+              className="absolute bg-white"
+            />
+          </div>
+        </div>
+
+        {/* Crisp Unfiltered Trigger Button (z-20) */}
+        <button
+          ref={mergeRefs(ref, triggerRef)}
+          id={fieldId}
+          type="button"
+          disabled={disabled}
+          aria-haspopup="dialog"
+          aria-expanded={open}
+          aria-controls={calendarId}
+          aria-label={`${openPickerLabel}: ${label}`}
+          aria-describedby={hasError ? errorId : hint ? hintId : undefined}
+          onClick={(e) => {
+            onClick?.(e);
+            if (e.defaultPrevented || disabled) return;
+            if (open) close(false);
+            else {
+              if (selectedDate) setViewMonth(startOfMonth(selectedDate));
+              setOpen(true);
+            }
+          }}
+          onBlur={(e) => {
+            onBlur?.(e);
+            if (e.defaultPrevented) return;
+            window.requestAnimationFrame(() => {
+              if (!rootRef.current?.contains(document.activeElement))
+                close(true);
+            });
+          }}
+          onKeyDown={handleTriggerKeyDown}
+          style={{ borderRadius: visualTriggerRadius }}
+          className={cn(
+            "relative z-20 flex h-11 w-full cursor-pointer items-center justify-between gap-2.5 bg-transparent px-3.5 text-left font-sans text-base outline-none md:text-sm",
+            "disabled:cursor-not-allowed disabled:opacity-55",
+            className,
+          )}
+          {...props}
+        >
+          <span className="relative inline-grid min-w-0 flex-1 items-center overflow-hidden">
+            <AnimatePresence mode="sync" initial={false}>
+              <motion.span
+                key={displayLabel}
+                initial={
+                  reducedMotion
+                    ? false
+                    : { opacity: 0, y: 4, filter: "blur(3px)" }
+                }
+                animate={{ opacity: 1, y: 0, filter: "blur(0px)" }}
+                exit={
+                  reducedMotion
+                    ? { opacity: 0 }
+                    : { opacity: 0, y: -4, filter: "blur(3px)" }
+                }
+                transition={{
+                  duration: reducedMotion ? 0 : 0.2,
+                  ease: EASE_OUT,
+                }}
+                className={cn(
+                  "col-start-1 row-start-1 truncate",
+                  hasValue ? "text-neutral-900" : "text-neutral-400",
+                )}
+              >
+                {displayLabel}
+              </motion.span>
+            </AnimatePresence>
+          </span>
+
+          <CalendarDuotoneIcon
+            className={cn(
+              "h-4 w-4 shrink-0 transition-colors duration-200",
+              hasError
+                ? "text-red-500"
+                : open || hasValue
+                  ? "text-neutral-900"
+                  : "text-neutral-400",
+            )}
+          />
+        </button>
+
+        {/* Crisp Unfiltered Calendar Dialog (z-20) */}
+        <motion.div
+          ref={panelRef}
+          id={calendarId}
+          role="dialog"
+          aria-label={`${label} calendar`}
+          aria-hidden={!open}
+          initial={false}
+          animate={
+            open
+              ? { opacity: 1, y: 0 }
+              : { opacity: 0, y: reducedMotion ? 0 : -5 }
+          }
+          transition={
+            open
+              ? reducedMotion
+                ? { duration: 0.12 }
+                : SPRINGS.contentEnter
+              : SPRINGS.contentExit
+          }
+          style={{
+            top: openOffset,
+            left: 0,
+            width: "100%",
+            borderRadius: visualPanelRadius,
+            pointerEvents: open ? "auto" : "none",
+          }}
+          className="absolute z-20 overflow-hidden p-3.5"
+        >
+          <div className="mb-3 flex items-center justify-between">
+            <span className="relative inline-grid overflow-hidden">
+              <AnimatePresence mode="sync" initial={false}>
+                <motion.p
+                  key={monthKey}
+                  initial={
+                    reducedMotion
+                      ? false
+                      : { opacity: 0, x: monthDir * 10, filter: "blur(2px)" }
+                  }
+                  animate={{ opacity: 1, x: 0, filter: "blur(0px)" }}
+                  exit={
+                    reducedMotion
+                      ? { opacity: 0 }
+                      : { opacity: 0, x: monthDir * -10, filter: "blur(2px)" }
+                  }
+                  transition={{
+                    duration: reducedMotion ? 0 : 0.2,
+                    ease: EASE_OUT,
+                  }}
+                  className="col-start-1 row-start-1 text-[13.5px] font-semibold tracking-[-0.015em] text-neutral-900"
+                >
+                  {monthLabel}
+                </motion.p>
+              </AnimatePresence>
+            </span>
+
+            <div className="flex items-center gap-1">
+              <button
+                type="button"
+                tabIndex={open ? 0 : -1}
+                aria-label="Previous month"
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => {
+                  setMonthDir(-1);
+                  setViewMonth((prev) => addMonths(prev, -1));
+                }}
+                className="flex size-7 cursor-pointer items-center justify-center rounded-full text-neutral-500 transition-colors duration-150 hover:bg-neutral-100 hover:text-neutral-900"
+              >
+                <ChevronLeftDuotoneIcon className="h-4 w-4" />
+              </button>
+              <button
+                type="button"
+                tabIndex={open ? 0 : -1}
+                aria-label="Next month"
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => {
+                  setMonthDir(1);
+                  setViewMonth((prev) => addMonths(prev, 1));
+                }}
+                className="flex size-7 cursor-pointer items-center justify-center rounded-full text-neutral-500 transition-colors duration-150 hover:bg-neutral-100 hover:text-neutral-900"
+              >
+                <ChevronRightDuotoneIcon className="h-4 w-4" />
+              </button>
+            </div>
+          </div>
+
+          <div className="mb-1.5 grid grid-cols-7 gap-0.5">
+            {WEEKDAYS.map((day) => (
+              <span
+                key={day}
+                className="py-1 text-center text-[10px] font-medium tracking-[0.04em] text-neutral-400 uppercase"
+              >
+                {day}
+              </span>
+            ))}
+          </div>
+
+          <AnimatePresence mode="wait" initial={false}>
+            <motion.div
+              key={monthKey}
+              initial={reducedMotion ? false : { opacity: 0, x: monthDir * 10 }}
+              animate={{ opacity: 1, x: 0 }}
+              exit={
+                reducedMotion
+                  ? { opacity: 0 }
+                  : { opacity: 0, x: monthDir * -10 }
+              }
+              transition={{
+                duration: reducedMotion ? 0 : 0.18,
+                ease: EASE_OUT,
+              }}
+              className="grid grid-cols-7 gap-0.5"
+            >
+              {monthDays.map((day) => {
+                const iso = toIsoDate(day);
+                const inMonth = day.getMonth() === viewMonth.getMonth();
+                const isSelected = selectedDate
+                  ? isSameDay(day, selectedDate)
+                  : false;
+                const isToday = isSameDay(day, today);
+                const isDisabled = isDisabledDay(day, min, max);
+
+                return (
+                  <button
+                    key={iso}
+                    type="button"
+                    tabIndex={open && !isDisabled ? 0 : -1}
+                    disabled={isDisabled}
+                    aria-label={day.toLocaleDateString(undefined, {
+                      weekday: "long",
+                      month: "long",
+                      day: "numeric",
+                      year: "numeric",
+                    })}
+                    aria-pressed={isSelected}
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => selectDay(day)}
+                    className={cn(
+                      "relative flex h-9 cursor-pointer items-center justify-center rounded-[9px] text-[13px] tabular-nums transition-colors duration-150 outline-none",
+                      !inMonth && "text-neutral-300",
+                      inMonth &&
+                        !isSelected &&
+                        !isDisabled &&
+                        "text-neutral-700 hover:bg-neutral-900/[0.05] hover:text-neutral-950",
+                      isToday &&
+                        !isSelected &&
+                        inMonth &&
+                        "font-semibold text-neutral-950",
+                      isSelected &&
+                        "bg-neutral-900 font-medium text-white hover:bg-neutral-800",
+                      isDisabled &&
+                        "cursor-not-allowed text-neutral-300 hover:bg-transparent",
+                    )}
+                  >
+                    <span>{day.getDate()}</span>
+                    {isToday && !isSelected && inMonth ? (
+                      <span
+                        aria-hidden="true"
+                        className="absolute bottom-1 h-1 w-1 rounded-full bg-neutral-900"
+                      />
+                    ) : null}
+                  </button>
+                );
+              })}
+            </motion.div>
+          </AnimatePresence>
+
+          <div className="mt-3 flex items-center justify-between pt-2">
+            <button
+              type="button"
+              tabIndex={open ? 0 : -1}
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => {
+                if (!isDisabledDay(today, min, max)) selectDay(today);
+              }}
+              disabled={isDisabledDay(today, min, max)}
+              className="cursor-pointer rounded-[7px] px-2 py-1 text-[12px] font-medium text-neutral-600 transition-colors duration-150 hover:bg-neutral-900/[0.05] hover:text-neutral-950 disabled:cursor-not-allowed disabled:text-neutral-300"
+            >
+              Today
+            </button>
+
+            {hasValue ? (
+              <button
+                type="button"
+                tabIndex={open ? 0 : -1}
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => {
+                  emitChange("");
+                  close(false);
+                }}
+                className="cursor-pointer rounded-[7px] px-2 py-1 text-[12px] font-medium text-neutral-400 transition-colors duration-150 hover:bg-neutral-900/[0.05] hover:text-neutral-900"
+              >
+                Clear
+              </button>
+            ) : null}
+          </div>
+        </motion.div>
+      </motion.div>
+
+      <AnimatePresence mode="wait" initial={false}>
+        {hasError ? (
+          <motion.p
+            key="error"
+            id={errorId}
+            role="alert"
+            initial={
+              reducedMotion ? false : { opacity: 0, y: -4, filter: "blur(2px)" }
+            }
+            animate={{ opacity: 1, y: 0, filter: "blur(0px)" }}
+            exit={
+              reducedMotion
+                ? { opacity: 0 }
+                : { opacity: 0, y: -3, filter: "blur(2px)" }
+            }
+            transition={{ duration: reducedMotion ? 0 : 0.2, ease: EASE_OUT }}
+            className="mt-1.5 flex items-center gap-1.5 text-[12px] text-red-600"
+          >
+            <AlertDuotoneIcon className="h-3.5 w-3.5 shrink-0" />
+            <span>{errorMessage}</span>
+          </motion.p>
+        ) : hint ? (
+          <motion.p
+            key="hint"
+            id={hintId}
+            initial={reducedMotion ? false : { opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.16 }}
+            className="mt-1.5 text-[12px] text-neutral-500"
+          >
+            {hint}
+          </motion.p>
+        ) : null}
+      </AnimatePresence>
+    </div>
+  );
+});
+
+DateFieldInput.displayName = "DateFieldInput";
+
+Text input:
+
+"use client";
+
+import {
+  forwardRef,
+  useCallback,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type ChangeEvent,
+  type ClipboardEvent,
+  type ComponentPropsWithoutRef,
+  type FocusEvent,
+  type FormEvent,
+  type MutableRefObject,
+  type Ref,
+  type SVGProps,
+} from "react";
+import { AnimatePresence, motion, useReducedMotion } from "motion/react";
+
+import { cn } from "@/lib/cn";
+
+const EASE_OUT = [0.22, 1, 0.36, 1] as const;
+
+const AUTOFILL_CLEAR =
+  "[&:-webkit-autofill]:[-webkit-background-clip:text] [&:-webkit-autofill:hover]:[-webkit-background-clip:text] [&:-webkit-autofill:focus]:[-webkit-background-clip:text] [&:-webkit-autofill]:[-webkit-text-fill-color:#171717] [&:-webkit-autofill]:[box-shadow:none] [&:-webkit-autofill]:caret-neutral-900 [&:-webkit-autofill]:[transition:background-color_999999s_ease-in-out_0s]";
+
+const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+
+function MailDuotoneIcon(props: SVGProps<SVGSVGElement>) {
+  return (
+    <svg
+      viewBox="0 0 18 18"
+      fill="none"
+      aria-hidden="true"
+      focusable="false"
+      {...props}
+    >
+      <rect
+        x="2.25"
+        y="4"
+        width="13.5"
+        height="10"
+        rx="2.2"
+        fill="currentColor"
+        fillOpacity="0.12"
+        stroke="currentColor"
+        strokeWidth="1.35"
+      />
+      <path
+        d="M3.1 5.65L8.25 9.1C8.7 9.4 9.3 9.4 9.75 9.1L14.9 5.65"
+        stroke="currentColor"
+        strokeWidth="1.35"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
+
+function ValidCheckDuotoneIcon({
+  reducedMotion,
+  className,
+}: {
+  reducedMotion: boolean;
+  className?: string;
+}) {
+  return (
+    <svg
+      viewBox="0 0 16 16"
+      fill="none"
+      aria-hidden="true"
+      focusable="false"
+      className={className}
+    >
+      <circle cx="8" cy="8" r="6.25" fill="currentColor" fillOpacity="0.14" />
+      <motion.path
+        d="M5.25 8.15L7.1 10L10.85 6.1"
+        stroke="currentColor"
+        strokeWidth="1.5"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        initial={reducedMotion ? { pathLength: 1 } : { pathLength: 0 }}
+        animate={{ pathLength: 1 }}
+        transition={{ duration: reducedMotion ? 0 : 0.26, ease: EASE_OUT }}
+      />
+    </svg>
+  );
+}
+
+function ClearDuotoneIcon(props: SVGProps<SVGSVGElement>) {
+  return (
+    <svg
+      viewBox="0 0 16 16"
+      fill="none"
+      aria-hidden="true"
+      focusable="false"
+      {...props}
+    >
+      <circle cx="8" cy="8" r="6" fill="currentColor" fillOpacity="0.1" />
+      <path
+        d="M5.85 5.85L10.15 10.15M10.15 5.85L5.85 10.15"
+        stroke="currentColor"
+        strokeWidth="1.45"
+        strokeLinecap="round"
+      />
+    </svg>
+  );
+}
+
+function AlertDuotoneIcon(props: SVGProps<SVGSVGElement>) {
+  return (
+    <svg
+      viewBox="0 0 16 16"
+      fill="none"
+      aria-hidden="true"
+      focusable="false"
+      {...props}
+    >
+      <circle
+        cx="8"
+        cy="8"
+        r="6.25"
+        fill="currentColor"
+        fillOpacity="0.16"
+        stroke="currentColor"
+        strokeWidth="1.25"
+      />
+      <path
+        d="M8 5.1V8.35"
+        stroke="currentColor"
+        strokeWidth="1.4"
+        strokeLinecap="round"
+      />
+      <circle cx="8" cy="10.75" r="0.8" fill="currentColor" />
+    </svg>
+  );
+}
+
+export type FloatingLabelFieldInputProps = Readonly<
+  {
+    label?: string;
+    hint?: string;
+    error?: boolean;
+    errorMessage?: string;
+    containerClassName?: string;
+  } & Omit<ComponentPropsWithoutRef<"input">, "size" | "placeholder">
+>;
+
+function mergeRefs<T>(...refs: Array<Ref<T> | undefined>) {
+  return (node: T | null) => {
+    for (const ref of refs) {
+      if (!ref) continue;
+      if (typeof ref === "function") ref(node);
+      else (ref as MutableRefObject<T | null>).current = node;
+    }
+  };
+}
+
+export const FloatingLabelFieldInput = forwardRef<
+  HTMLInputElement,
+  FloatingLabelFieldInputProps
+>(function FloatingLabelFieldInput(
+  {
+    className,
+    containerClassName,
+    id,
+    label = "Email address",
+    hint,
+    error = false,
+    errorMessage = "Enter a valid email address.",
+    disabled,
+    readOnly,
+    required,
+    type = "email",
+    value,
+    defaultValue = "",
+    onChange,
+    onFocus,
+    onBlur,
+    onPaste,
+    onInvalid,
+    ...props
+  },
+  ref,
+) {
+  const generatedId = useId();
+  const inputId = id ?? generatedId;
+  const hintId = `${inputId}-hint`;
+  const errorId = `${inputId}-error`;
+  const localRef = useRef<HTMLInputElement | null>(null);
+  const reducedMotion = Boolean(useReducedMotion());
+
+  const isControlled = value !== undefined;
+  const [internal, setInternal] = useState(() => String(defaultValue));
+  const [focused, setFocused] = useState(false);
+  const [autofilled, setAutofilled] = useState(false);
+  const [touched, setTouched] = useState(false);
+  const [pasteKey, setPasteKey] = useState(0);
+  const [shakeKey, setShakeKey] = useState(0);
+
+  const current = isControlled ? String(value ?? "") : internal;
+  const floated = focused || current.length > 0 || autofilled;
+
+  const isFormatValid =
+    current.trim().length > 0 &&
+    (type === "email" ? EMAIL_REGEX.test(current.trim()) : true);
+
+  const internalInvalid = Boolean(
+    touched &&
+    ((required && current.trim().length === 0) ||
+      (type === "email" &&
+        current.trim().length > 0 &&
+        !EMAIL_REGEX.test(current.trim()))),
+  );
+
+  const hasError = error || internalInvalid;
+  const showValid = Boolean(!hasError && type === "email" && isFormatValid);
+
+  useEffect(() => {
+    if (isControlled) return;
+    const frame = requestAnimationFrame(() =>
+      setInternal(String(defaultValue)),
+    );
+    return () => cancelAnimationFrame(frame);
+  }, [defaultValue, isControlled]);
+
+  useEffect(() => {
+    const node = localRef.current;
+    if (!node) return;
+    const syncFromDom = () => {
+      if (node.value.length > 0) {
+        if (!isControlled) setInternal(node.value);
+        setAutofilled(true);
+      }
+    };
+    syncFromDom();
+    const t1 = window.setTimeout(syncFromDom, 120);
+    const t2 = window.setTimeout(syncFromDom, 520);
+    return () => {
+      window.clearTimeout(t1);
+      window.clearTimeout(t2);
+    };
+  }, [isControlled]);
+
+  const handleChange = useCallback(
+    (event: ChangeEvent<HTMLInputElement>) => {
+      const next = event.target.value;
+      if (!isControlled) setInternal(next);
+      setAutofilled(false);
+      if (touched && (type !== "email" || EMAIL_REGEX.test(next.trim()))) {
+        setTouched(false);
+      }
+      onChange?.(event);
+    },
+    [isControlled, onChange, touched, type],
+  );
+
+  const handleFocus = useCallback(
+    (event: FocusEvent<HTMLInputElement>) => {
+      setFocused(true);
+      onFocus?.(event);
+    },
+    [onFocus],
+  );
+
+  const handleBlur = useCallback(
+    (event: FocusEvent<HTMLInputElement>) => {
+      setFocused(false);
+      const next = event.currentTarget.value;
+      if (!isControlled) setInternal(next);
+      if (next.length > 0) setAutofilled(true);
+      const invalidNow =
+        (required && next.trim().length === 0) ||
+        (type === "email" &&
+          next.trim().length > 0 &&
+          !EMAIL_REGEX.test(next.trim()));
+      if (invalidNow) {
+        setTouched(true);
+        setShakeKey((prev) => prev + 1);
+      }
+      onBlur?.(event);
+    },
+    [isControlled, onBlur, required, type],
+  );
+
+  const handlePaste = useCallback(
+    (event: ClipboardEvent<HTMLInputElement>) => {
+      setPasteKey((prev) => prev + 1);
+      onPaste?.(event);
+    },
+    [onPaste],
+  );
+
+  const handleInvalid = useCallback(
+    (event: FormEvent<HTMLInputElement>) => {
+      event.preventDefault();
+      setTouched(true);
+      setShakeKey((prev) => prev + 1);
+      onInvalid?.(event);
+    },
+    [onInvalid],
+  );
+
+  const handleClear = useCallback(() => {
+    if (!isControlled) setInternal("");
+    setAutofilled(false);
+    setTouched(false);
+    onChange?.({ target: { value: "" } } as ChangeEvent<HTMLInputElement>);
+    localRef.current?.focus();
+  }, [isControlled, onChange]);
+
+  const showEmailIcon = type === "email";
+
+  return (
+    <div
+      data-slot="floating-label-field-input"
+      data-error={hasError || undefined}
+      data-floated={floated || undefined}
+      className={cn("w-full max-w-sm font-sans", containerClassName)}
+    >
+      <motion.div
+        animate={
+          !reducedMotion && hasError && shakeKey > 0
+            ? { x: [0, -4, 3.5, -2, 0] }
+            : { x: 0 }
+        }
+        transition={{ duration: 0.28, ease: EASE_OUT }}
+        className={cn(
+          "relative flex h-[54px] items-center overflow-hidden rounded-[14px] transition-[background-color,box-shadow] duration-200",
+          hasError
+            ? "bg-red-50/90 shadow-[0_6px_20px_-10px_rgba(239,68,68,0.18)]"
+            : focused
+              ? "bg-white shadow-[0_12px_30px_-12px_rgba(15,23,42,0.14),0_2px_8px_-2px_rgba(15,23,42,0.06)]"
+              : "bg-[#F4F3EF] hover:bg-[#EEECE6]",
+          (disabled || readOnly) && "bg-neutral-100/75 opacity-65",
+        )}
+      >
+        {!reducedMotion && pasteKey > 0 && (
+          <motion.span
+            key={pasteKey}
+            aria-hidden="true"
+            initial={{ x: "-120%", opacity: 0 }}
+            animate={{ x: "220%", opacity: [0, 0.7, 0] }}
+            transition={{ duration: 0.44, ease: EASE_OUT }}
+            className="pointer-events-none absolute inset-y-0 left-0 w-20 -skew-x-20 bg-gradient-to-r from-transparent via-neutral-900/[0.06] to-transparent"
+          />
+        )}
+
+        {showEmailIcon ? (
+          <MailDuotoneIcon
+            className={cn(
+              "pointer-events-none ml-3.5 h-[17px] w-[17px] shrink-0 transition-colors duration-200",
+              hasError
+                ? "text-red-500"
+                : focused
+                  ? "text-neutral-900"
+                  : "text-neutral-400",
+            )}
+          />
+        ) : null}
+
+        <div className="relative flex h-full min-w-0 flex-1 items-center">
+          <input
+            ref={mergeRefs(ref, localRef)}
+            id={inputId}
+            type={type}
+            disabled={disabled}
+            readOnly={readOnly}
+            required={required}
+            value={current}
+            aria-invalid={hasError || undefined}
+            aria-describedby={hasError ? errorId : hint ? hintId : undefined}
+            onChange={handleChange}
+            onFocus={handleFocus}
+            onBlur={handleBlur}
+            onPaste={handlePaste}
+            onInvalid={handleInvalid}
+            className={cn(
+              "h-full w-full bg-transparent pt-4 pb-1 font-sans text-base text-neutral-900 outline-none md:text-sm",
+              showEmailIcon ? "pr-2 pl-2.5" : "pr-2 pl-3.5",
+              "read-only:cursor-default disabled:cursor-not-allowed disabled:text-neutral-400",
+              AUTOFILL_CLEAR,
+              className,
+            )}
+            {...props}
+          />
+
+          <motion.label
+            htmlFor={inputId}
+            initial={false}
+            animate={
+              floated
+                ? { y: -11, fontSize: "11px" }
+                : { y: 0, fontSize: "13.5px" }
+            }
+            transition={{ duration: reducedMotion ? 0 : 0.2, ease: EASE_OUT }}
+            className={cn(
+              "pointer-events-none absolute top-1/2 -translate-y-1/2 truncate leading-none tracking-[-0.01em] transition-colors duration-200",
+              showEmailIcon
+                ? "left-2.5 max-w-[calc(100%-0.75rem)]"
+                : "left-3.5 max-w-[calc(100%-1rem)]",
+              floated ? "font-medium" : "font-normal",
+              hasError
+                ? "text-red-500"
+                : floated && focused
+                  ? "text-neutral-900"
+                  : floated
+                    ? "text-neutral-500"
+                    : "text-neutral-400",
+              disabled && "text-neutral-400",
+            )}
+          >
+            {label}
+            {required ? (
+              <span className="ml-0.5 text-red-500" aria-hidden="true">
+                *
+              </span>
+            ) : null}
+          </motion.label>
+        </div>
+
+        <div className="mr-2.5 flex shrink-0 items-center gap-1">
+          <AnimatePresence mode="wait" initial={false}>
+            {showValid ? (
+              <motion.span
+                key="valid"
+                initial={
+                  reducedMotion ? false : { opacity: 0, filter: "blur(2px)" }
+                }
+                animate={{ opacity: 1, filter: "blur(0px)" }}
+                exit={{ opacity: 0 }}
+                transition={{ duration: 0.18 }}
+                className="flex items-center justify-center text-emerald-600"
+              >
+                <ValidCheckDuotoneIcon
+                  reducedMotion={reducedMotion}
+                  className="h-4 w-4"
+                />
+              </motion.span>
+            ) : hasError ? (
+              <motion.span
+                key="err-icon"
+                initial={reducedMotion ? false : { opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
+                transition={{ duration: 0.16 }}
+                className="flex items-center justify-center text-red-500"
+              >
+                <AlertDuotoneIcon className="h-4 w-4" />
+              </motion.span>
+            ) : null}
+          </AnimatePresence>
+
+          <AnimatePresence initial={false}>
+            {current.length > 0 && !disabled && !readOnly ? (
+              <motion.button
+                key="clear"
+                type="button"
+                tabIndex={-1}
+                aria-label="Clear field"
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={handleClear}
+                initial={
+                  reducedMotion ? false : { opacity: 0, filter: "blur(2px)" }
+                }
+                animate={{ opacity: 1, filter: "blur(0px)" }}
+                exit={
+                  reducedMotion
+                    ? { opacity: 0 }
+                    : { opacity: 0, filter: "blur(2px)" }
+                }
+                transition={{ duration: 0.16, ease: EASE_OUT }}
+                className="flex size-6 cursor-pointer items-center justify-center rounded-full text-neutral-400 transition-colors duration-150 hover:text-neutral-800 focus-visible:outline-none"
+              >
+                <ClearDuotoneIcon className="h-4 w-4" />
+              </motion.button>
+            ) : null}
+          </AnimatePresence>
+        </div>
+      </motion.div>
+
+      <AnimatePresence mode="wait" initial={false}>
+        {hasError ? (
+          <motion.p
+            key="error"
+            id={errorId}
+            role="alert"
+            initial={
+              reducedMotion ? false : { opacity: 0, y: -4, filter: "blur(2px)" }
+            }
+            animate={{ opacity: 1, y: 0, filter: "blur(0px)" }}
+            exit={
+              reducedMotion
+                ? { opacity: 0 }
+                : { opacity: 0, y: -3, filter: "blur(2px)" }
+            }
+            transition={{ duration: reducedMotion ? 0 : 0.2, ease: EASE_OUT }}
+            className="mt-1.5 flex items-center gap-1.5 text-[12px] text-red-600"
+          >
+            <AlertDuotoneIcon className="h-3.5 w-3.5 shrink-0" />
+            <span>{errorMessage}</span>
+          </motion.p>
+        ) : hint ? (
+          <motion.p
+            key="hint"
+            id={hintId}
+            initial={reducedMotion ? false : { opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.16 }}
+            className="mt-1.5 text-[12px] text-neutral-500"
+          >
+            {hint}
+          </motion.p>
+        ) : null}
+      </AnimatePresence>
+    </div>
+  );
+});
+
+FloatingLabelFieldInput.displayName = "FloatingLabelFieldInput";
+
+
+

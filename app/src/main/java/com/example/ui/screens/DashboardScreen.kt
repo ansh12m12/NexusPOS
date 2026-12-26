@@ -175,8 +175,8 @@ fun DashboardScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .widthIn(max = 960.dp),
-            contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 96.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             // Top Header Strip
             item {
@@ -212,16 +212,6 @@ fun DashboardScreen(
                             onClick = onSyncClick,
                             modifier = Modifier.testTag("dashboard_sync_pill")
                         )
-                        IconButton(
-                            onClick = onNavigateHelp,
-                            modifier = Modifier.testTag("dashboard_help_button")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.HelpOutline,
-                                contentDescription = "Open Help Guide",
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
                         IconButton(
                             onClick = { showCustomize = true },
                             modifier = Modifier.testTag("dashboard_customize_button")
@@ -351,20 +341,7 @@ fun DashboardScreen(
                 }
             }
 
-            // Interactive D/W/M/Y Revenue Chart
-            if ("sales" !in hiddenWidgets) {
-                item {
-                    InteractiveRevenueChartCard(
-                        range = chartRange,
-                        onRangeChange = { chartRange = it },
-                        points = chartPoints,
-                        currencyCode = currencySymbol,
-                        onEmptyCtaClick = onNavigatePos
-                    )
-                }
-            }
-
-            // KPI Metric Grid (strictly RBAC-aware; real live zero baselines, never fake revenue)
+            // Tappable 2x2 KPI Metric Grid (strictly RBAC-aware; real live zero baselines, never fake revenue)
             item {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth()) {
@@ -372,9 +349,9 @@ fun DashboardScreen(
                             if (canSeeProfit) {
                                 val netToday = todaySales.grossProfit - todayExpensesTotal
                                 val profitSubtitle = when {
-                                    todayExpensesTotal > 0.0 -> "Net $currencySymbol${String.format(Locale.getDefault(), "%.2f", netToday)} · Exp $currencySymbol${String.format(Locale.getDefault(), "%.0f", todayExpensesTotal)}"
-                                    todaySales.billCount > 0 -> "Net of tax & cost"
-                                    else -> "No sales billed yet today"
+                                    todayExpensesTotal > 0.0 -> "Net $currencySymbol${String.format(Locale.getDefault(), "%.0f", netToday)} · Exp $currencySymbol${String.format(Locale.getDefault(), "%.0f", todayExpensesTotal)}"
+                                    todaySales.billCount > 0 -> "Tap for insights →"
+                                    else -> "No sales billed yet"
                                 }
                                 KpiMetricCard(
                                     title = stringResource(R.string.dash_gross_profit),
@@ -382,18 +359,19 @@ fun DashboardScreen(
                                     subtitle = profitSubtitle,
                                     icon = Icons.Rounded.TrendingUp,
                                     accentColor = MaterialTheme.colorScheme.primary,
-                                    containerColor = MaterialTheme.colorScheme.primaryContainer,
-                                    modifier = Modifier.weight(1f)
+                                    containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f),
+                                    onClick = if (canReconcile && featureFlags.financeReports) onNavigateInsights else onNavigateFinance,
+                                    modifier = Modifier.weight(1f).testTag("kpi_profit_card")
                                 )
                             } else {
                                 KpiMetricCard(
                                     title = stringResource(R.string.dash_gross_profit),
                                     value = "Hidden",
-                                    subtitle = "Role-restricted metric",
+                                    subtitle = "Role-restricted",
                                     icon = Icons.Rounded.Lock,
                                     accentColor = MaterialTheme.colorScheme.onSurfaceVariant,
                                     containerColor = MaterialTheme.colorScheme.surfaceVariant,
-                                    modifier = Modifier.weight(1f)
+                                    modifier = Modifier.weight(1f).testTag("kpi_profit_card")
                                 )
                             }
                         }
@@ -401,11 +379,12 @@ fun DashboardScreen(
                             KpiMetricCard(
                                 title = stringResource(R.string.dash_receivables),
                                 value = "$currencySymbol${String.format(Locale.getDefault(), "%.2f", totalReceivables)}",
-                                subtitle = if (overdueCustomerCount > 0) "$overdueCustomerCount overdue account(s)" else "Append-only ledger live",
+                                subtitle = if (overdueCustomerCount > 0) "$overdueCustomerCount overdue · Tap to collect" else "Open Khata ledger →",
                                 icon = Icons.Rounded.AccountBalanceWallet,
-                                accentColor = if (overdueCustomerCount > 0) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.tertiary,
-                                containerColor = if (overdueCustomerCount > 0) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.tertiaryContainer,
-                                modifier = Modifier.weight(1f)
+                                accentColor = if (overdueCustomerCount > 0) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
+                                containerColor = if (overdueCustomerCount > 0) MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.7f) else MaterialTheme.colorScheme.surfaceVariant,
+                                onClick = if (featureFlags.creditLedger) onNavigateCustomers else null,
+                                modifier = Modifier.weight(1f).testTag("kpi_receivables_card")
                             )
                         }
                     }
@@ -421,14 +400,15 @@ fun DashboardScreen(
                                     "${valuation.productCount} SKUs"
                                 },
                                 subtitle = if (canViewCost) {
-                                    "Payables: $currencySymbol${String.format(Locale.getDefault(), "%.2f", totalPayables)}"
+                                    "Payables $currencySymbol${String.format(Locale.getDefault(), "%.0f", totalPayables)} · Open →"
                                 } else {
-                                    "Cost restricted by role"
+                                    "Manage stock →"
                                 },
                                 icon = Icons.Rounded.Inventory2,
-                                accentColor = MaterialTheme.colorScheme.secondary,
-                                containerColor = MaterialTheme.colorScheme.secondaryContainer,
-                                modifier = Modifier.weight(1f)
+                                accentColor = MaterialTheme.colorScheme.primary,
+                                containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                                onClick = onNavigateStock,
+                                modifier = Modifier.weight(1f).testTag("kpi_stock_card")
                             )
                             KpiMetricCard(
                                 title = stringResource(R.string.dash_alerts),
@@ -442,11 +422,25 @@ fun DashboardScreen(
                                 },
                                 icon = if (totalAlerts > 0) Icons.Rounded.WarningAmber else Icons.Rounded.AdminPanelSettings,
                                 accentColor = if (totalAlerts > 0) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.primary,
-                                containerColor = if (totalAlerts > 0) MaterialTheme.colorScheme.tertiaryContainer else MaterialTheme.colorScheme.primaryContainer,
-                                modifier = Modifier.weight(1f)
+                                containerColor = if (totalAlerts > 0) MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.7f) else MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f),
+                                onClick = if (stockAlerts > 0) onNavigateStock else onSyncClick,
+                                modifier = Modifier.weight(1f).testTag("kpi_alerts_card")
                             )
                         }
                     }
+                }
+            }
+
+            // Interactive D/W/M/Y Revenue Chart
+            if ("sales" !in hiddenWidgets) {
+                item {
+                    InteractiveRevenueChartCard(
+                        range = chartRange,
+                        onRangeChange = { chartRange = it },
+                        points = chartPoints,
+                        currencyCode = currencySymbol,
+                        onEmptyCtaClick = onNavigatePos
+                    )
                 }
             }
 

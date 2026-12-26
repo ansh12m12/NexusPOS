@@ -83,7 +83,44 @@ data class ProductEntity(
     @ColumnInfo(name = "expiry_date_ms") val expiryDateMs: Long = 0L,
     @ColumnInfo(name = "serial_number") val serialNumber: String = "",
     @ColumnInfo(name = "variant_summary") val variantSummary: String = "",
+    @ColumnInfo(name = "sell_by_weight") val sellByWeight: Boolean = false,
+    @ColumnInfo(name = "has_variants") val hasVariants: Boolean = false,
     val status: String = "ACTIVE",
+    @ColumnInfo(name = "created_at_ms") val createdAtMs: Long,
+    @ColumnInfo(name = "updated_at_ms") val updatedAtMs: Long
+)
+
+@Entity(
+    tableName = "product_variants",
+    foreignKeys = [
+        ForeignKey(
+            entity = ProductEntity::class,
+            parentColumns = ["id"],
+            childColumns = ["product_id"],
+            onDelete = ForeignKey.CASCADE
+        )
+    ],
+    indices = [
+        Index(value = ["org_id", "product_id"]),
+        Index(value = ["org_id", "barcode"]),
+        Index(value = ["org_id", "sku"])
+    ]
+)
+data class ProductVariantEntity(
+    @PrimaryKey val id: String,
+    @ColumnInfo(name = "org_id") val orgId: String,
+    @ColumnInfo(name = "product_id") val productId: String,
+    @ColumnInfo(name = "variant_name") val variantName: String,
+    val sku: String = "",
+    val barcode: String = "",
+    @ColumnInfo(name = "purchase_price") val purchasePrice: Double = 0.0,
+    @ColumnInfo(name = "selling_price") val sellingPrice: Double = 0.0,
+    val mrp: Double = 0.0,
+    @ColumnInfo(name = "stock_qty") val stockQty: Double = 0.0,
+    @ColumnInfo(name = "min_stock") val minStock: Double = 0.0,
+    val unit: String = "PCS",
+    @ColumnInfo(name = "sort_order") val sortOrder: Int = 0,
+    val active: Boolean = true,
     @ColumnInfo(name = "created_at_ms") val createdAtMs: Long,
     @ColumnInfo(name = "updated_at_ms") val updatedAtMs: Long
 )
@@ -131,6 +168,8 @@ data class StockMovementEntity(
     @ColumnInfo(name = "branch_id") val branchId: String,
     @ColumnInfo(name = "product_id") val productId: String,
     @ColumnInfo(name = "product_name") val productName: String,
+    @ColumnInfo(name = "variant_id") val variantId: String = "",
+    @ColumnInfo(name = "variant_name") val variantName: String = "",
     @ColumnInfo(name = "batch_number") val batchNumber: String = "",
     @ColumnInfo(name = "ref_type") val refType: String,
     @ColumnInfo(name = "ref_id") val refId: String = "",

@@ -45,8 +45,14 @@ data class CartLine(
     val taxRatePercent: Double = 0.0,
     val discountType: DiscountType = DiscountType.FIXED,
     val discountValue: Double = 0.0,
-    val maxAvailableStock: Double = 0.0
-)
+    val maxAvailableStock: Double = 0.0,
+    val variantId: String = "",
+    val variantName: String = "",
+    val sellByWeight: Boolean = false
+) {
+    val lineKey: String get() = if (variantId.isNotBlank()) "$productId::$variantId" else productId
+    val displayTitle: String get() = if (variantName.isNotBlank()) "$productName ($variantName)" else productName
+}
 
 data class ComputedLine(
     val source: CartLine,
@@ -214,6 +220,9 @@ object CartJsonCodec {
                 JSONObject()
                     .put("productId", l.productId)
                     .put("productName", l.productName)
+                    .put("variantId", l.variantId)
+                    .put("variantName", l.variantName)
+                    .put("sellByWeight", l.sellByWeight)
                     .put("sku", l.sku)
                     .put("hsnCode", l.hsnCode)
                     .put("unit", l.unit)
@@ -237,6 +246,9 @@ object CartJsonCodec {
                 CartLine(
                     productId = o.optString("productId"),
                     productName = o.optString("productName"),
+                    variantId = o.optString("variantId", ""),
+                    variantName = o.optString("variantName", ""),
+                    sellByWeight = o.optBoolean("sellByWeight", false),
                     sku = o.optString("sku"),
                     hsnCode = o.optString("hsnCode"),
                     unit = o.optString("unit", "PCS"),
@@ -461,6 +473,8 @@ class PosRepository(private val db: RetailCoreDatabase) {
                     saleId = saleId,
                     productId = cl.source.productId,
                     productName = cl.source.productName,
+                    variantId = cl.source.variantId,
+                    variantName = cl.source.variantName,
                     sku = cl.source.sku,
                     hsnCode = cl.source.hsnCode,
                     unit = cl.source.unit,
@@ -497,12 +511,48 @@ class PosRepository(private val db: RetailCoreDatabase) {
             }
 
             if (isInvoice) {
-                // Atomic stock deduction + append-only stock movement ledger
+                // Atomic stock deduction + append-only stock movement ledger.
+                // Negative / zero stock is intentionally ALLOWED: unrecorded stock sold at POS
+                // is logged cleanly with an oversold note so staff can reconcile it in Stock.
                 for (item in itemEntities) {
                     val product = db.productDao().getById(item.productId)
                         ?: error("Product '${item.productName}' no longer exists in catalog.")
-                    val newStock = product.stockQty - item.qty
+                    if (item.variantId.isNotBlank()) {
+                        val variant = db.productVariantDao().getById(item.variantId)
+                        if (variant != null) {
+                            val newVariantStock = WeightUnitHelper.round3(variant.stockQty - item.qty)
+                            db.productVariantDao().updateStockQty(variant.id, newVariantStock, nowMs)
+                            val newParentStock = db.productVariantDao().sumActiveStock(product.id)
+                            db.productDao().updateStockQty(product.id, newParentStock, nowMs)
+                            val oversoldSuffix = if (newVariantStock < 0.0) " · Oversold / unrecorded stock" else ""
+                            db.stockMovementDao().append(
+                                StockMovementEntity(
+                                    id = "sm_${UUID.randomUUID().toString().replace("-", "").take(14)}",
+                                    idempotencyKey = "sale_${saleId}_${item.id}",
+                                    orgId = orgId,
+                                    branchId = branchId,
+                                    productId = product.id,
+                                    productName = product.name,
+                                    variantId = variant.id,
+                                    variantName = variant.variantName,
+                                    batchNumber = product.batchNumber,
+                                    refType = "SALE",
+                                    refId = invoiceNo,
+                                    qtyDelta = -item.qty,
+                                    balanceAfter = newVariantStock,
+                                    unitCost = item.unitCostSnapshot,
+                                    note = "Invoice $invoiceNo (${variant.variantName})$oversoldSuffix",
+                                    employeeId = actor.id,
+                                    employeeName = actor.displayName,
+                                    createdAtMs = nowMs
+                                )
+                            )
+                            continue
+                        }
+                    }
+                    val newStock = WeightUnitHelper.round3(product.stockQty - item.qty)
                     db.productDao().updateStockQty(product.id, newStock, nowMs)
+                    val oversoldSuffix = if (newStock < 0.0) " · Oversold / unrecorded stock" else ""
                     db.stockMovementDao().append(
                         StockMovementEntity(
                             id = "sm_${UUID.randomUUID().toString().replace("-", "").take(14)}",
@@ -517,7 +567,7 @@ class PosRepository(private val db: RetailCoreDatabase) {
                             qtyDelta = -item.qty,
                             balanceAfter = newStock,
                             unitCost = item.unitCostSnapshot,
-                            note = "Invoice $invoiceNo",
+                            note = "Invoice $invoiceNo$oversoldSuffix",
                             employeeId = actor.id,
                             employeeName = actor.displayName,
                             createdAtMs = nowMs
@@ -595,6 +645,8 @@ class PosRepository(private val db: RetailCoreDatabase) {
                 CartLine(
                     productId = it.productId,
                     productName = it.productName,
+                    variantId = it.variantId,
+                    variantName = it.variantName,
                     sku = it.sku,
                     hsnCode = it.hsnCode,
                     unit = it.unit,
@@ -603,7 +655,8 @@ class PosRepository(private val db: RetailCoreDatabase) {
                     unitPrice = it.unitPriceSnapshot,
                     taxRatePercent = it.taxRatePercent,
                     discountType = DiscountType.fromRaw(it.discountType),
-                    discountValue = it.discountValue
+                    discountValue = it.discountValue,
+                    sellByWeight = WeightUnitHelper.isWeightOrVolumeUnit(it.unit)
                 )
             }
             val discType = DiscountType.fromRaw(source.invoiceDiscountType)
@@ -703,28 +756,58 @@ class PosRepository(private val db: RetailCoreDatabase) {
 
                     val product = db.productDao().getById(item.productId)
                     if (product != null) {
-                        val newStock = product.stockQty + reqReturn
-                        db.productDao().updateStockQty(product.id, newStock, nowMs)
-                        db.stockMovementDao().append(
-                            StockMovementEntity(
-                                id = "sm_${UUID.randomUUID().toString().replace("-", "").take(14)}",
-                                idempotencyKey = "ret_${saleId}_${item.id}_$nowMs",
-                                orgId = orgId,
-                                branchId = branchId,
-                                productId = product.id,
-                                productName = product.name,
-                                batchNumber = product.batchNumber,
-                                refType = "SALE_RETURN",
-                                refId = sale.invoiceNo,
-                                qtyDelta = reqReturn,
-                                balanceAfter = newStock,
-                                unitCost = item.unitCostSnapshot,
-                                note = "Return ${sale.invoiceNo}: ${reason.trim()}",
-                                employeeId = actor.id,
-                                employeeName = actor.displayName,
-                                createdAtMs = nowMs
+                        val variant = if (item.variantId.isNotBlank()) db.productVariantDao().getById(item.variantId) else null
+                        if (variant != null) {
+                            val newVariantStock = WeightUnitHelper.round3(variant.stockQty + reqReturn)
+                            db.productVariantDao().updateStockQty(variant.id, newVariantStock, nowMs)
+                            val newParentStock = db.productVariantDao().sumActiveStock(product.id)
+                            db.productDao().updateStockQty(product.id, newParentStock, nowMs)
+                            db.stockMovementDao().append(
+                                StockMovementEntity(
+                                    id = "sm_${UUID.randomUUID().toString().replace("-", "").take(14)}",
+                                    idempotencyKey = "ret_${saleId}_${item.id}_$nowMs",
+                                    orgId = orgId,
+                                    branchId = branchId,
+                                    productId = product.id,
+                                    productName = product.name,
+                                    variantId = variant.id,
+                                    variantName = variant.variantName,
+                                    batchNumber = product.batchNumber,
+                                    refType = "SALE_RETURN",
+                                    refId = sale.invoiceNo,
+                                    qtyDelta = reqReturn,
+                                    balanceAfter = newVariantStock,
+                                    unitCost = item.unitCostSnapshot,
+                                    note = "Return ${sale.invoiceNo} (${variant.variantName}): ${reason.trim()}",
+                                    employeeId = actor.id,
+                                    employeeName = actor.displayName,
+                                    createdAtMs = nowMs
+                                )
                             )
-                        )
+                        } else {
+                            val newStock = WeightUnitHelper.round3(product.stockQty + reqReturn)
+                            db.productDao().updateStockQty(product.id, newStock, nowMs)
+                            db.stockMovementDao().append(
+                                StockMovementEntity(
+                                    id = "sm_${UUID.randomUUID().toString().replace("-", "").take(14)}",
+                                    idempotencyKey = "ret_${saleId}_${item.id}_$nowMs",
+                                    orgId = orgId,
+                                    branchId = branchId,
+                                    productId = product.id,
+                                    productName = product.name,
+                                    batchNumber = product.batchNumber,
+                                    refType = "SALE_RETURN",
+                                    refId = sale.invoiceNo,
+                                    qtyDelta = reqReturn,
+                                    balanceAfter = newStock,
+                                    unitCost = item.unitCostSnapshot,
+                                    note = "Return ${sale.invoiceNo}: ${reason.trim()}",
+                                    employeeId = actor.id,
+                                    employeeName = actor.displayName,
+                                    createdAtMs = nowMs
+                                )
+                            )
+                        }
                     }
                 }
             }

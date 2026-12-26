@@ -8,6 +8,7 @@ import com.example.core.database.EmployeeEntity
 import com.example.core.database.InventoryValuationSummary
 import com.example.core.database.PriceHistoryEntity
 import com.example.core.database.ProductEntity
+import com.example.core.database.ProductVariantEntity
 import com.example.core.database.PurchaseOrderEntity
 import com.example.core.database.PurchaseOrderItemEntity
 import com.example.core.database.RetailCoreDatabase
@@ -21,6 +22,19 @@ import com.example.core.security.RbacPolicy
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import java.util.UUID
+
+data class ProductVariantDraft(
+    val id: String? = null,
+    val variantName: String,
+    val sku: String = "",
+    val barcode: String = "",
+    val purchasePrice: Double = 0.0,
+    val sellingPrice: Double = 0.0,
+    val mrp: Double = 0.0,
+    val stockQty: Double = 0.0,
+    val minStock: Double = 0.0,
+    val unit: String = ""
+)
 
 data class ProductInput(
     val existingId: String? = null,
@@ -45,7 +59,9 @@ data class ProductInput(
     val batchNumber: String,
     val expiryDateMs: Long,
     val serialNumber: String,
-    val variantSummary: String
+    val variantSummary: String,
+    val sellByWeight: Boolean = false,
+    val variants: List<ProductVariantDraft> = emptyList()
 )
 
 data class SupplierInput(
@@ -78,6 +94,18 @@ class InventoryRepository(private val db: RetailCoreDatabase) {
 
     fun observeProducts(orgId: String): Flow<List<ProductEntity>> =
         db.productDao().observeActive(orgId)
+
+    fun observeAllVariants(orgId: String): Flow<List<ProductVariantEntity>> =
+        db.productVariantDao().observeActiveByOrg(orgId)
+
+    fun observeVariantsForProduct(productId: String): Flow<List<ProductVariantEntity>> =
+        db.productVariantDao().observeActiveForProduct(productId)
+
+    suspend fun getVariantsForProduct(productId: String): List<ProductVariantEntity> =
+        db.productVariantDao().getActiveForProduct(productId)
+
+    suspend fun findVariantByBarcodeOrSku(orgId: String, code: String): ProductVariantEntity? =
+        db.productVariantDao().findByBarcodeOrSku(orgId, code.trim())
 
     fun observeLowStock(orgId: String): Flow<List<ProductEntity>> =
         db.productDao().observeLowStock(orgId)
@@ -152,9 +180,22 @@ class InventoryRepository(private val db: RetailCoreDatabase) {
                 db.productDao().insertBrand(BrandEntity("brd_${UUID.randomUUID().toString().take(10)}", orgId, brandName, now))
             }
 
+            val cleanUnit = input.unit.trim().uppercase().ifBlank { "PCS" }
+            val effectiveSellByWeight = input.sellByWeight || WeightUnitHelper.isWeightOrVolumeUnit(cleanUnit)
+            val validVariants = input.variants.filter { it.variantName.trim().isNotEmpty() }
+            val computedVariantSummary = if (validVariants.isNotEmpty()) {
+                validVariants.joinToString(", ") { it.variantName.trim() }.take(120)
+            } else {
+                input.variantSummary.trim()
+            }
+
             if (input.existingId == null) {
                 val productId = "prd_${UUID.randomUUID().toString().replace("-", "").take(12)}"
-                val initialQty = input.openingStock.coerceAtLeast(0.0)
+                val initialQty = if (validVariants.isNotEmpty()) {
+                    validVariants.sumOf { it.stockQty }
+                } else {
+                    input.openingStock.coerceAtLeast(0.0)
+                }
                 val product = ProductEntity(
                     id = productId,
                     orgId = orgId,
@@ -172,20 +213,24 @@ class InventoryRepository(private val db: RetailCoreDatabase) {
                     mrp = input.mrp.coerceAtLeast(input.sellingPrice),
                     taxRatePercent = input.taxRatePercent,
                     hsnCode = input.hsnCode.trim().uppercase(),
-                    unit = input.unit.trim().uppercase().ifBlank { "PCS" },
+                    unit = cleanUnit,
                     minStock = input.minStock.coerceAtLeast(0.0),
                     maxStock = input.maxStock.coerceAtLeast(input.minStock.coerceAtLeast(1.0)),
                     stockQty = initialQty,
                     batchNumber = input.batchNumber.trim(),
                     expiryDateMs = input.expiryDateMs,
                     serialNumber = input.serialNumber.trim(),
-                    variantSummary = input.variantSummary.trim(),
+                    variantSummary = computedVariantSummary,
+                    sellByWeight = effectiveSellByWeight,
+                    hasVariants = validVariants.isNotEmpty(),
                     status = "ACTIVE",
                     createdAtMs = now,
                     updatedAtMs = now
                 )
                 db.productDao().insert(product)
-                if (initialQty > 0.0) {
+                if (validVariants.isNotEmpty()) {
+                    syncProductVariantsInTx(orgId, branchId, actor, product, validVariants, now)
+                } else if (initialQty > 0.0) {
                     db.stockMovementDao().append(
                         StockMovementEntity(
                             id = "mv_${UUID.randomUUID().toString().replace("-", "").take(14)}",
@@ -227,16 +272,21 @@ class InventoryRepository(private val db: RetailCoreDatabase) {
                     mrp = input.mrp.coerceAtLeast(input.sellingPrice),
                     taxRatePercent = input.taxRatePercent,
                     hsnCode = input.hsnCode.trim().uppercase(),
-                    unit = input.unit.trim().uppercase().ifBlank { "PCS" },
+                    unit = cleanUnit,
                     minStock = input.minStock.coerceAtLeast(0.0),
                     maxStock = input.maxStock.coerceAtLeast(input.minStock.coerceAtLeast(1.0)),
                     batchNumber = input.batchNumber.trim(),
                     expiryDateMs = input.expiryDateMs,
                     serialNumber = input.serialNumber.trim(),
-                    variantSummary = input.variantSummary.trim(),
+                    variantSummary = computedVariantSummary,
+                    sellByWeight = effectiveSellByWeight,
+                    hasVariants = validVariants.isNotEmpty(),
                     updatedAtMs = now
                 )
                 db.productDao().update(updated)
+                if (validVariants.isNotEmpty() || existing.hasVariants) {
+                    syncProductVariantsInTx(orgId, branchId, actor, updated, validVariants, now)
+                }
                 if (existing.purchasePrice != updated.purchasePrice || existing.sellingPrice != updated.sellingPrice) {
                     db.productDao().insertPriceHistory(
                         PriceHistoryEntity(
@@ -253,9 +303,115 @@ class InventoryRepository(private val db: RetailCoreDatabase) {
                     )
                 }
                 appendAudit(orgId, branchId, actor, "PRODUCT_UPDATED", "PRODUCT", updated.id, "Updated '${updated.name}' (SKU: $skuClean)", now)
-                updated
+                val synced = db.productDao().getById(updated.id) ?: updated
+                synced
             }
         }
+    }
+
+    private suspend fun syncProductVariantsInTx(
+        orgId: String,
+        branchId: String,
+        actor: EmployeeEntity,
+        product: ProductEntity,
+        drafts: List<ProductVariantDraft>,
+        now: Long
+    ) {
+        val existingList = db.productVariantDao().getActiveForProduct(product.id)
+        val existingById = existingList.associateBy { it.id }
+        val retainedIds = mutableSetOf<String>()
+
+        drafts.forEachIndexed { idx, draft ->
+            val vName = draft.variantName.trim()
+            val vId = draft.id?.takeIf { it.isNotBlank() }
+                ?: "var_${UUID.randomUUID().toString().replace("-", "").take(12)}"
+            val prev = existingById[vId]
+            val vSku = draft.sku.trim().uppercase().ifBlank { "${product.sku}-V${idx + 1}" }
+            val vBarcode = draft.barcode.trim().ifBlank { vSku }
+            val vUnit = draft.unit.trim().uppercase().ifBlank { product.unit }
+            val vStock = draft.stockQty
+            val entity = ProductVariantEntity(
+                id = vId,
+                orgId = orgId,
+                productId = product.id,
+                variantName = vName,
+                sku = vSku,
+                barcode = vBarcode,
+                purchasePrice = draft.purchasePrice.coerceAtLeast(0.0).let { if (it == 0.0 && prev == null) product.purchasePrice else it },
+                sellingPrice = draft.sellingPrice.coerceAtLeast(0.0).let { if (it == 0.0 && prev == null) product.sellingPrice else it },
+                mrp = draft.mrp.coerceAtLeast(0.0).let { if (it == 0.0) maxOf(draft.sellingPrice, product.sellingPrice) else it },
+                stockQty = vStock,
+                minStock = draft.minStock.coerceAtLeast(0.0),
+                unit = vUnit,
+                sortOrder = idx,
+                active = true,
+                createdAtMs = prev?.createdAtMs ?: now,
+                updatedAtMs = now
+            )
+            db.productVariantDao().upsert(entity)
+            retainedIds.add(vId)
+
+            val prevQty = prev?.stockQty ?: 0.0
+            val delta = WeightUnitHelper.round3(vStock - prevQty)
+            if (prev == null && vStock != 0.0) {
+                db.stockMovementDao().append(
+                    StockMovementEntity(
+                        id = "mv_${UUID.randomUUID().toString().replace("-", "").take(14)}",
+                        idempotencyKey = "opening_var_${vId}_$now",
+                        orgId = orgId,
+                        branchId = branchId,
+                        productId = product.id,
+                        productName = product.name,
+                        variantId = vId,
+                        variantName = vName,
+                        batchNumber = product.batchNumber,
+                        refType = "OPENING",
+                        refId = product.id,
+                        qtyDelta = vStock,
+                        balanceAfter = vStock,
+                        unitCost = entity.purchasePrice,
+                        note = "Variant opening stock ($vName)",
+                        employeeId = actor.id,
+                        employeeName = actor.displayName,
+                        createdAtMs = now
+                    )
+                )
+            } else if (prev != null && kotlin.math.abs(delta) > 0.0001) {
+                db.stockMovementDao().append(
+                    StockMovementEntity(
+                        id = "mv_${UUID.randomUUID().toString().replace("-", "").take(14)}",
+                        idempotencyKey = "var_sync_${vId}_$now",
+                        orgId = orgId,
+                        branchId = branchId,
+                        productId = product.id,
+                        productName = product.name,
+                        variantId = vId,
+                        variantName = vName,
+                        batchNumber = product.batchNumber,
+                        refType = "MANUAL_ADJUST",
+                        refId = vId,
+                        qtyDelta = delta,
+                        balanceAfter = vStock,
+                        unitCost = entity.purchasePrice,
+                        note = "Variant edit adjustment ($vName)",
+                        employeeId = actor.id,
+                        employeeName = actor.displayName,
+                        createdAtMs = now
+                    )
+                )
+            }
+        }
+
+        existingList.forEach { old ->
+            if (old.id !in retainedIds) {
+                db.productVariantDao().deactivate(old.id, now)
+            }
+        }
+
+        val hasVariants = drafts.isNotEmpty()
+        val syncedQty = if (hasVariants) db.productVariantDao().sumActiveStock(product.id) else product.stockQty
+        val summary = if (hasVariants) drafts.joinToString(", ") { it.variantName.trim() }.take(120) else ""
+        db.productDao().updateVariantSync(product.id, syncedQty, hasVariants, summary, now)
     }
 
     suspend fun adjustStock(
@@ -267,42 +423,96 @@ class InventoryRepository(private val db: RetailCoreDatabase) {
         qtyDelta: Double,
         note: String,
         batchNumber: String = "",
-        idempotencyKey: String = "adj_${productId}_${UUID.randomUUID().toString().take(10)}"
+        idempotencyKey: String = "adj_${productId}_${UUID.randomUUID().toString().take(10)}",
+        variantId: String = ""
     ): Result<Double> = runGuarded {
         requirePermission(actor, Permission.EDIT_CATALOG_AND_STOCK)
         require(qtyDelta != 0.0) { "Adjustment quantity cannot be zero." }
         val now = System.currentTimeMillis()
         db.withTransaction {
             val product = db.productDao().getById(productId) ?: error("Product not found.")
-            val newQty = (product.stockQty + qtyDelta).coerceAtLeast(0.0)
-            val actualDelta = newQty - product.stockQty
-            require(actualDelta != 0.0) { "Stock is already at 0." }
-            db.productDao().updateStockQty(productId, newQty, now)
-            db.stockMovementDao().append(
-                StockMovementEntity(
-                    id = "mv_${UUID.randomUUID().toString().replace("-", "").take(14)}",
-                    idempotencyKey = idempotencyKey,
-                    orgId = orgId,
-                    branchId = branchId,
-                    productId = productId,
-                    productName = product.name,
-                    batchNumber = batchNumber.ifBlank { product.batchNumber },
-                    refType = refType,
-                    refId = idempotencyKey,
-                    qtyDelta = actualDelta,
-                    balanceAfter = newQty,
-                    unitCost = product.purchasePrice,
-                    note = note.trim().ifBlank { refType.replace("_", " ") },
-                    employeeId = actor.id,
-                    employeeName = actor.displayName,
-                    createdAtMs = now
+            if (variantId.isNotBlank()) {
+                val variant = db.productVariantDao().getById(variantId) ?: error("Variant not found.")
+                val isLossWriteOff = qtyDelta < 0.0 && (refType == "DAMAGE" || refType == "EXPIRED")
+                val effectiveDelta: Double
+                val newVariantQty: Double
+                if (isLossWriteOff) {
+                    require(variant.stockQty > 0.0) { "No available stock to record $refType." }
+                    effectiveDelta = maxOf(qtyDelta, -variant.stockQty)
+                    newVariantQty = maxOf(0.0, WeightUnitHelper.round3(variant.stockQty + effectiveDelta))
+                } else {
+                    effectiveDelta = qtyDelta
+                    newVariantQty = WeightUnitHelper.round3(variant.stockQty + effectiveDelta)
+                }
+                db.productVariantDao().updateStockQty(variant.id, newVariantQty, now)
+                val newParentQty = db.productVariantDao().sumActiveStock(productId)
+                db.productDao().updateStockQty(productId, newParentQty, now)
+                db.stockMovementDao().append(
+                    StockMovementEntity(
+                        id = "mv_${UUID.randomUUID().toString().replace("-", "").take(14)}",
+                        idempotencyKey = idempotencyKey,
+                        orgId = orgId,
+                        branchId = branchId,
+                        productId = productId,
+                        productName = product.name,
+                        variantId = variant.id,
+                        variantName = variant.variantName,
+                        batchNumber = batchNumber.ifBlank { product.batchNumber },
+                        refType = refType,
+                        refId = idempotencyKey,
+                        qtyDelta = effectiveDelta,
+                        balanceAfter = newVariantQty,
+                        unitCost = variant.purchasePrice,
+                        note = note.trim().ifBlank { "${refType.replace("_", " ")} (${variant.variantName})" },
+                        employeeId = actor.id,
+                        employeeName = actor.displayName,
+                        createdAtMs = now
+                    )
                 )
-            )
-            appendAudit(
-                orgId, branchId, actor, "STOCK_ADJUSTED", "PRODUCT", productId,
-                "${product.name}: ${if (actualDelta > 0) "+" else ""}$actualDelta ${product.unit} ($refType -> bal $newQty)", now
-            )
-            newQty
+                appendAudit(
+                    orgId, branchId, actor, "STOCK_ADJUSTED", "PRODUCT", productId,
+                    "${product.name} (${variant.variantName}): ${if (effectiveDelta > 0) "+" else ""}$effectiveDelta ${variant.unit} ($refType -> bal $newVariantQty)", now
+                )
+                newVariantQty
+            } else {
+                val isLossWriteOff = qtyDelta < 0.0 && (refType == "DAMAGE" || refType == "EXPIRED")
+                val effectiveDelta: Double
+                val newQty: Double
+                if (isLossWriteOff) {
+                    require(product.stockQty > 0.0) { "No available stock to record $refType." }
+                    effectiveDelta = maxOf(qtyDelta, -product.stockQty)
+                    newQty = maxOf(0.0, WeightUnitHelper.round3(product.stockQty + effectiveDelta))
+                } else {
+                    effectiveDelta = qtyDelta
+                    newQty = WeightUnitHelper.round3(product.stockQty + effectiveDelta)
+                }
+                db.productDao().updateStockQty(productId, newQty, now)
+                db.stockMovementDao().append(
+                    StockMovementEntity(
+                        id = "mv_${UUID.randomUUID().toString().replace("-", "").take(14)}",
+                        idempotencyKey = idempotencyKey,
+                        orgId = orgId,
+                        branchId = branchId,
+                        productId = productId,
+                        productName = product.name,
+                        batchNumber = batchNumber.ifBlank { product.batchNumber },
+                        refType = refType,
+                        refId = idempotencyKey,
+                        qtyDelta = effectiveDelta,
+                        balanceAfter = newQty,
+                        unitCost = product.purchasePrice,
+                        note = note.trim().ifBlank { refType.replace("_", " ") },
+                        employeeId = actor.id,
+                        employeeName = actor.displayName,
+                        createdAtMs = now
+                    )
+                )
+                appendAudit(
+                    orgId, branchId, actor, "STOCK_ADJUSTED", "PRODUCT", productId,
+                    "${product.name}: ${if (effectiveDelta > 0) "+" else ""}$effectiveDelta ${product.unit} ($refType -> bal $newQty)", now
+                )
+                newQty
+            }
         }
     }
 

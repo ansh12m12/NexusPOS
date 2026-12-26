@@ -22,9 +22,22 @@ val InterFontFamily = FontFamily(
     Font(R.font.inter, FontWeight.Bold)
 )
 
+val JetBrainsMonoFontFamily = FontFamily(
+    Font(R.font.jetbrains_mono, FontWeight.Normal),
+    Font(R.font.jetbrains_mono, FontWeight.Medium),
+    Font(R.font.jetbrains_mono, FontWeight.SemiBold),
+    Font(R.font.jetbrains_mono, FontWeight.Bold)
+)
+
 /** Tabular numerals text style for prices, balances, and quantities. */
 val TabularNumberStyle = TextStyle(
     fontFamily = InterFontFamily,
+    fontFeatureSettings = "tnum"
+)
+
+/** Monospace tabular style for thermal receipts, KOT slips, SKUs, and diagnostic logs. */
+val MonoTabularStyle = TextStyle(
+    fontFamily = JetBrainsMonoFontFamily,
     fontFeatureSettings = "tnum"
 )
 

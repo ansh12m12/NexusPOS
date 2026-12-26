@@ -15,6 +15,7 @@ import com.example.core.data.PosPricingEngine
 import com.example.core.data.PosRepository
 import com.example.core.data.QrVerificationResult
 import com.example.core.data.SaleDetail
+import com.example.core.data.WeightUnitHelper
 import com.example.core.data.round2
 import com.example.core.data.toProxy
 import com.example.core.database.CashierSalesSummary
@@ -26,6 +27,7 @@ import com.example.core.database.LoyaltyConfigEntity
 import com.example.core.security.LoyaltyQrEngine
 import com.example.core.database.PaymentSplitSummary
 import com.example.core.database.ProductEntity
+import com.example.core.database.ProductVariantEntity
 import com.example.core.database.SaleEntity
 import com.example.core.database.TodaySalesSummary
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -47,6 +49,10 @@ class PosViewModel(
 
     val products: StateFlow<List<ProductEntity>> = invRepo.observeProducts(orgId)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val variantsByProductId: StateFlow<Map<String, List<ProductVariantEntity>>> = invRepo.observeAllVariants(orgId)
+        .map { list -> list.groupBy { it.productId } }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyMap())
 
     val categories: StateFlow<List<String>> = products
         .map { list -> list.map { it.categoryName }.filter { it.isNotBlank() }.distinct().sorted() }
@@ -77,14 +83,14 @@ class PosViewModel(
         posRepo.observeRecentTopProductIds(orgId, 10),
         products
     ) { topIds, catalog ->
-        val inStock = catalog.filter { it.stockQty > 0.0 }
-        val byId = inStock.associateBy { it.id }
+        // Never hide zero or negative stock items — POS always sells unrecorded stock.
+        val byId = catalog.associateBy { it.id }
         val ranked = topIds.mapNotNull { byId[it] }
         if (ranked.isNotEmpty()) {
-            val remaining = inStock.filterNot { p -> ranked.any { it.id == p.id } }
-            (ranked + remaining).take(8)
+            val remaining = catalog.filterNot { p -> ranked.any { it.id == p.id } }
+            (ranked + remaining).take(10)
         } else {
-            inStock.take(8)
+            catalog.take(10)
         }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
@@ -137,10 +143,14 @@ class PosViewModel(
 
     fun addProduct(product: ProductEntity, qtyToAdd: Double = 1.0) {
         val current = _cartLines.value.toMutableList()
-        val idx = current.indexOfFirst { it.productId == product.id }
+        val targetKey = product.id
+        val idx = current.indexOfFirst { it.lineKey == targetKey }
         if (idx >= 0) {
             val old = current[idx]
-            current[idx] = old.copy(qty = old.qty + qtyToAdd, maxAvailableStock = product.stockQty)
+            current[idx] = old.copy(
+                qty = WeightUnitHelper.round3(old.qty + qtyToAdd),
+                maxAvailableStock = product.stockQty
+            )
         } else {
             current.add(
                 CartLine(
@@ -149,11 +159,46 @@ class PosViewModel(
                     sku = product.sku,
                     hsnCode = product.hsnCode,
                     unit = product.unit,
-                    qty = qtyToAdd,
+                    qty = WeightUnitHelper.round3(qtyToAdd),
                     unitCost = product.purchasePrice,
                     unitPrice = product.sellingPrice,
                     taxRatePercent = product.taxRatePercent,
-                    maxAvailableStock = product.stockQty
+                    maxAvailableStock = product.stockQty,
+                    sellByWeight = WeightUnitHelper.isWeightedProduct(product.unit, product.sellByWeight)
+                )
+            )
+        }
+        _cartLines.value = current
+    }
+
+    fun addVariant(product: ProductEntity, variant: ProductVariantEntity, qtyToAdd: Double = 1.0) {
+        val current = _cartLines.value.toMutableList()
+        val targetKey = "${product.id}::${variant.id}"
+        val idx = current.indexOfFirst { it.lineKey == targetKey }
+        val effectiveUnit = variant.unit.ifBlank { product.unit }
+        val isWeighted = WeightUnitHelper.isWeightedProduct(effectiveUnit, product.sellByWeight)
+        if (idx >= 0) {
+            val old = current[idx]
+            current[idx] = old.copy(
+                qty = WeightUnitHelper.round3(old.qty + qtyToAdd),
+                maxAvailableStock = variant.stockQty
+            )
+        } else {
+            current.add(
+                CartLine(
+                    productId = product.id,
+                    productName = product.name,
+                    sku = variant.sku.ifBlank { product.sku },
+                    hsnCode = product.hsnCode,
+                    unit = effectiveUnit,
+                    qty = WeightUnitHelper.round3(qtyToAdd),
+                    unitCost = variant.purchasePrice,
+                    unitPrice = variant.sellingPrice,
+                    taxRatePercent = product.taxRatePercent,
+                    maxAvailableStock = variant.stockQty,
+                    variantId = variant.id,
+                    variantName = variant.variantName,
+                    sellByWeight = isWeighted
                 )
             )
         }
@@ -177,6 +222,15 @@ class PosViewModel(
                 }
                 return@launch
             }
+            val matchedVariant = invRepo.findVariantByBarcodeOrSku(orgId, clean)
+            if (matchedVariant != null) {
+                val parent = products.value.firstOrNull { it.id == matchedVariant.productId }
+                if (parent != null) {
+                    addVariant(parent, matchedVariant, 1.0)
+                    onMessage("Added ${parent.name} (${matchedVariant.variantName}) to cart")
+                    return@launch
+                }
+            }
             val prod = invRepo.findByBarcodeOrSku(orgId, clean)
                 ?: products.value.firstOrNull {
                     it.barcode.equals(clean, true) || it.sku.equals(clean, true)
@@ -197,31 +251,35 @@ class PosViewModel(
         }
     }
 
-    fun updateLineQty(productId: String, newQty: Double) {
+    fun updateLineQty(lineKeyOrProductId: String, newQty: Double) {
         if (newQty <= 0.0) {
-            removeLine(productId)
+            removeLine(lineKeyOrProductId)
             return
         }
+        val cleanQty = WeightUnitHelper.round3(newQty)
         _cartLines.value = _cartLines.value.map {
-            if (it.productId == productId) it.copy(qty = newQty) else it
+            if (it.lineKey == lineKeyOrProductId || it.productId == lineKeyOrProductId) {
+                it.copy(qty = cleanQty)
+            } else it
         }
     }
 
     fun updateLineDetails(
-        productId: String,
+        lineKeyOrProductId: String,
         newQty: Double,
         newUnitPrice: Double,
         discountType: DiscountType,
         discountValue: Double
     ) {
         if (newQty <= 0.0) {
-            removeLine(productId)
+            removeLine(lineKeyOrProductId)
             return
         }
+        val cleanQty = WeightUnitHelper.round3(newQty)
         _cartLines.value = _cartLines.value.map {
-            if (it.productId == productId) {
+            if (it.lineKey == lineKeyOrProductId || it.productId == lineKeyOrProductId) {
                 it.copy(
-                    qty = newQty,
+                    qty = cleanQty,
                     unitPrice = newUnitPrice.coerceAtLeast(0.0),
                     discountType = discountType,
                     discountValue = discountValue.coerceAtLeast(0.0)
@@ -230,8 +288,10 @@ class PosViewModel(
         }
     }
 
-    fun removeLine(productId: String) {
-        _cartLines.value = _cartLines.value.filterNot { it.productId == productId }
+    fun removeLine(lineKeyOrProductId: String) {
+        _cartLines.value = _cartLines.value.filterNot {
+            it.lineKey == lineKeyOrProductId || it.productId == lineKeyOrProductId
+        }
     }
 
     fun selectCustomer(customer: CustomerEntity?) {
@@ -403,6 +463,29 @@ class PosViewModel(
 
     suspend fun loadSaleDetail(saleId: String): SaleDetail? = posRepo.getSaleDetail(saleId)
 
+    fun expressCheckout(
+        branchId: String,
+        branchCode: String,
+        actor: EmployeeEntity,
+        method: String,
+        onResult: (Result<CheckoutResult>) -> Unit
+    ) {
+        val total = cartTotals.value.grandTotal
+        if (_cartLines.value.isEmpty() || total < 0.0) {
+            onResult(Result.failure(IllegalArgumentException("Cart is empty.")))
+            return
+        }
+        checkout(
+            branchId = branchId,
+            branchCode = branchCode,
+            actor = actor,
+            docType = "INVOICE",
+            payments = listOf(PaymentTenderInput(method = method.uppercase(), amount = total)),
+            allowCreditOverride = false,
+            onResult = onResult
+        )
+    }
+
     fun repeatInvoiceIntoCart(saleId: String, onMessage: (String) -> Unit) {
         viewModelScope.launch {
             val detail = posRepo.getSaleDetail(saleId)
@@ -411,33 +494,45 @@ class PosViewModel(
                 return@launch
             }
             val catalogById = products.value.associateBy { it.id }
+            val variantsMap = variantsByProductId.value
             var added = 0
             var skipped = 0
             val newLines = _cartLines.value.toMutableList()
             for (item in detail.items) {
                 val live = catalogById[item.productId]
-                if (live == null || live.stockQty <= 0.0) {
+                if (live == null) {
                     skipped++
                     continue
                 }
-                val qty = item.qty.coerceAtLeast(1.0)
-                val idx = newLines.indexOfFirst { it.productId == live.id }
+                val liveVariant = if (item.variantId.isNotBlank()) {
+                    variantsMap[live.id]?.firstOrNull { it.id == item.variantId }
+                } else null
+                val qty = item.qty.coerceAtLeast(0.001)
+                val targetKey = if (liveVariant != null) "${live.id}::${liveVariant.id}" else live.id
+                val idx = newLines.indexOfFirst { it.lineKey == targetKey }
                 if (idx >= 0) {
                     val old = newLines[idx]
-                    newLines[idx] = old.copy(qty = old.qty + qty, maxAvailableStock = live.stockQty)
+                    newLines[idx] = old.copy(
+                        qty = WeightUnitHelper.round3(old.qty + qty),
+                        maxAvailableStock = liveVariant?.stockQty ?: live.stockQty
+                    )
                 } else {
+                    val effectiveUnit = liveVariant?.unit?.ifBlank { live.unit } ?: live.unit
                     newLines.add(
                         CartLine(
                             productId = live.id,
                             productName = live.name,
-                            sku = live.sku,
+                            sku = liveVariant?.sku?.ifBlank { live.sku } ?: live.sku,
                             hsnCode = live.hsnCode,
-                            unit = live.unit,
+                            unit = effectiveUnit,
                             qty = qty,
-                            unitCost = live.purchasePrice,
-                            unitPrice = live.sellingPrice,
+                            unitCost = liveVariant?.purchasePrice ?: live.purchasePrice,
+                            unitPrice = liveVariant?.sellingPrice ?: live.sellingPrice,
                             taxRatePercent = live.taxRatePercent,
-                            maxAvailableStock = live.stockQty
+                            maxAvailableStock = liveVariant?.stockQty ?: live.stockQty,
+                            variantId = liveVariant?.id.orEmpty(),
+                            variantName = liveVariant?.variantName.orEmpty(),
+                            sellByWeight = WeightUnitHelper.isWeightedProduct(effectiveUnit, live.sellByWeight)
                         )
                     )
                 }
@@ -448,8 +543,8 @@ class PosViewModel(
                 customers.value.firstOrNull { it.id == detail.sale.customerId }?.let { selectCustomer(it) }
             }
             when {
-                added == 0 -> onMessage("No items from ${detail.sale.invoiceNo} are currently in stock.")
-                skipped > 0 -> onMessage("Added $added item(s) to cart ($skipped out of stock).")
+                added == 0 -> onMessage("No items from ${detail.sale.invoiceNo} are available in catalog.")
+                skipped > 0 -> onMessage("Added $added item(s) to cart ($skipped archived).")
                 else -> onMessage("Repeated ${detail.sale.invoiceNo} ($added items added to cart).")
             }
         }

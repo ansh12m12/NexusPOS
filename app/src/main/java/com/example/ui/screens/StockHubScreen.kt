@@ -73,10 +73,12 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
 import com.example.R
+import com.example.core.data.WeightUnitHelper
 import com.example.core.database.BranchEntity
 import com.example.core.database.EmployeeEntity
 import com.example.core.database.OrganisationEntity
 import com.example.core.database.ProductEntity
+import com.example.core.database.ProductVariantEntity
 import com.example.core.database.StockMovementEntity
 import com.example.core.hardware.BarcodeLabelDialog
 import com.example.core.hardware.BarcodeScannerDialog
@@ -84,6 +86,7 @@ import com.example.core.security.EmployeeRole
 import com.example.core.security.Permission
 import com.example.core.security.RbacPolicy
 import com.example.ui.components.BrandedEmptyState
+import com.example.ui.components.CeramicComboboxSearch
 import com.example.ui.components.KpiMetricCard
 import com.example.ui.components.NexusPressCard
 import com.example.ui.components.NexusSearchField
@@ -121,6 +124,8 @@ fun StockHubScreen(
     val scope = rememberCoroutineScope()
 
     val products by vm.products.collectAsStateWithLifecycle()
+    val variantsByProductId by vm.variantsByProductId.collectAsStateWithLifecycle()
+    val oversoldProducts by vm.oversoldProducts.collectAsStateWithLifecycle()
     val expiringProducts by vm.expiringProducts.collectAsStateWithLifecycle()
     val valuation by vm.valuation.collectAsStateWithLifecycle()
     val movements by vm.stockMovements.collectAsStateWithLifecycle()
@@ -184,6 +189,7 @@ fun StockHubScreen(
                     p.categoryName.lowercase().contains(q)
                 val matchesFilter = when (filterMode) {
                     "ALL" -> true
+                    "OVERSOLD" -> p.stockQty < 0.0
                     "LOW" -> p.stockQty <= p.minStock
                     "EXPIRING" -> p.id in expiringIds
                     else -> p.categoryName == filterMode
@@ -359,29 +365,32 @@ fun StockHubScreen(
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         item {
-                            NexusSearchField(
-                                value = searchQuery,
-                                onValueChange = { searchQuery = it },
+                            CeramicComboboxSearch(
+                                query = searchQuery,
+                                onQueryChange = { searchQuery = it },
                                 placeholder = "Search name, SKU, barcode, or category",
-                                infoTitle = "Search Inventory",
-                                infoText = "Filter products instantly by item name, internal SKU, category, or scanned EAN/UPC barcode. Tap the scan icon to use your camera.",
-                                infoExample = "RICE-BAS or 8901234567890",
-                                trailingAction = {
-                                    IconButton(
-                                        onClick = { showSearchScanner = true },
-                                        modifier = Modifier
-                                            .size(48.dp)
-                                            .testTag("stock_scan_search_button")
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.QrCodeScanner,
-                                            contentDescription = "Scan barcode to search",
-                                            tint = MaterialTheme.colorScheme.primary
-                                        )
-                                    }
+                                suggestions = filteredProducts,
+                                itemKey = { it.id },
+                                itemTitle = { it.name },
+                                itemSubtitle = { p ->
+                                    listOf(p.sku, p.categoryName).filter { it.isNotBlank() }.joinToString(" · ")
                                 },
-                                inputTestTag = "stock_search_input",
-                                modifier = Modifier.fillMaxWidth()
+                                itemTrailing = { p ->
+                                    val qtyTxt = if (p.stockQty % 1.0 == 0.0) p.stockQty.toInt().toString() else "%.1f".format(p.stockQty)
+                                    "$qtyTxt ${p.unit}"
+                                },
+                                onSelect = { product ->
+                                    editingProduct = product
+                                    showProductEditor = true
+                                },
+                                onScanBarcode = { showSearchScanner = true },
+                                emptyActionLabel = if (searchQuery.isNotBlank()) "Add \"$searchQuery\" to Stock" else null,
+                                onEmptyAction = {
+                                    editingProduct = null
+                                    showProductEditor = true
+                                },
+                                searchTestTag = "stock_search_input",
+                                scanTestTag = "stock_scan_search_button"
                             )
                         }
 
@@ -397,6 +406,14 @@ fun StockHubScreen(
                                     onClick = { filterMode = "ALL" },
                                     label = { Text("All (${products.size})") }
                                 )
+                                if (oversoldProducts.isNotEmpty()) {
+                                    FilterChip(
+                                        selected = filterMode == "OVERSOLD",
+                                        onClick = { filterMode = "OVERSOLD" },
+                                        label = { Text("Oversold (${oversoldProducts.size})") },
+                                        modifier = Modifier.testTag("stock_filter_oversold_chip")
+                                    )
+                                }
                                 FilterChip(
                                     selected = filterMode == "LOW",
                                     onClick = { filterMode = "LOW" },
@@ -462,6 +479,7 @@ fun StockHubScreen(
                             }
                         } else {
                             items(filteredProducts, key = { it.id }, contentType = { "product" }) { product ->
+                                val itemVariants = variantsByProductId[product.id].orEmpty()
                                 if (canEdit) {
                                     SwipeActionRow(
                                         startIcon = Icons.Rounded.Edit,
@@ -478,6 +496,7 @@ fun StockHubScreen(
                                     ) {
                                         ProductCard(
                                             product = product,
+                                            variants = itemVariants,
                                             currencySymbol = currencySymbol,
                                             canViewCost = canViewCost,
                                             canEdit = canEdit,
@@ -494,6 +513,7 @@ fun StockHubScreen(
                                 } else {
                                     ProductCard(
                                         product = product,
+                                        variants = itemVariants,
                                         currencySymbol = currencySymbol,
                                         canViewCost = canViewCost,
                                         canEdit = canEdit,
@@ -555,9 +575,9 @@ fun StockHubScreen(
                                         modifier = Modifier.weight(1f)
                                     )
                                     KpiMetricCard(
-                                        title = "Out of Stock",
+                                        title = "Zero / Oversold",
                                         value = valuation.outOfStockCount.toString(),
-                                        subtitle = "${expiringProducts.size} expiring <30d",
+                                        subtitle = if (oversoldProducts.isNotEmpty()) "${oversoldProducts.size} negative to reconcile" else "${expiringProducts.size} expiring <30d",
                                         icon = Icons.Rounded.WarningAmber,
                                         accentColor = MaterialTheme.colorScheme.error,
                                         containerColor = MaterialTheme.colorScheme.errorContainer,
@@ -712,15 +732,22 @@ fun StockHubScreen(
             },
             existingProducts = products,
             orgId = org.id,
-            currencySymbol = currencySymbol
+            currencySymbol = currencySymbol,
+            existingVariants = editingProduct?.let { variantsByProductId[it.id].orEmpty() }.orEmpty()
         )
     }
 
     adjustingProduct?.let { product ->
         StockAdjustDialog(
             product = product,
+            variants = variantsByProductId[product.id].orEmpty(),
             onAdjust = { refType, delta, note ->
                 vm.adjustStock(branchId, actor, product, refType, delta, note) {
+                    adjustingProduct = null
+                }
+            },
+            onAdjustVariant = { variantId, variantName, refType, delta, note ->
+                vm.adjustStock(branchId, actor, product, refType, delta, note, variantId = variantId, variantName = variantName) {
                     adjustingProduct = null
                 }
             },
@@ -829,6 +856,7 @@ private fun StockQuickTile(
 @Composable
 private fun ProductCard(
     product: ProductEntity,
+    variants: List<ProductVariantEntity> = emptyList(),
     currencySymbol: String,
     canViewCost: Boolean,
     canEdit: Boolean,
@@ -839,20 +867,23 @@ private fun ProductCard(
     onArchiveClick: () -> Unit
 ) {
     val semantics = LocalNexusSemanticColors.current
+    val isWeighted = WeightUnitHelper.isWeightedProduct(product.unit, product.sellByWeight)
     val tagTone = when {
-        product.stockQty <= 0.0 -> NexusTagTone.ERROR
+        product.stockQty < 0.0 -> NexusTagTone.WARNING
+        product.stockQty == 0.0 -> NexusTagTone.ERROR
         product.stockQty <= product.minStock -> NexusTagTone.WARNING
         else -> NexusTagTone.SUCCESS
     }
     val tagLabel = when {
-        product.stockQty <= 0.0 -> "Out"
-        else -> "${formatQty(product.stockQty)} ${product.unit}"
+        product.stockQty < 0.0 -> "${WeightUnitHelper.formatQtyWithUnit(product.stockQty, product.unit)} · Reconcile"
+        product.stockQty == 0.0 -> "0 · Unstocked"
+        else -> WeightUnitHelper.formatQtyWithUnit(product.stockQty, product.unit)
     }
 
     Surface(
         shape = RoundedCornerShape(16.dp),
         color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, semantics.borderSubtle),
+        border = BorderStroke(1.dp, if (product.stockQty < 0.0) semantics.warning.copy(alpha = 0.55f) else semantics.borderSubtle),
         modifier = Modifier
             .fillMaxWidth()
             .testTag("product_card_${product.sku}")
@@ -880,22 +911,37 @@ private fun ProductCard(
                         overflow = TextOverflow.Ellipsis
                     )
                     Text(
-                        text = "$currencySymbol${String.format(Locale.getDefault(), "%.2f", product.sellingPrice)} per ${product.unit} · ${product.sku}",
+                        text = "$currencySymbol${String.format(Locale.getDefault(), "%.2f", product.sellingPrice)} per ${WeightUnitHelper.shortUnitLabel(product.unit)} · ${product.sku}",
                         style = TabularNumberStyle.merge(MaterialTheme.typography.bodySmall),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
-                    if (canViewCost || isExpiringSoon) {
+                    if (canViewCost || isExpiringSoon || isWeighted || variants.isNotEmpty()) {
                         Row(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalAlignment = Alignment.CenterVertically
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.horizontalScroll(rememberScrollState())
                         ) {
                             if (canViewCost) {
                                 Text(
                                     text = "Cost $currencySymbol${String.format(Locale.getDefault(), "%.2f", product.purchasePrice)}",
                                     style = MaterialTheme.typography.labelSmall.merge(TabularNumberStyle),
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            if (isWeighted) {
+                                Text(
+                                    text = "By weight",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                            if (variants.isNotEmpty()) {
+                                Text(
+                                    text = "${variants.size} variants",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                    color = MaterialTheme.colorScheme.secondary
                                 )
                             }
                             if (isExpiringSoon) {
@@ -951,10 +997,16 @@ private fun ProductCard(
 @Composable
 private fun MovementRowCard(movement: StockMovementEntity, formattedTime: String) {
     val isIn = movement.qtyDelta >= 0.0
+    val isOversold = movement.balanceAfter < 0.0
+    val title = if (movement.variantName.isNotBlank()) "${movement.productName} (${movement.variantName})" else movement.productName
     Surface(
         shape = MaterialTheme.shapes.medium,
         color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        border = BorderStroke(
+            1.dp,
+            if (isOversold) MaterialTheme.colorScheme.tertiary.copy(alpha = 0.6f)
+            else MaterialTheme.colorScheme.outlineVariant
+        ),
         modifier = Modifier.fillMaxWidth()
     ) {
         Row(
@@ -963,11 +1015,11 @@ private fun MovementRowCard(movement: StockMovementEntity, formattedTime: String
             verticalAlignment = Alignment.CenterVertically
         ) {
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(movement.productName, style = MaterialTheme.typography.titleSmall)
+                Text(title, style = MaterialTheme.typography.titleSmall)
                 Text(
                     text = "${movement.refType.replace("_", " ")} · ${movement.note}",
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = if (isOversold) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 Text(
                     text = "${movement.employeeName} · $formattedTime · Bal ${formatQty(movement.balanceAfter)}",
@@ -986,6 +1038,4 @@ private fun MovementRowCard(movement: StockMovementEntity, formattedTime: String
     }
 }
 
-private fun formatQty(value: Double): String =
-    if (value % 1.0 == 0.0) value.toLong().toString()
-    else String.format(Locale.getDefault(), "%.2f", value)
+private fun formatQty(value: Double): String = WeightUnitHelper.formatQty(value)

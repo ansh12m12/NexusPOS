@@ -25,13 +25,16 @@ enum class ThemeMode(val label: String) {
     }
 }
 
-enum class ThemePalette(val label: String) {
-    INDIGO_SLATE("Indigo Slate"),
-    EMERALD_COMMERCE("Emerald");
+enum class ThemePalette(val label: String, val tagline: String) {
+    WARM_CERAMIC("Ceramic", "Warm stone & paper"),
+    INDIGO_SLATE("Indigo", "Crisp modern retail"),
+    EMERALD_COMMERCE("Emerald", "Classic ledger green"),
+    OCEAN_COBALT("Cobalt", "Cool pharmacy & tech"),
+    SUNSET_TERRACOTTA("Terracotta", "Warm cafe & dining");
 
     companion object {
         fun fromRaw(raw: String?): ThemePalette =
-            entries.firstOrNull { it.name == raw } ?: INDIGO_SLATE
+            entries.firstOrNull { it.name == raw } ?: WARM_CERAMIC
     }
 }
 
@@ -50,13 +53,15 @@ data class UserPrefs(
     val onboardingCompleted: Boolean = false,
     val localOnlyMode: Boolean = false,
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
-    val themePalette: ThemePalette = ThemePalette.INDIGO_SLATE,
+    val themePalette: ThemePalette = ThemePalette.WARM_CERAMIC,
     val language: AppLanguage = AppLanguage.ENGLISH,
     val hiddenDashboardWidgets: Set<String> = emptySet(),
     val activeOrgId: String = "",
     val activeBranchId: String = "",
     val lastSyncedAtMs: Long = 0L,
-    val dismissedHints: Set<String> = emptySet()
+    val dismissedHints: Set<String> = emptySet(),
+    val oledTrueBlack: Boolean = false,
+    val scanBeepEnabled: Boolean = true
 )
 
 class AppPreferences(private val context: Context) {
@@ -71,6 +76,8 @@ class AppPreferences(private val context: Context) {
         val ACTIVE_BRANCH_ID = stringPreferencesKey("active_branch_id")
         val LAST_SYNCED_MS = stringPreferencesKey("last_synced_ms")
         val DISMISSED_HINTS = stringSetPreferencesKey("dismissed_hints")
+        val OLED_TRUE_BLACK = booleanPreferencesKey("oled_true_black")
+        val SCAN_BEEP_ENABLED = booleanPreferencesKey("scan_beep_enabled")
 
         fun productDraft(orgId: String) = stringPreferencesKey("product_draft_$orgId")
         fun customerDraft(orgId: String) = stringPreferencesKey("customer_draft_$orgId")
@@ -87,7 +94,9 @@ class AppPreferences(private val context: Context) {
             activeOrgId = p[Keys.ACTIVE_ORG_ID] ?: "",
             activeBranchId = p[Keys.ACTIVE_BRANCH_ID] ?: "",
             lastSyncedAtMs = p[Keys.LAST_SYNCED_MS]?.toLongOrNull() ?: 0L,
-            dismissedHints = p[Keys.DISMISSED_HINTS] ?: emptySet()
+            dismissedHints = p[Keys.DISMISSED_HINTS] ?: emptySet(),
+            oledTrueBlack = p[Keys.OLED_TRUE_BLACK] ?: false,
+            scanBeepEnabled = p[Keys.SCAN_BEEP_ENABLED] ?: true
         )
     }
 
@@ -109,6 +118,14 @@ class AppPreferences(private val context: Context) {
 
     suspend fun setLanguage(language: AppLanguage) {
         context.dataStore.edit { it[Keys.LANGUAGE] = language.code }
+    }
+
+    suspend fun setOledTrueBlack(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.OLED_TRUE_BLACK] = enabled }
+    }
+
+    suspend fun setScanBeepEnabled(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.SCAN_BEEP_ENABLED] = enabled }
     }
 
     suspend fun toggleDashboardWidget(widgetKey: String, visible: Boolean) {
