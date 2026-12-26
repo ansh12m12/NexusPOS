@@ -853,6 +853,8 @@ private fun AdminSettingsTab(
                 Text(if (isLocalOnly) "Sign In" else "Sign Out")
             }
         }
+
+        AboutAppCard()
     }
 }
 

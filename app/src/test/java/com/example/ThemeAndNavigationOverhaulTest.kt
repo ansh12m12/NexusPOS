@@ -101,5 +101,7 @@ class ThemeAndNavigationOverhaulTest {
 
         composeRule.onNodeWithTag("settings_tab_admin").performClick()
         composeRule.onNodeWithTag("settings_link_staff").performScrollTo()
+        composeRule.onNodeWithTag("about_app_card").performScrollTo()
+        composeRule.onNodeWithTag("about_github_button").performScrollTo()
     }
 }
