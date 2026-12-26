@@ -1,6 +1,12 @@
-# NexusPOS
+<p align="center">
+  <img src="docs/images/logo.png" alt="NexusPOS Logo" width="112" height="112" />
+</p>
 
-**Offline-first Android Retail, Restaurant POS, Credit Ledger & Inventory OS**
+<h1 align="center">NexusPOS</h1>
+
+<p align="center">
+  <strong>Offline-first Android Retail, Restaurant POS, Credit Ledger &amp; Inventory OS</strong>
+</p>
 
 NexusPOS is a fast, modern Android point-of-sale and store management app built for everyday counters—from grocery, apparel, and electronics stores to pharmacies and cafés. It works completely offline using an on-device Room (SQLite WAL) database and supports optional Google Sign-In with Firebase Firestore sync for multi-business and multi-device backups.
 

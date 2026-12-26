@@ -85,13 +85,13 @@ class MultiBusinessDrawerAndVariantsTest {
 
         val diag = classifyAuthDiagnostic(
             packageName = "com.aistudio.retailcore.mrvkpx",
-            sha1 = "75:36:33:72:8E:E0:14:72:56:95:FB:71:93:B1:BB:9F:FD:0F:3F:16",
+            sha1 = "AA:BB:CC:DD:EE:FF:00:11:22:33:44:55:66:77:88:99:AA:BB:CC:DD",
             error = err
         )
         assertTrue(diag.isConfigMismatch)
         assertTrue(diag.title.contains("reauth", ignoreCase = true))
         assertEquals("com.aistudio.retailcore.mrvkpx", diag.packageName)
-        assertEquals("75:36:33:72:8E:E0:14:72:56:95:FB:71:93:B1:BB:9F:FD:0F:3F:16", diag.sha1)
+        assertEquals("AA:BB:CC:DD:EE:FF:00:11:22:33:44:55:66:77:88:99:AA:BB:CC:DD", diag.sha1)
     }
 
     @Test
