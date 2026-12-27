@@ -89,6 +89,9 @@ import com.example.core.data.CartLine
 import com.example.core.data.CartTotals
 import com.example.core.data.DiscountType
 import com.example.core.data.LoyaltyTierCalculator
+import com.example.core.data.NegativeStockBlockedException
+import com.example.core.data.NegativeStockWarningException
+import com.example.core.data.PaymentTenderInput
 import com.example.core.data.SaleDetail
 import com.example.core.data.WeightUnitHelper
 import com.example.core.database.BranchEntity
@@ -102,12 +105,23 @@ import com.example.core.database.ProductEntity
 import com.example.core.database.ProductVariantEntity
 import com.example.core.database.RestaurantTableEntity
 import com.example.core.database.SaleEntity
+import com.example.core.domain.DocStatus
+import com.example.core.domain.PricingEvaluationResult
+import com.example.core.domain.StockShortfall
+import com.example.core.domain.UomConversionHelper
+import com.example.core.domain.UomLookupIndex
+import com.example.core.domain.UomOption
 import com.example.core.hardware.BarcodeScannerDialog
 import com.example.core.security.EmployeeRole
 import com.example.core.security.Permission
 import com.example.core.security.RbacPolicy
+import com.example.ui.components.AmendedFromHint
+import com.example.ui.components.CancelDocumentReasonDialog
 import com.example.ui.components.CeramicComboboxSearch
+import com.example.ui.components.DocStatusBadge
 import com.example.ui.components.FloatingViewBillBar
+import com.example.ui.components.NegativeStockBlockedDialog
+import com.example.ui.components.NegativeStockConfirmDialog
 import com.example.ui.components.NexusInlinePillStepper
 import com.example.ui.components.NexusTabTitle
 import com.example.ui.components.NexusTextField
@@ -139,7 +153,14 @@ fun PosHubScreen(
     onOpenTables: () -> Unit = {},
     onSendKot: (List<CartLine>) -> Unit = {},
     automationSettings: AutomationSettings = AutomationSettings(),
-    onOpenSettings: (() -> Unit)? = null
+    onOpenSettings: (() -> Unit)? = null,
+    onAutoCreditSms: (
+        customer: CustomerEntity,
+        invoiceNo: String,
+        billTotal: Double,
+        creditAmount: Double,
+        previousBalance: Double
+    ) -> Unit = { _, _, _, _, _ -> }
 ) {
     val haptic = LocalHapticFeedback.current
     val products by vm.products.collectAsStateWithLifecycle()
@@ -163,11 +184,14 @@ fun PosHubScreen(
     val customerPointsMap by vm.customerPointsMap.collectAsStateWithLifecycle()
     val activeReceipt by vm.activeReceipt.collectAsStateWithLifecycle()
     val lastChangeDue by vm.lastChangeDue.collectAsStateWithLifecycle()
+    val uomIndex by vm.uomIndex.collectAsStateWithLifecycle()
+    val pricingEval by vm.pricingEvaluation.collectAsStateWithLifecycle()
 
     val role = EmployeeRole.fromRaw(actor.role)
     val canReturn = RbacPolicy.hasPermission(role, Permission.PROCESS_RETURNS)
     val canOverrideCredit = RbacPolicy.hasPermission(role, Permission.CREDIT_LIMIT_OVERRIDE)
     val scope = rememberCoroutineScope()
+    val productsById = remember(products) { products.associateBy { it.id } }
 
     val currencySymbol = remember(org.currencyCode) {
         when (org.currencyCode) {
@@ -182,6 +206,7 @@ fun PosHubScreen(
 
     val branchId = branch?.id ?: "default_branch"
     val branchCode = branch?.branchCode ?: "BR01"
+    val stockPolicy = automationSettings.negativeStockPolicy
 
     var selectedTab by remember { mutableIntStateOf(0) }
     var searchQuery by remember { mutableStateOf("") }
@@ -194,11 +219,23 @@ fun PosHubScreen(
     var showCheckout by remember { mutableStateOf(false) }
     var showHeldBills by remember { mutableStateOf(false) }
     var showHoldNoteDialog by remember { mutableStateOf(false) }
+    var showPromoBreakdown by remember { mutableStateOf(false) }
     var convertSource by remember { mutableStateOf<SaleEntity?>(null) }
     var returnDetail by remember { mutableStateOf<SaleDetail?>(null) }
+    var cancelTargetDoc by remember { mutableStateOf<SaleEntity?>(null) }
+    var blockedShortfalls by remember { mutableStateOf<List<StockShortfall>?>(null) }
+    var warnPendingAction by remember { mutableStateOf<Pair<List<StockShortfall>, () -> Unit>?>(null) }
     var isGridView by remember { mutableStateOf(true) }
     var expandedProductId by remember { mutableStateOf<String?>(null) }
     var weightTarget by remember { mutableStateOf<Pair<ProductEntity, ProductVariantEntity?>?>(null) }
+
+    fun handleStockError(err: Throwable, fallbackMessage: String, retryWithConfirm: () -> Unit) {
+        when (err) {
+            is NegativeStockBlockedException -> blockedShortfalls = err.shortfalls
+            is NegativeStockWarningException -> warnPendingAction = err.shortfalls to retryWithConfirm
+            else -> onShowMessage(err.message ?: fallbackMessage)
+        }
+    }
 
     fun handleProductTap(product: ProductEntity) {
         haptic.tapLight()
@@ -222,14 +259,23 @@ fun PosHubScreen(
         }
     }
 
-    fun handleExpressCheckout(method: String) {
+    fun handleExpressCheckout(method: String, confirmNeg: Boolean = false) {
         haptic.confirmTick()
-        vm.expressCheckout(branchId, branchCode, actor, method) { res ->
+        vm.expressCheckout(
+            branchId = branchId,
+            branchCode = branchCode,
+            actor = actor,
+            method = method,
+            negativeStockPolicy = stockPolicy,
+            confirmNegativeStock = confirmNeg
+        ) { res ->
             res.onSuccess {
                 showCartModal = false
                 onShowMessage("${it.detail.sale.invoiceNo} paid via $method!")
-            }.onFailure {
-                onShowMessage(it.message ?: "Express checkout failed.")
+            }.onFailure { err ->
+                handleStockError(err, "Express checkout failed.") {
+                    handleExpressCheckout(method, confirmNeg = true)
+                }
             }
         }
     }
@@ -372,6 +418,9 @@ fun PosHubScreen(
                         VerticalDivider()
                         CartPanel(
                             cartTotals = cartTotals,
+                            productsById = productsById,
+                            uomIndex = uomIndex,
+                            pricingEval = pricingEval,
                             selectedCustomer = selectedCustomer,
                             customerPoints = selectedCustomer?.let { customerPointsMap[it.id] },
                             loyaltyConfig = loyaltyConfig,
@@ -380,6 +429,8 @@ fun PosHubScreen(
                             currencySymbol = currencySymbol,
                             onPickCustomer = { showCustomerPicker = true },
                             onEditLine = { editingLine = it },
+                            onSwitchLineUom = { line, opt -> vm.switchLineUom(line.lineKey, opt) },
+                            onOpenPromoBreakdown = { showPromoBreakdown = true },
                             onStepQty = { line, delta ->
                                 val step = WeightUnitHelper.stepperDelta(line.unit, line.sellByWeight) * if (delta < 0) -1.0 else 1.0
                                 vm.updateLineQty(line.lineKey, line.qty + step)
@@ -456,6 +507,7 @@ fun PosHubScreen(
             1 -> OrdersAndQuotesList(
                 docs = quotesAndOrders,
                 currencySymbol = currencySymbol,
+                canCancel = canReturn,
                 onView = { vm.openReceipt(it.id) },
                 onMarkDelivered = { doc ->
                     vm.updateOrderStatus(branchId, actor, doc.id, "DELIVERED") { res ->
@@ -464,6 +516,13 @@ fun PosHubScreen(
                     }
                 },
                 onConvert = { convertSource = it },
+                onCancelDoc = { cancelTargetDoc = it },
+                onAmendDoc = { doc ->
+                    vm.amendSaleDocument(branchId, actor, doc.id) { res ->
+                        res.onSuccess { onShowMessage("Amended ${doc.invoiceNo} → ${it.sale.invoiceNo} (Draft)") }
+                            .onFailure { onShowMessage(it.message ?: "Amend failed") }
+                    }
+                },
                 modifier = Modifier.weight(1f)
             )
 
@@ -482,6 +541,15 @@ fun PosHubScreen(
                 onOpenReturn = { inv ->
                     scope.launch {
                         returnDetail = vm.loadSaleDetail(inv.id)
+                    }
+                },
+                onCancelDoc = { cancelTargetDoc = it },
+                onAmendDoc = { inv ->
+                    vm.amendSaleDocument(branchId, actor, inv.id) { res ->
+                        res.onSuccess {
+                            onShowMessage("Amended ${inv.invoiceNo} → ${it.sale.invoiceNo} (Draft in Orders)")
+                            selectedTab = 1
+                        }.onFailure { onShowMessage(it.message ?: "Amend failed") }
                     }
                 },
                 modifier = Modifier.weight(1f)
@@ -509,6 +577,9 @@ fun PosHubScreen(
                     }
                     CartPanel(
                         cartTotals = cartTotals,
+                        productsById = productsById,
+                        uomIndex = uomIndex,
+                        pricingEval = pricingEval,
                         selectedCustomer = selectedCustomer,
                         customerPoints = selectedCustomer?.let { customerPointsMap[it.id] },
                         loyaltyConfig = loyaltyConfig,
@@ -517,6 +588,8 @@ fun PosHubScreen(
                         currencySymbol = currencySymbol,
                         onPickCustomer = { showCustomerPicker = true },
                         onEditLine = { editingLine = it },
+                        onSwitchLineUom = { line, opt -> vm.switchLineUom(line.lineKey, opt) },
+                        onOpenPromoBreakdown = { showPromoBreakdown = true },
                         onStepQty = { line, delta ->
                             val step = WeightUnitHelper.stepperDelta(line.unit, line.sellByWeight) * if (delta < 0) -1.0 else 1.0
                             vm.updateLineQty(line.lineKey, line.qty + step)
@@ -648,24 +721,48 @@ fun PosHubScreen(
             },
             onShowMessage = onShowMessage,
             onConfirmWithNote = { docType, payments, overrideCredit, redeemPts, splitNote ->
-                vm.checkout(branchId, branchCode, actor, docType, payments, overrideCredit, redeemPts, splitNote) { res ->
-                    res.onSuccess {
-                        showCheckout = false
-                        onShowMessage("${it.detail.sale.invoiceNo} saved!")
-                    }.onFailure {
-                        onShowMessage(it.message ?: "Checkout failed.")
+                val custSnap = selectedCustomer
+                val prevBal = custSnap?.let { customerBalances[it.id] ?: 0.0 } ?: 0.0
+                val creditAmt = payments.filter { it.method == "CREDIT" }.sumOf { it.amount }
+                fun runCheckout(confirmNeg: Boolean) {
+                    vm.checkout(
+                        branchId, branchCode, actor, docType, payments, overrideCredit, redeemPts, splitNote,
+                        negativeStockPolicy = stockPolicy, confirmNegativeStock = confirmNeg
+                    ) { res ->
+                        res.onSuccess {
+                            showCheckout = false
+                            onShowMessage("${it.detail.sale.invoiceNo} saved!")
+                            if (custSnap != null && docType == "INVOICE" && creditAmt > 0.01) {
+                                onAutoCreditSms(custSnap, it.detail.sale.invoiceNo, it.detail.sale.grandTotal, creditAmt, prevBal)
+                            }
+                        }.onFailure { err ->
+                            handleStockError(err, "Checkout failed.") { runCheckout(true) }
+                        }
                     }
                 }
+                runCheckout(false)
             },
             onConfirm = { docType, payments, overrideCredit, redeemPts ->
-                vm.checkout(branchId, branchCode, actor, docType, payments, overrideCredit, redeemPts) { res ->
-                    res.onSuccess {
-                        showCheckout = false
-                        onShowMessage("${it.detail.sale.invoiceNo} saved!")
-                    }.onFailure {
-                        onShowMessage(it.message ?: "Checkout failed.")
+                val custSnap = selectedCustomer
+                val prevBal = custSnap?.let { customerBalances[it.id] ?: 0.0 } ?: 0.0
+                val creditAmt = payments.filter { it.method == "CREDIT" }.sumOf { it.amount }
+                fun runCheckout(confirmNeg: Boolean) {
+                    vm.checkout(
+                        branchId, branchCode, actor, docType, payments, overrideCredit, redeemPts,
+                        negativeStockPolicy = stockPolicy, confirmNegativeStock = confirmNeg
+                    ) { res ->
+                        res.onSuccess {
+                            showCheckout = false
+                            onShowMessage("${it.detail.sale.invoiceNo} saved!")
+                            if (custSnap != null && docType == "INVOICE" && creditAmt > 0.01) {
+                                onAutoCreditSms(custSnap, it.detail.sale.invoiceNo, it.detail.sale.grandTotal, creditAmt, prevBal)
+                            }
+                        }.onFailure { err ->
+                            handleStockError(err, "Checkout failed.") { runCheckout(true) }
+                        }
                     }
                 }
+                runCheckout(false)
             },
             onDismiss = { showCheckout = false }
         )
@@ -709,14 +806,24 @@ fun PosHubScreen(
             },
             onShowMessage = onShowMessage,
             onConfirm = { _, payments, overrideCredit, _ ->
-                vm.convertToInvoice(branchId, branchCode, actor, doc.id, payments, overrideCredit) { res ->
-                    res.onSuccess {
-                        convertSource = null
-                        onShowMessage("Converted to ${it.detail.sale.invoiceNo}")
-                    }.onFailure {
-                        onShowMessage(it.message ?: "Conversion failed.")
+                val creditAmt = payments.filter { it.method == "CREDIT" }.sumOf { it.amount }
+                fun runConvert(confirmNeg: Boolean) {
+                    vm.convertToInvoice(
+                        branchId, branchCode, actor, doc.id, payments, overrideCredit,
+                        negativeStockPolicy = stockPolicy, confirmNegativeStock = confirmNeg
+                    ) { res ->
+                        res.onSuccess {
+                            convertSource = null
+                            onShowMessage("Converted to ${it.detail.sale.invoiceNo}")
+                            if (cust != null && creditAmt > 0.01) {
+                                onAutoCreditSms(cust, it.detail.sale.invoiceNo, it.detail.sale.grandTotal, creditAmt, bal)
+                            }
+                        }.onFailure { err ->
+                            handleStockError(err, "Conversion failed.") { runConvert(true) }
+                        }
                     }
                 }
+                runConvert(false)
             },
             onDismiss = { convertSource = null }
         )
@@ -745,6 +852,7 @@ fun PosHubScreen(
             customerPhone = matchedCustPhone,
             defaultCountryCode = automationSettings.defaultCountryCode,
             upiVpa = automationSettings.upiVpa,
+            footerNote = automationSettings.receiptFooterNote,
             onShowMessage = onShowMessage,
             onDismiss = vm::closeReceipt
         )
@@ -765,6 +873,53 @@ fun PosHubScreen(
                 }
             },
             onDismiss = { returnDetail = null }
+        )
+    }
+
+    if (showPromoBreakdown) {
+        PromoBreakdownDialog(
+            evaluation = pricingEval,
+            currencySymbol = currencySymbol,
+            onDismiss = { showPromoBreakdown = false }
+        )
+    }
+
+    blockedShortfalls?.let { shortfalls ->
+        NegativeStockBlockedDialog(
+            shortfalls = shortfalls,
+            onDismiss = { blockedShortfalls = null }
+        )
+    }
+
+    warnPendingAction?.let { (shortfalls, retry) ->
+        NegativeStockConfirmDialog(
+            shortfalls = shortfalls,
+            onGoBack = { warnPendingAction = null },
+            onProceedAnyway = {
+                warnPendingAction = null
+                retry()
+            }
+        )
+    }
+
+    cancelTargetDoc?.let { doc ->
+        val isInv = doc.docType == "INVOICE"
+        CancelDocumentReasonDialog(
+            docNumber = doc.invoiceNo,
+            impactDescription = if (isInv) {
+                "Cancelling reverses remaining items back into stock and adjusts customer credit or refund records."
+            } else {
+                "Marks this ${doc.docType.lowercase().replace("_", " ")} as Cancelled so it can be amended into a new Draft."
+            },
+            onConfirmCancel = { reason ->
+                val target = doc
+                cancelTargetDoc = null
+                vm.cancelSaleDocument(branchId, actor, target.id, reason) { res ->
+                    res.onSuccess { onShowMessage("Cancelled ${target.invoiceNo}") }
+                        .onFailure { onShowMessage(it.message ?: "Could not cancel document.") }
+                }
+            },
+            onDismiss = { cancelTargetDoc = null }
         )
     }
 }
@@ -1135,6 +1290,9 @@ private fun CatalogPane(
 @Composable
 private fun CartPanel(
     cartTotals: CartTotals,
+    productsById: Map<String, ProductEntity> = emptyMap(),
+    uomIndex: UomLookupIndex = UomLookupIndex.EMPTY,
+    pricingEval: PricingEvaluationResult = PricingEvaluationResult.NONE,
     selectedCustomer: CustomerEntity?,
     customerPoints: CustomerPointsSummary? = null,
     loyaltyConfig: LoyaltyConfigEntity? = null,
@@ -1143,6 +1301,8 @@ private fun CartPanel(
     currencySymbol: String,
     onPickCustomer: () -> Unit,
     onEditLine: (CartLine) -> Unit,
+    onSwitchLineUom: (CartLine, UomOption) -> Unit = { _, _ -> },
+    onOpenPromoBreakdown: () -> Unit = {},
     onStepQty: (CartLine, Double) -> Unit,
     onRemoveLine: (CartLine) -> Unit,
     onOpenDiscount: () -> Unit,
@@ -1275,7 +1435,83 @@ private fun CartPanel(
                                     }
                                 }
                             }
-                            if (willOversell) {
+                            val parentProduct = productsById[line.productId]
+                            val uomOptions = if (!line.isFreeItem && parentProduct != null && line.variantId.isBlank()) {
+                                uomIndex.optionsForProduct(
+                                    productId = parentProduct.id,
+                                    baseUnit = parentProduct.unit,
+                                    baseSellingPrice = parentProduct.sellingPrice,
+                                    basePurchasePrice = parentProduct.purchasePrice
+                                )
+                            } else emptyList()
+                            if (line.isFreeItem || line.appliedRuleTitle.isNotBlank() || uomOptions.size > 1) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .horizontalScroll(rememberScrollState())
+                                        .padding(top = 4.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    if (line.isFreeItem) {
+                                        Surface(
+                                            shape = RoundedCornerShape(50),
+                                            color = semantics.success.copy(alpha = 0.16f)
+                                        ) {
+                                            Text(
+                                                text = "FREE · ${line.appliedRuleTitle}",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontWeight = FontWeight.Bold,
+                                                color = semantics.success,
+                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                                            )
+                                        }
+                                    } else if (line.appliedRuleTitle.isNotBlank()) {
+                                        Surface(
+                                            onClick = onOpenPromoBreakdown,
+                                            shape = RoundedCornerShape(50),
+                                            color = semantics.success.copy(alpha = 0.14f)
+                                        ) {
+                                            Text(
+                                                text = "Promo: ${line.appliedRuleTitle}",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = semantics.success,
+                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                                            )
+                                        }
+                                    }
+                                    if (uomOptions.size > 1) {
+                                        uomOptions.forEach { opt ->
+                                            val isCurrent = line.unit.equals(opt.uom, true)
+                                            Surface(
+                                                onClick = { if (!isCurrent) onSwitchLineUom(line, opt) },
+                                                shape = RoundedCornerShape(50),
+                                                color = if (isCurrent) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant,
+                                                border = if (isCurrent) BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)) else null,
+                                                modifier = Modifier.testTag("cart_uom_chip_${opt.uom.lowercase()}")
+                                            ) {
+                                                Text(
+                                                    text = WeightUnitHelper.shortUnitLabel(opt.uom).uppercase(),
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Medium,
+                                                    color = if (isCurrent) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            if (kotlin.math.abs(line.conversionFactor - 1.0) > 0.0001) {
+                                Text(
+                                    text = UomConversionHelper.formatConversionHint(line.qty, line.unit, line.conversionFactor, line.baseUnit),
+                                    style = MaterialTheme.typography.labelSmall.merge(TabularNumberStyle),
+                                    color = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.padding(top = 2.dp)
+                                )
+                            }
+                            if (willOversell && !line.isFreeItem) {
                                 Text(
                                     text = "Unrecorded stock · reconcile later",
                                     style = MaterialTheme.typography.labelSmall,
@@ -1285,6 +1521,45 @@ private fun CartPanel(
                             }
                         }
                     }
+                }
+            }
+        }
+
+        if (pricingEval.hasPromos) {
+            Surface(
+                onClick = onOpenPromoBreakdown,
+                shape = RoundedCornerShape(12.dp),
+                color = semantics.success.copy(alpha = 0.14f),
+                border = BorderStroke(1.dp, semantics.success.copy(alpha = 0.35f)),
+                modifier = Modifier.fillMaxWidth().testTag("cart_promo_summary_pill")
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Icon(
+                            Icons.Rounded.LocalOffer,
+                            contentDescription = "Applied promotions",
+                            tint = semantics.success,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Text(
+                            text = "Promo Applied: ${pricingEval.summaryLabel}",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = semantics.success,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    Text(
+                        text = "-${fmtMoney(currencySymbol, pricingEval.totalSavings)}",
+                        style = MaterialTheme.typography.labelMedium.merge(MonoTabularStyle),
+                        fontWeight = FontWeight.Bold,
+                        color = semantics.success
+                    )
                 }
             }
         }
@@ -1420,9 +1695,12 @@ private fun CartPanel(
 private fun OrdersAndQuotesList(
     docs: List<SaleEntity>,
     currencySymbol: String,
+    canCancel: Boolean = true,
     onView: (SaleEntity) -> Unit,
     onMarkDelivered: (SaleEntity) -> Unit,
     onConvert: (SaleEntity) -> Unit,
+    onCancelDoc: (SaleEntity) -> Unit = {},
+    onAmendDoc: (SaleEntity) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val fmt = remember { SimpleDateFormat("dd MMM, hh:mm a", Locale.getDefault()) }
@@ -1438,6 +1716,7 @@ private fun OrdersAndQuotesList(
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         items(docs, key = { it.id }) { doc ->
+            val docState = DocStatus.fromCode(doc.docstatus)
             Surface(
                 shape = MaterialTheme.shapes.medium,
                 color = MaterialTheme.colorScheme.surface,
@@ -1446,24 +1725,37 @@ private fun OrdersAndQuotesList(
             ) {
                 Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                        Column(modifier = Modifier.weight(1f)) {
+                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             Text("${doc.invoiceNo} · ${doc.docType.replace("_", " ")}", style = MaterialTheme.typography.titleSmall)
                             Text("${doc.customerName} · ${fmt.format(Date(doc.createdAtMs))}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            AmendedFromHint(doc.amendedFrom)
                         }
-                        Column(horizontalAlignment = Alignment.End) {
+                        Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Text(fmtMoney(currencySymbol, doc.grandTotal), style = MaterialTheme.typography.titleMedium.merge(TabularNumberStyle), fontWeight = FontWeight.Bold)
-                            Surface(shape = RoundedCornerShape(50), color = MaterialTheme.colorScheme.secondaryContainer) {
-                                Text(doc.status, style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp))
-                            }
+                            DocStatusBadge(docstatus = doc.docstatus)
                         }
                     }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        modifier = Modifier.horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
                         TextButton(onClick = { onView(doc) }) { Text("View / PDF") }
-                        if (doc.docType == "SALES_ORDER" && doc.status == "OPEN") {
+                        if (doc.docType == "SALES_ORDER" && doc.status == "OPEN" && docState != DocStatus.CANCELLED) {
                             TextButton(onClick = { onMarkDelivered(doc) }) { Text("Mark Delivered") }
                         }
-                        if (doc.status != "CONVERTED") {
+                        if (doc.status != "CONVERTED" && docState != DocStatus.CANCELLED) {
                             Button(onClick = { onConvert(doc) }) { Text("Convert to Invoice") }
+                        }
+                        if (canCancel && docState == DocStatus.SUBMITTED && doc.status != "CONVERTED") {
+                            TextButton(onClick = { onCancelDoc(doc) }) {
+                                Text("Cancel", color = MaterialTheme.colorScheme.error)
+                            }
+                        }
+                        if (docState == DocStatus.CANCELLED) {
+                            OutlinedButton(onClick = { onAmendDoc(doc) }) {
+                                Text("Amend")
+                            }
                         }
                     }
                 }
@@ -1481,6 +1773,8 @@ private fun InvoicesHistoryList(
     onViewReceipt: (SaleEntity) -> Unit,
     onRepeatInvoice: (SaleEntity) -> Unit,
     onOpenReturn: (SaleEntity) -> Unit,
+    onCancelDoc: (SaleEntity) -> Unit = {},
+    onAmendDoc: (SaleEntity) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val fmt = remember { SimpleDateFormat("dd MMM, hh:mm a", Locale.getDefault()) }
@@ -1516,6 +1810,7 @@ private fun InvoicesHistoryList(
             }
         } else {
             items(invoices, key = { it.id }) { inv ->
+                val docState = DocStatus.fromCode(inv.docstatus)
                 Surface(
                     shape = MaterialTheme.shapes.medium,
                     color = MaterialTheme.colorScheme.surface,
@@ -1524,28 +1819,29 @@ private fun InvoicesHistoryList(
                 ) {
                     Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                            Column(modifier = Modifier.weight(1f)) {
+                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                 Text(inv.invoiceNo, style = MaterialTheme.typography.titleSmall)
                                 Text("${inv.customerName} · ${inv.cashierName} · ${fmt.format(Date(inv.createdAtMs))}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 Text(inv.paymentSummary, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
-                            Column(horizontalAlignment = Alignment.End) {
-                                Text(fmtMoney(currencySymbol, inv.grandTotal), style = MaterialTheme.typography.titleMedium.merge(TabularNumberStyle), fontWeight = FontWeight.Bold)
-                                val isReturned = inv.status == "RETURNED" || inv.status == "PARTIAL_RETURN"
-                                Surface(
-                                    shape = RoundedCornerShape(50),
-                                    color = if (isReturned) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.primaryContainer
-                                ) {
+                                if (inv.appliedPricingRuleSummary.isNotBlank()) {
                                     Text(
-                                        text = inv.status.replace("_", " "),
+                                        "Promo: ${inv.appliedPricingRuleSummary}",
                                         style = MaterialTheme.typography.labelSmall,
-                                        color = if (isReturned) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.onPrimaryContainer,
-                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                                        color = LocalNexusSemanticColors.current.success,
+                                        fontWeight = FontWeight.Medium
                                     )
                                 }
+                                AmendedFromHint(inv.amendedFrom)
+                            }
+                            Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Text(fmtMoney(currencySymbol, inv.grandTotal), style = MaterialTheme.typography.titleMedium.merge(TabularNumberStyle), fontWeight = FontWeight.Bold)
+                                DocStatusBadge(docstatus = inv.docstatus)
                             }
                         }
-                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Row(
+                            modifier = Modifier.horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
                             TextButton(onClick = { onViewReceipt(inv) }) {
                                 Icon(Icons.Rounded.ReceiptLong, contentDescription = null, modifier = Modifier.size(16.dp))
                                 Spacer(Modifier.width(4.dp))
@@ -1559,11 +1855,19 @@ private fun InvoicesHistoryList(
                                 Spacer(Modifier.width(4.dp))
                                 Text("Repeat")
                             }
-                            if (canReturn && (inv.status == "COMPLETED" || inv.status == "PARTIAL_RETURN")) {
+                            if (canReturn && docState == DocStatus.SUBMITTED && (inv.status == "COMPLETED" || inv.status == "PARTIAL_RETURN")) {
                                 TextButton(onClick = { onOpenReturn(inv) }) {
                                     Icon(Icons.Rounded.Undo, contentDescription = null, tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(16.dp))
                                     Spacer(Modifier.width(4.dp))
                                     Text("Return", color = MaterialTheme.colorScheme.error)
+                                }
+                                TextButton(onClick = { onCancelDoc(inv) }) {
+                                    Text("Cancel", color = MaterialTheme.colorScheme.error)
+                                }
+                            }
+                            if (docState == DocStatus.CANCELLED) {
+                                OutlinedButton(onClick = { onAmendDoc(inv) }) {
+                                    Text("Amend")
                                 }
                             }
                         }

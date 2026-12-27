@@ -258,6 +258,68 @@ class CustomerViewModel(
         }
     }
 
+    fun updateCustomerCreditSmsPrefs(
+        branchId: String,
+        actor: EmployeeEntity,
+        customerId: String,
+        autoSmsEnabled: Boolean,
+        presetId: String,
+        onDone: () -> Unit = {}
+    ) {
+        viewModelScope.launch {
+            repo.updateCustomerCreditSmsPrefs(orgId, branchId, actor.toProxy(), customerId, autoSmsEnabled, presetId)
+                .onSuccess {
+                    val presetLabel = if (presetId.isBlank()) "Store Default" else presetId.replaceFirstChar { it.uppercase() }
+                    _message.value = if (autoSmsEnabled) {
+                        "Auto Credit SMS on ($presetLabel)"
+                    } else {
+                        "Auto Credit SMS turned off for customer"
+                    }
+                    onDone()
+                }
+                .onFailure { _message.value = it.message ?: "Unable to update SMS preference" }
+        }
+    }
+
+    fun batchUpdateCreditSmsPrefs(
+        branchId: String,
+        actor: EmployeeEntity,
+        customerIds: List<String>,
+        autoSmsEnabled: Boolean?,
+        presetId: String?,
+        onDone: (Int) -> Unit = {}
+    ) {
+        viewModelScope.launch {
+            repo.batchUpdateCreditSmsPrefs(orgId, branchId, actor.toProxy(), customerIds, autoSmsEnabled, presetId)
+                .onSuccess { count ->
+                    val statusPart = when (autoSmsEnabled) {
+                        true -> "enabled"
+                        false -> "disabled"
+                        null -> "updated"
+                    }
+                    _message.value = "Auto Credit SMS $statusPart for $count customer(s)"
+                    onDone(count)
+                }
+                .onFailure { _message.value = it.message ?: "Batch SMS update failed" }
+        }
+    }
+
+    fun setAutoCreditSmsForAll(
+        branchId: String,
+        actor: EmployeeEntity,
+        enabled: Boolean,
+        onDone: () -> Unit = {}
+    ) {
+        viewModelScope.launch {
+            repo.setAutoCreditSmsForAll(orgId, branchId, actor.toProxy(), enabled)
+                .onSuccess {
+                    _message.value = if (enabled) "Auto Credit SMS enabled for all customers" else "Auto Credit SMS disabled for all customers"
+                    onDone()
+                }
+                .onFailure { _message.value = it.message ?: "Unable to update all customers" }
+        }
+    }
+
     fun postOverdueChargesBatch(
         branchId: String,
         actor: EmployeeEntity,

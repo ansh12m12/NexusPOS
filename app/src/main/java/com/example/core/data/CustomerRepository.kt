@@ -31,6 +31,8 @@ data class CustomerInput(
     val reminderConsent: Boolean = true,
     val photoPath: String = "",
     val overdueChargeEnabled: Boolean = true,
+    val autoCreditSmsEnabled: Boolean = true,
+    val creditSmsPresetId: String = "",
     val openingBalance: Double = 0.0,
     val notes: String = ""
 )
@@ -264,6 +266,8 @@ class CustomerRepository(private val db: RetailCoreDatabase) {
                     reminderConsent = input.reminderConsent,
                     photoPath = input.photoPath,
                     overdueChargeEnabled = input.overdueChargeEnabled,
+                    autoCreditSmsEnabled = input.autoCreditSmsEnabled,
+                    creditSmsPresetId = input.creditSmsPresetId.trim(),
                     notes = input.notes.trim(),
                     status = "ACTIVE",
                     createdAtMs = now,
@@ -325,6 +329,8 @@ class CustomerRepository(private val db: RetailCoreDatabase) {
                     reminderConsent = input.reminderConsent,
                     photoPath = input.photoPath,
                     overdueChargeEnabled = input.overdueChargeEnabled,
+                    autoCreditSmsEnabled = input.autoCreditSmsEnabled,
+                    creditSmsPresetId = input.creditSmsPresetId.trim(),
                     notes = input.notes.trim(),
                     updatedAtMs = now
                 )
@@ -617,6 +623,82 @@ class CustomerRepository(private val db: RetailCoreDatabase) {
         }
     }
 
+    suspend fun updateCustomerCreditSmsPrefs(
+        orgId: String,
+        branchId: String,
+        actor: EmployeeEntityProxy,
+        customerId: String,
+        autoSmsEnabled: Boolean,
+        presetId: String
+    ): Result<Unit> = runGuarded {
+        requirePermission(actor.role, Permission.CREDIT_SALE_AND_COLLECT)
+        val now = System.currentTimeMillis()
+        val cleanPreset = presetId.trim()
+        db.withTransaction {
+            val cust = db.customerDao().getById(customerId) ?: error("Customer not found.")
+            db.customerDao().updateCreditSmsPrefs(customerId, autoSmsEnabled, cleanPreset, now)
+            appendAudit(
+                orgId, branchId, actor, "CREDIT_SMS_PREFS_UPDATED", "CUSTOMER", customerId,
+                "Auto Credit SMS ${if (autoSmsEnabled) "enabled" else "disabled"} (preset=${cleanPreset.ifBlank { "default" }}) for ${cust.name}",
+                now
+            )
+        }
+    }
+
+    /**
+     * Batch-updates auto-credit SMS opt-in and/or preset selection for multiple customers.
+     * Pass null for [autoSmsEnabled] or [presetId] to leave that field unchanged.
+     */
+    suspend fun batchUpdateCreditSmsPrefs(
+        orgId: String,
+        branchId: String,
+        actor: EmployeeEntityProxy,
+        customerIds: List<String>,
+        autoSmsEnabled: Boolean?,
+        presetId: String?
+    ): Result<Int> = runGuarded {
+        requirePermission(actor.role, Permission.CREDIT_SALE_AND_COLLECT)
+        val uniqueIds = customerIds.distinct().filter { it.isNotBlank() }
+        require(uniqueIds.isNotEmpty()) { "Select at least one customer." }
+        require(autoSmsEnabled != null || presetId != null) { "Choose an SMS toggle or preset to apply." }
+        val now = System.currentTimeMillis()
+        db.withTransaction {
+            uniqueIds.chunked(500).forEach { chunk ->
+                if (autoSmsEnabled != null) {
+                    db.customerDao().batchUpdateAutoCreditSms(chunk, autoSmsEnabled, now)
+                }
+                if (presetId != null) {
+                    db.customerDao().batchUpdateCreditSmsPreset(chunk, presetId.trim(), now)
+                }
+            }
+            val desc = buildString {
+                append("Batch SMS update (${uniqueIds.size} customer(s))")
+                if (autoSmsEnabled != null) append(" · autoSms=$autoSmsEnabled")
+                if (presetId != null) append(" · preset=${presetId.ifBlank { "default" }}")
+            }
+            appendAudit(orgId, branchId, actor, "CREDIT_SMS_BATCH_UPDATED", "CUSTOMER", orgId, desc, now)
+        }
+        uniqueIds.size
+    }
+
+    suspend fun setAutoCreditSmsForAll(
+        orgId: String,
+        branchId: String,
+        actor: EmployeeEntityProxy,
+        enabled: Boolean
+    ): Result<Unit> = runGuarded {
+        requirePermission(actor.role, Permission.CREDIT_SALE_AND_COLLECT)
+        val now = System.currentTimeMillis()
+        db.withTransaction {
+            db.customerDao().setAutoCreditSmsForAll(orgId, enabled, now)
+            appendAudit(
+                orgId, branchId, actor, "CREDIT_SMS_ALL_TOGGLED", "CUSTOMER", orgId,
+                "Auto Credit SMS ${if (enabled) "enabled" else "disabled"} for all active customers",
+                now
+            )
+        }
+    }
+
     /**
      * Atomically appends immutable `OVERDUE_CHARGE` debit rows for each eligible preview.
      * Protected by unique `OVERDUE:<customerId>:<cycleKey>` idempotency keys so the same
@@ -744,14 +826,14 @@ class CustomerRepository(private val db: RetailCoreDatabase) {
     suspend fun exportCustomersCsv(orgId: String): String {
         val customers = db.customerDao().getAllActive(orgId)
         val sb = StringBuilder()
-        sb.appendLine("name,customerCode,phone,email,segment,creditLimit,discountPercent,dueDays,gstin,address,overdueChargeEnabled")
+        sb.appendLine("name,customerCode,phone,email,segment,creditLimit,discountPercent,dueDays,gstin,address,overdueChargeEnabled,autoCreditSmsEnabled,creditSmsPresetId")
         customers.forEach { c ->
             sb.appendLine(
                 listOf(
                     csvEsc(c.name), csvEsc(c.customerCode), csvEsc(c.phone),
                     csvEsc(c.email), csvEsc(c.segment), c.creditLimit,
                     c.defaultDiscountPercent, c.defaultDueDays, csvEsc(c.gstin),
-                    csvEsc(c.address), c.overdueChargeEnabled
+                    csvEsc(c.address), c.overdueChargeEnabled, c.autoCreditSmsEnabled, csvEsc(c.creditSmsPresetId)
                 ).joinToString(",")
             )
         }
@@ -792,7 +874,9 @@ class CustomerRepository(private val db: RetailCoreDatabase) {
                 defaultDueDays = cols.getOrNull(7)?.toIntOrNull() ?: 15,
                 gstin = cols.getOrNull(8).orEmpty().trim(),
                 address = cols.getOrNull(9).orEmpty().trim(),
-                overdueChargeEnabled = cols.getOrNull(10)?.toBooleanStrictOrNull() ?: true
+                overdueChargeEnabled = cols.getOrNull(10)?.toBooleanStrictOrNull() ?: true,
+                autoCreditSmsEnabled = cols.getOrNull(11)?.toBooleanStrictOrNull() ?: true,
+                creditSmsPresetId = cols.getOrNull(12).orEmpty().trim()
             )
             if (saveCustomer(orgId, branchId, actor, input).isSuccess) imported++
         }

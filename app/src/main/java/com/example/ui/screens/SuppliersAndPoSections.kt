@@ -80,7 +80,13 @@ import com.example.core.database.PurchaseOrderEntity
 import com.example.core.database.PurchaseOrderItemEntity
 import com.example.core.database.SupplierEntity
 import com.example.core.database.SupplierLedgerEntity
+import com.example.core.domain.DocStatus
+import com.example.core.domain.UomConversionHelper
+import com.example.core.domain.UomLookupIndex
+import com.example.ui.components.AmendedFromHint
+import com.example.ui.components.CancelDocumentReasonDialog
 import com.example.ui.components.CeramicComboboxSearch
+import com.example.ui.components.DocStatusBadge
 import com.example.ui.components.DuplicateWarningBadge
 import com.example.ui.components.FormInfoPill
 import com.example.ui.components.FormSectionCard
@@ -457,13 +463,16 @@ fun PurchaseOrdersSection(
     orders: List<PurchaseOrderEntity>,
     suppliers: List<SupplierEntity>,
     products: List<ProductEntity>,
+    uomIndex: UomLookupIndex = UomLookupIndex.EMPTY,
     currencySymbol: String,
     canEdit: Boolean,
     onCreatePo: (SupplierEntity, List<PoLineDraft>, String) -> Unit,
     onReceivePo: (PurchaseOrderEntity) -> Unit,
     onLoadPoItems: suspend (String) -> List<PurchaseOrderItemEntity> = { emptyList() },
     onUpdatePo: (PurchaseOrderEntity, SupplierEntity, List<PoLineDraft>, String) -> Unit = { _, _, _, _ -> },
-    onCancelPo: (PurchaseOrderEntity) -> Unit = {}
+    onSubmitPo: (PurchaseOrderEntity) -> Unit = {},
+    onCancelPo: (PurchaseOrderEntity, String) -> Unit = { _, _ -> },
+    onAmendPo: (PurchaseOrderEntity) -> Unit = {}
 ) {
     val scope = rememberCoroutineScope()
     var showCreate by remember { mutableStateOf(false) }
@@ -498,19 +507,11 @@ fun PurchaseOrdersSection(
             EmptyHintCard("No Purchase Orders yet. Create a PO and receive it as GRN to update stock and supplier payables atomically.")
         } else {
             orders.forEach { po ->
-                val isOrdered = po.status == "ORDERED"
-                val isOpen = isOrdered || po.status == "PARTIAL"
-                val isCancelled = po.status == "CANCELLED"
-                val badgeBg = when {
-                    isCancelled -> MaterialTheme.colorScheme.errorContainer
-                    isOpen -> MaterialTheme.colorScheme.tertiaryContainer
-                    else -> MaterialTheme.colorScheme.primaryContainer
-                }
-                val badgeFg = when {
-                    isCancelled -> MaterialTheme.colorScheme.onErrorContainer
-                    isOpen -> MaterialTheme.colorScheme.onTertiaryContainer
-                    else -> MaterialTheme.colorScheme.onPrimaryContainer
-                }
+                val docState = DocStatus.fromCode(po.docstatus)
+                val isDraft = docState == DocStatus.DRAFT
+                val isOrdered = po.status == "ORDERED" && docState == DocStatus.SUBMITTED
+                val isOpen = (po.status == "ORDERED" || po.status == "PARTIAL") && docState == DocStatus.SUBMITTED
+                val isCancelled = docState == DocStatus.CANCELLED || po.status == "CANCELLED"
                 Surface(
                     shape = MaterialTheme.shapes.medium,
                     color = MaterialTheme.colorScheme.surface,
@@ -523,22 +524,24 @@ fun PurchaseOrdersSection(
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Column(modifier = Modifier.weight(1f)) {
+                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                 Text(po.poNumber, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                                 Text(
                                     "${po.supplierName} · ${dateFmt.format(Date(po.createdAtMs))}",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
+                                AmendedFromHint(po.amendedFrom)
                             }
-                            Surface(shape = RoundedCornerShape(50), color = badgeBg) {
-                                Text(
-                                    po.status,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = badgeFg,
-                                    fontWeight = FontWeight.SemiBold,
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-                                )
+                            Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                DocStatusBadge(docstatus = po.docstatus)
+                                if (docState == DocStatus.SUBMITTED && po.status != "ORDERED") {
+                                    Text(
+                                        text = po.status,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
                             }
                         }
                         if (po.notes.isNotBlank()) {
@@ -561,49 +564,75 @@ fun PurchaseOrdersSection(
                                 fontWeight = FontWeight.Bold
                             )
                         }
-                        if (canEdit && isOpen) {
+                        if (canEdit && (isDraft || isOpen || isCancelled)) {
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .horizontalScroll(rememberScrollState()),
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                Button(onClick = { onReceivePo(po) }) {
-                                    Icon(Icons.Rounded.Inventory, contentDescription = null, modifier = Modifier.size(18.dp))
-                                    Spacer(Modifier.width(4.dp))
-                                    Text("Receive GRN")
-                                }
-                                if (isOrdered && suppliers.isNotEmpty() && products.isNotEmpty()) {
-                                    OutlinedButton(
-                                        onClick = {
-                                            scope.launch {
-                                                val rawItems = onLoadPoItems(po.id)
-                                                editingLines = rawItems.map { item ->
-                                                    PoLineDraft(
-                                                        productId = item.productId,
-                                                        productName = item.productName,
-                                                        orderedQty = item.orderedQty,
-                                                        unitCost = item.unitCost,
-                                                        batchNumber = item.batchNumber,
-                                                        expiryDateMs = item.expiryDateMs
-                                                    )
-                                                }
-                                                editingPo = po
-                                            }
-                                        },
-                                        modifier = Modifier.testTag("edit_po_${po.poNumber.lowercase()}")
+                                if (isDraft) {
+                                    Button(
+                                        onClick = { onSubmitPo(po) },
+                                        modifier = Modifier.heightIn(min = 48.dp).testTag("submit_po_${po.poNumber.lowercase()}")
                                     ) {
-                                        Icon(Icons.Rounded.Edit, contentDescription = null, modifier = Modifier.size(18.dp))
-                                        Spacer(Modifier.width(4.dp))
-                                        Text("Edit")
+                                        Text("Submit PO")
                                     }
-                                    OutlinedButton(
-                                        onClick = { cancelTarget = po },
-                                        colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error)
+                                    if (suppliers.isNotEmpty() && products.isNotEmpty()) {
+                                        OutlinedButton(
+                                            onClick = {
+                                                scope.launch {
+                                                    val rawItems = onLoadPoItems(po.id)
+                                                    editingLines = rawItems.map { item ->
+                                                        PoLineDraft(
+                                                            productId = item.productId,
+                                                            productName = item.productName,
+                                                            orderedQty = item.orderedQty,
+                                                            unitCost = item.unitCost,
+                                                            batchNumber = item.batchNumber,
+                                                            expiryDateMs = item.expiryDateMs,
+                                                            uom = item.uom,
+                                                            conversionFactor = if (item.conversionFactor > 0.0) item.conversionFactor else 1.0
+                                                        )
+                                                    }
+                                                    editingPo = po
+                                                }
+                                            },
+                                            modifier = Modifier.heightIn(min = 48.dp).testTag("edit_po_${po.poNumber.lowercase()}")
+                                        ) {
+                                            Icon(Icons.Rounded.Edit, contentDescription = null, modifier = Modifier.size(18.dp))
+                                            Spacer(Modifier.width(4.dp))
+                                            Text("Edit")
+                                        }
+                                    }
+                                }
+                                if (isOpen) {
+                                    Button(
+                                        onClick = { onReceivePo(po) },
+                                        modifier = Modifier.heightIn(min = 48.dp)
                                     ) {
-                                        Icon(Icons.Rounded.Cancel, contentDescription = null, modifier = Modifier.size(18.dp))
+                                        Icon(Icons.Rounded.Inventory, contentDescription = null, modifier = Modifier.size(18.dp))
                                         Spacer(Modifier.width(4.dp))
-                                        Text("Cancel")
+                                        Text("Receive GRN")
+                                    }
+                                    if (isOrdered) {
+                                        OutlinedButton(
+                                            onClick = { cancelTarget = po },
+                                            colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                                            modifier = Modifier.heightIn(min = 48.dp).testTag("cancel_po_${po.poNumber.lowercase()}")
+                                        ) {
+                                            Icon(Icons.Rounded.Cancel, contentDescription = null, modifier = Modifier.size(18.dp))
+                                            Spacer(Modifier.width(4.dp))
+                                            Text("Cancel")
+                                        }
+                                    }
+                                }
+                                if (isCancelled) {
+                                    OutlinedButton(
+                                        onClick = { onAmendPo(po) },
+                                        modifier = Modifier.heightIn(min = 48.dp).testTag("amend_po_${po.poNumber.lowercase()}")
+                                    ) {
+                                        Text("Amend to Draft")
                                     }
                                 }
                             }
@@ -618,6 +647,7 @@ fun PurchaseOrdersSection(
         CreatePoDialog(
             suppliers = suppliers,
             products = products,
+            uomIndex = uomIndex,
             currencySymbol = currencySymbol,
             existingPo = null,
             initialLines = emptyList(),
@@ -633,6 +663,7 @@ fun PurchaseOrdersSection(
         CreatePoDialog(
             suppliers = suppliers,
             products = products,
+            uomIndex = uomIndex,
             currencySymbol = currencySymbol,
             existingPo = po,
             initialLines = editingLines,
@@ -641,32 +672,25 @@ fun PurchaseOrdersSection(
                 editingPo = null
                 onUpdatePo(po, sup, lines, notes)
             },
-            onCancelExistingPo = {
-                editingPo = null
-                cancelTarget = po
-            }
+            onCancelExistingPo = if (DocStatus.fromCode(po.docstatus) == DocStatus.SUBMITTED) {
+                {
+                    editingPo = null
+                    cancelTarget = po
+                }
+            } else null
         )
     }
 
     cancelTarget?.let { po ->
-        AlertDialog(
-            onDismissRequest = { cancelTarget = null },
-            icon = { Icon(Icons.Rounded.Cancel, contentDescription = null, tint = MaterialTheme.colorScheme.error) },
-            title = { Text("Cancel ${po.poNumber}?") },
-            text = { Text("This marks the purchase order as CANCELLED so it can no longer be received into stock.") },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        val target = po
-                        cancelTarget = null
-                        onCancelPo(target)
-                    },
-                    colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)
-                ) { Text("Cancel PO", fontWeight = FontWeight.SemiBold) }
+        CancelDocumentReasonDialog(
+            docNumber = po.poNumber,
+            impactDescription = "This marks the purchase order as Cancelled (blocked if GRN stock was already received). You can amend it into a new Draft afterwards.",
+            onConfirmCancel = { reason ->
+                val target = po
+                cancelTarget = null
+                onCancelPo(target, reason)
             },
-            dismissButton = {
-                TextButton(onClick = { cancelTarget = null }) { Text("Keep Open") }
-            }
+            onDismiss = { cancelTarget = null }
         )
     }
 }
@@ -1033,6 +1057,7 @@ fun SupplierLedgerDialog(
 fun CreatePoDialog(
     suppliers: List<SupplierEntity>,
     products: List<ProductEntity>,
+    uomIndex: UomLookupIndex = UomLookupIndex.EMPTY,
     currencySymbol: String,
     existingPo: PurchaseOrderEntity? = null,
     initialLines: List<PoLineDraft> = emptyList(),
@@ -1047,6 +1072,8 @@ fun CreatePoDialog(
     var selectedSup by remember(initialSupplier) { mutableStateOf(initialSupplier) }
     var productSearch by remember { mutableStateOf("") }
     var selectedProd by remember { mutableStateOf(products.first()) }
+    var selectedUom by remember(selectedProd) { mutableStateOf(selectedProd.unit.uppercase().ifBlank { "PCS" }) }
+    var selectedFactor by remember(selectedProd) { mutableStateOf(1.0) }
     var qtyText by remember { mutableStateOf("10") }
     var costText by remember { mutableStateOf(selectedProd.purchasePrice.toString()) }
     var batchText by remember { mutableStateOf(selectedProd.batchNumber) }
@@ -1091,6 +1118,8 @@ fun CreatePoDialog(
 
     fun selectProduct(p: ProductEntity) {
         selectedProd = p
+        selectedUom = p.unit.uppercase().ifBlank { "PCS" }
+        selectedFactor = 1.0
         costText = p.purchasePrice.toString()
         batchText = p.batchNumber
         expiryDaysText = p.expiryDateMs.takeIf { it > 0L }?.let {
@@ -1113,7 +1142,7 @@ fun CreatePoDialog(
         val expMs = expiryDaysText.toLongOrNull()?.takeIf { it > 0L }?.let {
             System.currentTimeMillis() + it * 86_400_000L
         } ?: selectedProd.expiryDateMs
-        val existingIdx = lines.indexOfFirst { it.productId == selectedProd.id }
+        val existingIdx = lines.indexOfFirst { it.productId == selectedProd.id && it.uom.equals(selectedUom, true) }
         if (existingIdx >= 0) {
             val prev = lines[existingIdx]
             lines[existingIdx] = prev.copy(
@@ -1130,7 +1159,9 @@ fun CreatePoDialog(
                     orderedQty = q,
                     unitCost = c,
                     batchNumber = batchText.trim(),
-                    expiryDateMs = expMs
+                    expiryDateMs = expMs,
+                    uom = selectedUom,
+                    conversionFactor = selectedFactor
                 )
             )
         }
@@ -1267,11 +1298,44 @@ fun CreatePoDialog(
                     }
                 }
             }
+            val uomOptions = remember(selectedProd, uomIndex) {
+                uomIndex.optionsForProduct(
+                    productId = selectedProd.id,
+                    baseUnit = selectedProd.unit,
+                    baseSellingPrice = selectedProd.sellingPrice,
+                    basePurchasePrice = selectedProd.purchasePrice
+                )
+            }
+            if (uomOptions.size > 1) {
+                Text("Order Unit (UOM)", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Row(
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    uomOptions.forEach { opt ->
+                        FilterChip(
+                            selected = selectedUom.equals(opt.uom, true),
+                            onClick = {
+                                selectedUom = opt.uom
+                                selectedFactor = opt.conversionFactor
+                                costText = opt.defaultPurchasePrice.toString()
+                            },
+                            label = {
+                                Text(
+                                    if (opt.isBaseUnit) opt.uom
+                                    else "${opt.uom} (×${opt.conversionFactor.toInt().takeIf { it.toDouble() == opt.conversionFactor } ?: opt.conversionFactor})"
+                                )
+                            },
+                            modifier = Modifier.heightIn(min = 48.dp)
+                        )
+                    }
+                }
+            }
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
                 NexusTextField(
                     value = qtyText,
                     onValueChange = { qtyText = it; error = null },
-                    label = "Qty *",
+                    label = "Qty ($selectedUom) *",
                     infoText = "Quantity to order from the selected supplier. Adding an existing line sums the quantity.",
                     infoExample = "10",
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
@@ -1280,8 +1344,8 @@ fun CreatePoDialog(
                 NexusTextField(
                     value = costText,
                     onValueChange = { costText = it; error = null },
-                    label = "Unit Cost ($currencySymbol)",
-                    infoText = "Expected purchase price per unit for this purchase order.",
+                    label = "Cost / $selectedUom ($currencySymbol)",
+                    infoText = "Expected purchase price per $selectedUom for this purchase order.",
                     infoExample = "120.00",
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     modifier = Modifier.weight(1f)
@@ -1398,7 +1462,13 @@ fun CreatePoDialog(
                                     )
                                     Text(
                                         buildString {
-                                            append("$currencySymbol${String.format(Locale.getDefault(), "%.2f", line.unitCost)} / unit")
+                                            val unitLabel = line.uom.ifBlank { "unit" }
+                                            append("$currencySymbol${String.format(Locale.getDefault(), "%.2f", line.unitCost)} / $unitLabel")
+                                            if (kotlin.math.abs(line.conversionFactor - 1.0) > 0.0001) {
+                                                val baseUnit = products.firstOrNull { it.id == line.productId }?.unit ?: "PCS"
+                                                append(" · ")
+                                                append(UomConversionHelper.formatConversionHint(line.orderedQty, unitLabel, line.conversionFactor, baseUnit))
+                                            }
                                             if (line.batchNumber.isNotBlank()) append(" · Batch ${line.batchNumber}")
                                         },
                                         style = MaterialTheme.typography.bodySmall,

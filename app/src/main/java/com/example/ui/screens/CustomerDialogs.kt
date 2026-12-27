@@ -46,6 +46,7 @@ import androidx.compose.material.icons.rounded.PictureAsPdf
 import androidx.compose.material.icons.rounded.ReceiptLong
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.rounded.Sms
 import androidx.compose.material.icons.rounded.Undo
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -82,6 +83,8 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.core.automation.CustomerPhotoStorage
+import com.example.core.config.AutomationSettings
+import com.example.core.config.CreditSmsPreset
 import com.example.core.data.CreditAgeingCalculator
 import com.example.core.data.CustomerInput
 import com.example.core.data.normalizePhoneDigits
@@ -117,7 +120,9 @@ fun CustomerEditorDialog(
     onDismiss: () -> Unit,
     existingCustomers: List<CustomerEntity> = emptyList(),
     orgId: String = "",
-    currencySymbol: String = "₹"
+    currencySymbol: String = "₹",
+    shopName: String = "",
+    automationSettings: AutomationSettings = AutomationSettings()
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -133,10 +138,17 @@ fun CustomerEditorDialog(
     var segment by remember { mutableStateOf(existing?.segment ?: "REGULAR") }
     var creditLimit by remember { mutableStateOf(existing?.creditLimit?.toString() ?: "0") }
     var discount by remember { mutableStateOf(existing?.defaultDiscountPercent?.toString() ?: "0") }
-    var dueDays by remember { mutableStateOf(existing?.defaultDueDays?.toString() ?: "15") }
+    var dueDays by remember {
+        mutableStateOf(
+            existing?.defaultDueDays?.toString()
+                ?: automationSettings.khataDefaultDueDays.coerceIn(0, 365).toString()
+        )
+    }
     var openingBal by remember { mutableStateOf("0") }
     var consent by remember { mutableStateOf(existing?.reminderConsent ?: true) }
     var overdueChargeEnabled by remember { mutableStateOf(existing?.overdueChargeEnabled ?: true) }
+    var autoCreditSmsEnabled by remember { mutableStateOf(existing?.autoCreditSmsEnabled ?: true) }
+    var creditSmsPresetId by remember { mutableStateOf(existing?.creditSmsPresetId.orEmpty()) }
     var photoPath by remember { mutableStateOf(existing?.photoPath.orEmpty()) }
     var notes by remember { mutableStateOf(existing?.notes.orEmpty()) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -176,10 +188,13 @@ fun CustomerEditorDialog(
             segment = existing?.segment ?: "REGULAR",
             creditLimit = existing?.creditLimit?.toString() ?: "0",
             discount = existing?.defaultDiscountPercent?.toString() ?: "0",
-            dueDays = existing?.defaultDueDays?.toString() ?: "15",
+            dueDays = existing?.defaultDueDays?.toString()
+                ?: automationSettings.khataDefaultDueDays.coerceIn(0, 365).toString(),
             openingBal = "0",
             consent = existing?.reminderConsent ?: true,
             overdueChargeEnabled = existing?.overdueChargeEnabled ?: true,
+            autoCreditSmsEnabled = existing?.autoCreditSmsEnabled ?: true,
+            creditSmsPresetId = existing?.creditSmsPresetId.orEmpty(),
             photoPath = existing?.photoPath.orEmpty(),
             notes = existing?.notes.orEmpty()
         )
@@ -199,6 +214,8 @@ fun CustomerEditorDialog(
         openingBal = openingBal,
         consent = consent,
         overdueChargeEnabled = overdueChargeEnabled,
+        autoCreditSmsEnabled = autoCreditSmsEnabled,
+        creditSmsPresetId = creditSmsPresetId,
         photoPath = photoPath,
         notes = notes
     )
@@ -208,8 +225,10 @@ fun CustomerEditorDialog(
     fun resetToBlank() {
         customerCode = ""; name = ""; phone = ""; email = ""
         address = ""; gstin = ""; segment = "REGULAR"
-        creditLimit = "0"; discount = "0"; dueDays = "15"
+        creditLimit = "0"; discount = "0"
+        dueDays = automationSettings.khataDefaultDueDays.coerceIn(0, 365).toString()
         openingBal = "0"; consent = true; overdueChargeEnabled = true
+        autoCreditSmsEnabled = true; creditSmsPresetId = ""
         photoPath = ""; notes = ""
         error = null
         draftRecovered = false
@@ -235,6 +254,8 @@ fun CustomerEditorDialog(
             openingBal = saved.openingBal.ifBlank { "0" }
             consent = saved.consent
             overdueChargeEnabled = saved.overdueChargeEnabled
+            autoCreditSmsEnabled = saved.autoCreditSmsEnabled
+            creditSmsPresetId = saved.creditSmsPresetId
             photoPath = saved.photoPath
             notes = saved.notes
             draftRecovered = true
@@ -299,6 +320,8 @@ fun CustomerEditorDialog(
                         reminderConsent = consent,
                         photoPath = photoPath,
                         overdueChargeEnabled = overdueChargeEnabled,
+                        autoCreditSmsEnabled = autoCreditSmsEnabled,
+                        creditSmsPresetId = creditSmsPresetId,
                         openingBalance = openingBal.toDoubleOrNull() ?: 0.0,
                         notes = notes
                     )
@@ -582,6 +605,80 @@ fun CustomerEditorDialog(
                     modifier = Modifier.testTag("customer_overdue_toggle")
                 )
             }
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                    Text("Auto SMS on credit purchase", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                    Text(
+                        if (automationSettings.autoCreditSmsEnabled) {
+                            "Sends an automatic bill SMS when this customer buys on credit."
+                        } else {
+                            "Turn on global Auto Credit SMS in Settings to activate sending."
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Switch(
+                    checked = autoCreditSmsEnabled,
+                    onCheckedChange = { autoCreditSmsEnabled = it },
+                    modifier = Modifier.testTag("customer_auto_credit_sms_switch")
+                )
+            }
+            Text(
+                text = "Credit SMS Preset",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Row(
+                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                FilterChip(
+                    selected = creditSmsPresetId.isBlank(),
+                    onClick = { creditSmsPresetId = "" },
+                    label = { Text("Store Default (${automationSettings.defaultCreditSmsPreset.label})") },
+                    modifier = Modifier.testTag("customer_sms_preset_default")
+                )
+                CreditSmsPreset.entries.forEach { preset ->
+                    FilterChip(
+                        selected = creditSmsPresetId.equals(preset.id, ignoreCase = true),
+                        onClick = { creditSmsPresetId = preset.id },
+                        label = { Text(preset.label) },
+                        modifier = Modifier.testTag("customer_sms_preset_${preset.id}")
+                    )
+                }
+            }
+            val presetPreview = remember(creditSmsPresetId, automationSettings, shopName, name, currencySymbol) {
+                automationSettings.renderCreditPurchaseMessage(
+                    presetId = creditSmsPresetId,
+                    shopName = shopName.ifBlank { "Nexus Mart" },
+                    customerName = name.ifBlank { "Customer" },
+                    currencySymbol = currencySymbol,
+                    invoiceNo = "INV-1042",
+                    billTotal = 900.0,
+                    creditAmount = 500.0,
+                    totalBalance = 1200.0,
+                    dueDateText = "15 Jan 2027",
+                    upiLink = if (automationSettings.hasValidUpi) "upi://pay?pa=${automationSettings.upiVpa}&am=1200.00" else ""
+                )
+            }
+            Surface(
+                shape = RoundedCornerShape(10.dp),
+                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(
+                    text = presetPreview,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(10.dp)
+                )
+            }
             NexusTextField(
                 value = notes,
                 onValueChange = { notes = it },
@@ -682,6 +779,9 @@ fun CustomerProfileLedgerDialog(
     onPhotoUpdated: (String) -> Unit = {},
     onReverseEntry: (String, String) -> Unit,
     onOpenAttachedBill: (CreditLedgerEntity) -> Unit = {},
+    shopName: String = "",
+    automationSettings: AutomationSettings = AutomationSettings(),
+    onUpdateCreditSmsPrefs: (autoSmsEnabled: Boolean, presetId: String) -> Unit = { _, _ -> },
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
@@ -726,6 +826,7 @@ fun CustomerProfileLedgerDialog(
     var reverseTarget by remember { mutableStateOf<CreditLedgerEntity?>(null) }
     var reverseReason by remember { mutableStateOf("") }
     var viewingPhoto by remember { mutableStateOf<Pair<String, String>?>(null) }
+    var showCreditSmsDialog by remember { mutableStateOf(false) }
 
     val profilePhotoPicker = rememberLauncherForActivityResult(
         ActivityResultContracts.PickVisualMedia()
@@ -807,6 +908,20 @@ fun CustomerProfileLedgerDialog(
                                     }
                                 )
                             }
+                            IconButton(
+                                onClick = { showCreditSmsDialog = true },
+                                modifier = Modifier.testTag("customer_chat_sms_button")
+                            ) {
+                                Icon(
+                                    Icons.Rounded.Sms,
+                                    contentDescription = "Credit SMS settings",
+                                    tint = if (customer.autoCreditSmsEnabled && automationSettings.autoCreditSmsEnabled) {
+                                        MaterialTheme.colorScheme.primary
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                    }
+                                )
+                            }
                             Box {
                                 IconButton(onClick = { menuExpanded = true }, modifier = Modifier.testTag("customer_chat_more_button")) {
                                     Icon(Icons.Rounded.MoreVert, contentDescription = "More actions")
@@ -847,6 +962,11 @@ fun CustomerProfileLedgerDialog(
                                                 PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
                                             )
                                         }
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text("Credit SMS & Preset") },
+                                        leadingIcon = { Icon(Icons.Rounded.Sms, contentDescription = null) },
+                                        onClick = { menuExpanded = false; showCreditSmsDialog = true }
                                     )
                                     DropdownMenuItem(
                                         text = { Text("Edit Customer") },
@@ -902,6 +1022,23 @@ fun CustomerProfileLedgerDialog(
                                     fontWeight = FontWeight.SemiBold
                                 )
                             }
+                            val resolvedPreset = automationSettings.resolveCreditSmsPreset(customer.creditSmsPresetId)
+                            Text(
+                                text = if (!customer.autoCreditSmsEnabled) {
+                                    "Auto-SMS: Off"
+                                } else if (!automationSettings.autoCreditSmsEnabled) {
+                                    "SMS: ${resolvedPreset.label} (global off)"
+                                } else {
+                                    "Auto-SMS: ${resolvedPreset.label}"
+                                },
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (customer.autoCreditSmsEnabled && automationSettings.autoCreditSmsEnabled) {
+                                    semantics.success
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                },
+                                fontWeight = FontWeight.SemiBold
+                            )
                         }
                         HorizontalDivider(color = semantics.borderSubtle)
                     }
@@ -1074,6 +1211,17 @@ fun CustomerProfileLedgerDialog(
             path = path,
             label = label,
             onDismiss = { viewingPhoto = null }
+        )
+    }
+
+    if (showCreditSmsDialog) {
+        CustomerCreditSmsDialog(
+            customer = customer,
+            shopName = shopName,
+            currencySymbol = currencySymbol,
+            settings = automationSettings,
+            onSave = onUpdateCreditSmsPrefs,
+            onDismiss = { showCreditSmsDialog = false }
         )
     }
 

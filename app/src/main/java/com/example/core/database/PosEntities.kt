@@ -12,6 +12,7 @@ import androidx.room.PrimaryKey
         Index(value = ["org_id", "branch_id", "invoice_no"], unique = true),
         Index(value = ["org_id", "created_at_ms"]),
         Index(value = ["org_id", "doc_type", "status"]),
+        Index(value = ["org_id", "docstatus", "created_at_ms"]),
         Index(value = ["org_id", "customer_id"])
     ]
 )
@@ -39,6 +40,10 @@ data class SaleEntity(
     @ColumnInfo(name = "payment_summary") val paymentSummary: String = "",
     val notes: String = "",
     @ColumnInfo(name = "ref_sale_id") val refSaleId: String = "",
+    val docstatus: Int = 1, // 0 = DRAFT, 1 = SUBMITTED, 2 = CANCELLED
+    @ColumnInfo(name = "amended_from") val amendedFrom: String = "",
+    @ColumnInfo(name = "amendment_seq") val amendmentSeq: Int = 0,
+    @ColumnInfo(name = "applied_pricing_rule_summary") val appliedPricingRuleSummary: String = "",
     @ColumnInfo(name = "created_at_ms") val createdAtMs: Long,
     @ColumnInfo(name = "updated_at_ms") val updatedAtMs: Long
 )
@@ -81,7 +86,12 @@ data class SaleItemEntity(
     @ColumnInfo(name = "tax_rate_percent") val taxRatePercent: Double = 0.0,
     @ColumnInfo(name = "tax_amount") val taxAmount: Double = 0.0,
     @ColumnInfo(name = "line_total") val lineTotal: Double,
-    @ColumnInfo(name = "returned_qty") val returnedQty: Double = 0.0
+    @ColumnInfo(name = "returned_qty") val returnedQty: Double = 0.0,
+    @ColumnInfo(name = "conversion_factor") val conversionFactor: Double = 1.0,
+    @ColumnInfo(name = "stock_qty") val stockQty: Double = qty,
+    @ColumnInfo(name = "applied_rule_id") val appliedRuleId: String = "",
+    @ColumnInfo(name = "applied_rule_title") val appliedRuleTitle: String = "",
+    @ColumnInfo(name = "is_free_item") val isFreeItem: Boolean = false
 )
 
 @Entity(

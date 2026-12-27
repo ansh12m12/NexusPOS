@@ -36,6 +36,7 @@ import androidx.compose.material.icons.rounded.Payments
 import androidx.compose.material.icons.rounded.ReceiptLong
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.rounded.Sms
 import androidx.compose.material.icons.rounded.UploadFile
 import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.Button
@@ -69,6 +70,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
+import com.example.core.automation.CreditSmsDispatcher
 import com.example.core.automation.OverdueChargeCalculator
 import com.example.core.automation.OverdueChargePreview
 import com.example.core.config.AutomationSettings
@@ -174,6 +176,7 @@ fun CustomersHubScreen(
     var requestTarget by remember { mutableStateOf<CustomerEntity?>(null) }
     var showBatchRequest by remember { mutableStateOf(false) }
     var showBatchOverdue by remember { mutableStateOf(false) }
+    var showBatchSms by remember { mutableStateOf(false) }
     var singleOverdueTarget by remember { mutableStateOf<CustomerEntity?>(null) }
     var receiptShareData by remember { mutableStateOf<Triple<CustomerEntity, Double, Pair<String, Double>>?>(null) }
     var attachedSaleDetail by remember { mutableStateOf<Pair<SaleDetail, String>?>(null) } // detail to customerPhone
@@ -348,21 +351,32 @@ fun CustomersHubScreen(
                         color = if (totalReceivables > 0.01) semantics.warning else semantics.success
                     )
                     Row(
-                        modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 4.dp)
+                            .horizontalScroll(rememberScrollState()),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         OutlinedButton(
                             onClick = { showBatchRequest = true },
-                            modifier = Modifier.weight(1f).testTag("customers_batch_remind_button")
+                            modifier = Modifier.testTag("customers_batch_remind_button")
                         ) {
                             Icon(Icons.Rounded.Campaign, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(6.dp))
                             Text("Batch Remind", maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
+                        OutlinedButton(
+                            onClick = { showBatchSms = true },
+                            modifier = Modifier.testTag("customers_batch_sms_button")
+                        ) {
+                            Icon(Icons.Rounded.Sms, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Credit SMS", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
                         if (canOverride) {
                             OutlinedButton(
                                 onClick = { showBatchOverdue = true },
-                                modifier = Modifier.weight(1f).testTag("customers_overdue_fees_button")
+                                modifier = Modifier.testTag("customers_overdue_fees_button")
                             ) {
                                 Icon(Icons.Rounded.Gavel, contentDescription = null, modifier = Modifier.size(18.dp))
                                 Spacer(Modifier.width(6.dp))
@@ -696,7 +710,9 @@ fun CustomersHubScreen(
             },
             existingCustomers = customers,
             orgId = org.id,
-            currencySymbol = currencySymbol
+            currencySymbol = currencySymbol,
+            shopName = org.businessName,
+            automationSettings = automationSettings
         )
     }
 
@@ -739,6 +755,11 @@ fun CustomersHubScreen(
                     }
                 }
             },
+            shopName = org.businessName,
+            automationSettings = automationSettings,
+            onUpdateCreditSmsPrefs = { enabled, presetId ->
+                vm.updateCustomerCreditSmsPrefs(branchId, actor, freshCust.id, enabled, presetId)
+            },
             onDismiss = { profileCustomer = null }
         )
     }
@@ -768,6 +789,7 @@ fun CustomersHubScreen(
                             createdAtMs = createdAtMs
                         ) { manualEntryTarget = null }
                     } else {
+                        val prevBal = balances[cust.id] ?: 0.0
                         vm.recordCreditSale(
                             branchId = branchId,
                             actor = actor,
@@ -780,7 +802,30 @@ fun CustomersHubScreen(
                             attachmentPath = attachPath,
                             attachmentLabel = attachLabel,
                             createdAtMs = createdAtMs
-                        ) { manualEntryTarget = null }
+                        ) {
+                            manualEntryTarget = null
+                            scope.launch {
+                                CreditSmsDispatcher.maybeDispatchAfterCreditPurchase(
+                                    context = context,
+                                    org = org,
+                                    customer = cust,
+                                    settings = automationSettings,
+                                    invoiceNo = refNo.ifBlank { "Khata Entry" },
+                                    billTotal = amount,
+                                    creditAmount = amount,
+                                    newTotalBalance = prevBal + amount,
+                                    isManualKhataEntry = true,
+                                    createdAtMs = createdAtMs,
+                                    onLogReminder = { c, amt, msg, ch, upi, st, err ->
+                                        vm.recordReminderEntry(c, amt, msg, ch, upi, st, err)?.id
+                                    },
+                                    onUpdateStatus = { id, st, err ->
+                                        vm.updateReminderStatusDetailed(id, st, err)
+                                    },
+                                    onShowMessage = onShowMessage
+                                )
+                            }
+                        }
                     }
                 } else {
                     if (entryType == "ADJUSTMENT") {
@@ -937,6 +982,25 @@ fun CustomersHubScreen(
                 onOpenSettings()
             },
             onDismiss = { showBatchOverdue = false }
+        )
+    }
+
+    if (showBatchSms) {
+        CreditSmsBatchDialog(
+            allCustomers = customers,
+            filteredCustomers = filteredCustomers,
+            balances = balances,
+            shopName = org.businessName,
+            currencySymbol = currencySymbol,
+            settings = automationSettings,
+            onApplyBatch = { ids, enabled, presetId ->
+                vm.batchUpdateCreditSmsPrefs(branchId, actor, ids, enabled, presetId)
+            },
+            onOpenSettings = {
+                showBatchSms = false
+                onOpenSettings()
+            },
+            onDismiss = { showBatchSms = false }
         )
     }
 

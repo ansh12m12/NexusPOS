@@ -107,7 +107,16 @@ object InvoicePdfGenerator {
         canvas.drawText("Cashier: ${sale.cashierName}", pageWidth - margin - 190f, y, bodyPaint)
         y += 14f
         canvas.drawText("Status: ${sale.status.replace("_", " ")} · Tax Mode: ${if (sale.taxInclusive) "Inclusive" else "Exclusive"}", margin, y, mutedPaint)
-        y += 18f
+        y += 14f
+        if (sale.amendedFrom.isNotBlank()) {
+            canvas.drawText("Amended revision (from previous cancelled document)", margin, y, mutedPaint)
+            y += 13f
+        }
+        if (sale.appliedPricingRuleSummary.isNotBlank()) {
+            canvas.drawText("Promo Applied: ${sale.appliedPricingRuleSummary}", margin, y, mutedPaint)
+            y += 13f
+        }
+        y += 4f
 
         canvas.drawRect(margin, y - 10f, pageWidth - margin, y + 10f, fillPaint)
         canvas.drawText("Item (SKU / HSN)", margin + 4f, y + 3f, headingPaint)
@@ -135,10 +144,19 @@ object InvoicePdfGenerator {
             }
             canvas.drawText(label, margin + 4f, y, bodyPaint)
             canvas.drawText("${trimQty(item.qty)} ${item.unit}", margin + 235f, y, bodyPaint)
-            canvas.drawText(fmt(currencySymbol, item.unitPriceSnapshot), margin + 285f, y, bodyPaint)
+            canvas.drawText(if (item.isFreeItem) "FREE" else fmt(currencySymbol, item.unitPriceSnapshot), margin + 285f, y, bodyPaint)
             canvas.drawText(fmt(currencySymbol, item.discountAmount), margin + 345f, y, bodyPaint)
             canvas.drawText("${trimQty(item.taxRatePercent)}%", margin + 400f, y, bodyPaint)
             canvas.drawText(fmt(currencySymbol, item.lineTotal), margin + 462f, y, bodyPaint)
+            if (kotlin.math.abs(item.conversionFactor - 1.0) > 0.0001) {
+                y += 11f
+                canvas.drawText("Base stock: ${trimQty(item.stockQty)} (factor ×${trimQty(item.conversionFactor)})", margin + 12f, y, mutedPaint)
+            }
+            if (item.appliedRuleTitle.isNotBlank()) {
+                y += 11f
+                val tag = if (item.isFreeItem) "FREE promo: ${item.appliedRuleTitle}" else "Promo: ${item.appliedRuleTitle}"
+                canvas.drawText(tag, margin + 12f, y, mutedPaint)
+            }
             if (item.returnedQty > 0.0) {
                 y += 11f
                 canvas.drawText("Returned: ${trimQty(item.returnedQty)} ${item.unit}", margin + 12f, y, mutedPaint)
@@ -241,9 +259,13 @@ object ThermalReceiptFormatter {
         if (org.gstin.isNotBlank()) center("GSTIN: ${org.gstin}")
         sb.appendLine(sep)
         pair("Doc: ${sale.invoiceNo}", sale.docType.take(7))
+        if (sale.amendedFrom.isNotBlank()) pair("Revision:", "AMENDED")
         pair("Date:", dateFmt.format(Date(sale.createdAtMs)))
         pair("Customer:", sale.customerName)
         pair("Cashier:", sale.cashierName)
+        if (sale.appliedPricingRuleSummary.isNotBlank()) {
+            pair("Promo:", sale.appliedPricingRuleSummary)
+        }
         sb.appendLine(sep)
         pair("Item / Qty x Rate", "Total")
         sb.appendLine(sep)
@@ -253,11 +275,21 @@ object ThermalReceiptFormatter {
             sb.appendLine(title.take(w))
             val qtyStr = com.example.core.data.WeightUnitHelper.formatQty(item.qty)
             val unitLabel = com.example.core.data.WeightUnitHelper.shortUnitLabel(item.unit)
-            val left = "  $qtyStr $unitLabel x ${String.format(Locale.US, "%.2f", item.unitPriceSnapshot)}"
+            val left = if (item.isFreeItem) {
+                "  $qtyStr $unitLabel [FREE]"
+            } else {
+                "  $qtyStr $unitLabel x ${String.format(Locale.US, "%.2f", item.unitPriceSnapshot)}"
+            }
             val right = "$currencySymbol${String.format(Locale.US, "%.2f", item.lineTotal)}"
             pair(left, right)
+            if (kotlin.math.abs(item.conversionFactor - 1.0) > 0.0001) {
+                pair("  Conv", "${com.example.core.data.WeightUnitHelper.formatQty(item.stockQty)} base units")
+            }
             if (item.discountAmount > 0.0) {
                 pair("  Disc", "-${String.format(Locale.US, "%.2f", item.discountAmount)}")
+            }
+            if (item.appliedRuleTitle.isNotBlank()) {
+                sb.appendLine("  Promo: ${item.appliedRuleTitle}".take(w))
             }
             if (item.returnedQty > 0.0) {
                 pair("  Returned", "${com.example.core.data.WeightUnitHelper.formatQty(item.returnedQty)} $unitLabel")

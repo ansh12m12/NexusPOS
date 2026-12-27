@@ -8,11 +8,15 @@ import com.example.core.database.EmployeeEntity
 import com.example.core.database.InventoryValuationSummary
 import com.example.core.database.PriceHistoryEntity
 import com.example.core.database.ProductEntity
+import com.example.core.database.ProductUomConversionEntity
 import com.example.core.database.ProductVariantEntity
 import com.example.core.database.PurchaseOrderEntity
 import com.example.core.database.PurchaseOrderItemEntity
 import com.example.core.database.RetailCoreDatabase
 import com.example.core.database.StockMovementEntity
+import com.example.core.domain.DocStatus
+import com.example.core.domain.DocumentLifecycleController
+import com.example.core.domain.UomConversionHelper
 import com.example.core.database.SupplierBalanceSummary
 import com.example.core.database.SupplierEntity
 import com.example.core.database.SupplierLedgerEntity
@@ -34,6 +38,15 @@ data class ProductVariantDraft(
     val stockQty: Double = 0.0,
     val minStock: Double = 0.0,
     val unit: String = ""
+)
+
+data class ProductUomDraft(
+    val id: String? = null,
+    val uom: String,
+    val conversionFactor: Double,
+    val defaultSellingPrice: Double = 0.0,
+    val defaultPurchasePrice: Double = 0.0,
+    val barcode: String = ""
 )
 
 data class ProductInput(
@@ -61,7 +74,8 @@ data class ProductInput(
     val serialNumber: String,
     val variantSummary: String,
     val sellByWeight: Boolean = false,
-    val variants: List<ProductVariantDraft> = emptyList()
+    val variants: List<ProductVariantDraft> = emptyList(),
+    val uoms: List<ProductUomDraft> = emptyList()
 )
 
 data class SupplierInput(
@@ -83,7 +97,9 @@ data class PoLineDraft(
     val orderedQty: Double,
     val unitCost: Double,
     val batchNumber: String = "",
-    val expiryDateMs: Long = 0L
+    val expiryDateMs: Long = 0L,
+    val uom: String = "",
+    val conversionFactor: Double = 1.0
 )
 
 /**
@@ -106,6 +122,18 @@ class InventoryRepository(private val db: RetailCoreDatabase) {
 
     suspend fun findVariantByBarcodeOrSku(orgId: String, code: String): ProductVariantEntity? =
         db.productVariantDao().findByBarcodeOrSku(orgId, code.trim())
+
+    fun observeAllUoms(orgId: String): Flow<List<ProductUomConversionEntity>> =
+        db.productUomDao().observeByOrg(orgId)
+
+    fun observeUomsForProduct(productId: String): Flow<List<ProductUomConversionEntity>> =
+        db.productUomDao().observeForProduct(productId)
+
+    suspend fun getUomsForProduct(productId: String): List<ProductUomConversionEntity> =
+        db.productUomDao().getForProduct(productId)
+
+    suspend fun findUomByBarcode(orgId: String, code: String): ProductUomConversionEntity? =
+        db.productUomDao().findByBarcode(orgId, code.trim())
 
     fun observeLowStock(orgId: String): Flow<List<ProductEntity>> =
         db.productDao().observeLowStock(orgId)
@@ -252,6 +280,9 @@ class InventoryRepository(private val db: RetailCoreDatabase) {
                         )
                     )
                 }
+                if (input.uoms.isNotEmpty()) {
+                    syncProductUomsInTx(orgId, productId, cleanUnit, input.uoms, now)
+                }
                 appendAudit(orgId, branchId, actor, "PRODUCT_CREATED", "PRODUCT", productId, "Created '${product.name}' (SKU: $skuClean, opening qty: $initialQty)", now)
                 product
             } else {
@@ -302,11 +333,45 @@ class InventoryRepository(private val db: RetailCoreDatabase) {
                         )
                     )
                 }
+                syncProductUomsInTx(orgId, updated.id, cleanUnit, input.uoms, now)
                 appendAudit(orgId, branchId, actor, "PRODUCT_UPDATED", "PRODUCT", updated.id, "Updated '${updated.name}' (SKU: $skuClean)", now)
                 val synced = db.productDao().getById(updated.id) ?: updated
                 synced
             }
         }
+    }
+
+    private suspend fun syncProductUomsInTx(
+        orgId: String,
+        productId: String,
+        baseUnit: String,
+        drafts: List<ProductUomDraft>,
+        now: Long
+    ) {
+        val cleanDrafts = drafts.mapNotNull { d ->
+            val uom = d.uom.trim().uppercase()
+            val error = UomConversionHelper.validateConversionFactor(uom, d.conversionFactor, baseUnit)
+            if (error != null) return@mapNotNull null
+            d.copy(uom = uom)
+        }.distinctBy { it.uom }
+        db.productUomDao().deleteForProduct(productId)
+        if (cleanDrafts.isEmpty()) return
+        val entities = cleanDrafts.map { d ->
+            ProductUomConversionEntity(
+                id = d.id?.takeIf { it.isNotBlank() }
+                    ?: "uom_${UUID.randomUUID().toString().replace("-", "").take(12)}",
+                orgId = orgId,
+                productId = productId,
+                uom = d.uom,
+                conversionFactor = d.conversionFactor,
+                defaultSellingPrice = d.defaultSellingPrice.coerceAtLeast(0.0),
+                defaultPurchasePrice = d.defaultPurchasePrice.coerceAtLeast(0.0),
+                barcode = d.barcode.trim(),
+                createdAtMs = now,
+                updatedAtMs = now
+            )
+        }
+        db.productUomDao().upsertAll(entities)
     }
 
     private suspend fun syncProductVariantsInTx(
@@ -612,6 +677,8 @@ class InventoryRepository(private val db: RetailCoreDatabase) {
         val poId = "po_${UUID.randomUUID().toString().replace("-", "").take(12)}"
         val total = round2(lines.sumOf { it.orderedQty * it.unitCost })
         val items = lines.map { line ->
+            val factor = if (line.conversionFactor > 0.0) line.conversionFactor else 1.0
+            val stockQty = UomConversionHelper.toStockQty(line.orderedQty, factor)
             PurchaseOrderItemEntity(
                 id = "poi_${UUID.randomUUID().toString().replace("-", "").take(12)}",
                 poId = poId,
@@ -621,12 +688,17 @@ class InventoryRepository(private val db: RetailCoreDatabase) {
                 receivedQty = 0.0,
                 unitCost = line.unitCost,
                 batchNumber = line.batchNumber.trim(),
-                expiryDateMs = line.expiryDateMs
+                expiryDateMs = line.expiryDateMs,
+                uom = line.uom.trim().uppercase(),
+                conversionFactor = factor,
+                stockQty = stockQty
             )
         }
         db.withTransaction {
             val existingNumbers = db.purchaseOrderDao().getAllPoNumbers(orgId)
-            val maxSeq = existingNumbers.mapNotNull { it.substringAfterLast('-').toIntOrNull() }.maxOrNull() ?: 0
+            val maxSeq = existingNumbers
+                .mapNotNull { Regex("""(\d+)$""").find(it.substringBefore("-1").substringBefore("-2"))?.groupValues?.get(1)?.toIntOrNull() }
+                .maxOrNull() ?: 0
             val seq = maxSeq + 1
             val poNumber = "PO-${branchCode.uppercase()}-${seq.toString().padStart(4, '0')}"
             val po = PurchaseOrderEntity(
@@ -641,6 +713,7 @@ class InventoryRepository(private val db: RetailCoreDatabase) {
                 paidAmount = 0.0,
                 notes = notes.trim(),
                 createdBy = actor.displayName,
+                docstatus = DocStatus.SUBMITTED.code,
                 createdAtMs = now,
                 updatedAtMs = now
             )
@@ -668,10 +741,14 @@ class InventoryRepository(private val db: RetailCoreDatabase) {
         val total = round2(lines.sumOf { it.orderedQty * it.unitCost })
         db.withTransaction {
             val existing = db.purchaseOrderDao().getById(poId) ?: error("Purchase order not found.")
-            check(existing.status == "ORDERED") { "Only open ORDERED purchase orders can be edited." }
+            check(existing.status == "ORDERED" || existing.docstatus == DocStatus.DRAFT.code) {
+                "Only Draft or open Ordered purchase orders can be edited."
+            }
             db.purchaseOrderDao().updatePoDetails(poId, supplier.id, supplier.name, total, notes.trim(), now)
             db.purchaseOrderDao().deleteItemsForPo(poId)
             val items = lines.map { line ->
+                val factor = if (line.conversionFactor > 0.0) line.conversionFactor else 1.0
+                val stockQty = UomConversionHelper.toStockQty(line.orderedQty, factor)
                 PurchaseOrderItemEntity(
                     id = "poi_${UUID.randomUUID().toString().replace("-", "").take(12)}",
                     poId = poId,
@@ -681,7 +758,10 @@ class InventoryRepository(private val db: RetailCoreDatabase) {
                     receivedQty = 0.0,
                     unitCost = line.unitCost,
                     batchNumber = line.batchNumber.trim(),
-                    expiryDateMs = line.expiryDateMs
+                    expiryDateMs = line.expiryDateMs,
+                    uom = line.uom.trim().uppercase(),
+                    conversionFactor = factor,
+                    stockQty = stockQty
                 )
             }
             db.purchaseOrderDao().insertItems(items)
@@ -699,6 +779,29 @@ class InventoryRepository(private val db: RetailCoreDatabase) {
         }
     }
 
+    suspend fun submitDraftPurchaseOrder(
+        orgId: String,
+        branchId: String,
+        actor: EmployeeEntity,
+        poId: String
+    ): Result<Unit> = runGuarded {
+        DocumentLifecycleController.requirePermission(actor.role, Permission.EDIT_CATALOG_AND_STOCK)
+        val now = System.currentTimeMillis()
+        db.withTransaction {
+            val po = db.purchaseOrderDao().getById(poId) ?: error("Purchase order not found.")
+            val items = db.purchaseOrderDao().getItems(poId)
+            val checkOutcome = DocumentLifecycleController.validateSubmit(
+                currentStatus = DocStatus.fromCode(po.docstatus),
+                lineCount = items.size
+            )
+            if (checkOutcome is com.example.core.domain.ValidationOutcome.Block) {
+                error(checkOutcome.errors.joinToString("\n"))
+            }
+            db.purchaseOrderDao().updateLifecycleStatus(poId, "ORDERED", DocStatus.SUBMITTED.code, now)
+            appendAudit(orgId, branchId, actor, "PO_SUBMITTED", "PURCHASE_ORDER", poId, "Submitted ${po.poNumber}", now)
+        }
+    }
+
     suspend fun cancelPurchaseOrder(
         orgId: String,
         branchId: String,
@@ -706,12 +809,22 @@ class InventoryRepository(private val db: RetailCoreDatabase) {
         poId: String,
         reason: String = "Cancelled by user"
     ): Result<Unit> = runGuarded {
-        requirePermission(actor, Permission.EDIT_CATALOG_AND_STOCK)
+        DocumentLifecycleController.requirePermission(actor.role, Permission.EDIT_CATALOG_AND_STOCK)
         val now = System.currentTimeMillis()
         db.withTransaction {
             val existing = db.purchaseOrderDao().getById(poId) ?: error("Purchase order not found.")
-            check(existing.status == "ORDERED") { "Cannot cancel a PO that is already ${existing.status}." }
-            db.purchaseOrderDao().updateStatus(poId, "CANCELLED", now)
+            val downstream = if (existing.status == "RECEIVED" || existing.status == "PARTIAL") {
+                listOf("GRN received stock")
+            } else emptyList()
+            val cancelOutcome = DocumentLifecycleController.validateCancel(
+                currentStatus = DocStatus.fromCode(existing.docstatus),
+                reason = reason,
+                downstreamLinks = downstream
+            )
+            if (cancelOutcome is com.example.core.domain.ValidationOutcome.Block) {
+                error(cancelOutcome.errors.joinToString("\n"))
+            }
+            db.purchaseOrderDao().updateLifecycleStatus(poId, "CANCELLED", DocStatus.CANCELLED.code, now)
             appendAudit(
                 orgId, branchId, actor, "PO_CANCELLED", "PURCHASE_ORDER", poId,
                 "Cancelled ${existing.poNumber}: ${reason.trim().ifBlank { "Cancelled" }}", now
@@ -719,9 +832,53 @@ class InventoryRepository(private val db: RetailCoreDatabase) {
         }
     }
 
+    suspend fun amendPurchaseOrder(
+        orgId: String,
+        branchId: String,
+        actor: EmployeeEntity,
+        originalPoId: String
+    ): Result<PurchaseOrderEntity> = runGuarded {
+        DocumentLifecycleController.requirePermission(actor.role, Permission.EDIT_CATALOG_AND_STOCK)
+        val now = System.currentTimeMillis()
+        db.withTransaction {
+            val original = db.purchaseOrderDao().getById(originalPoId) ?: error("Purchase order not found.")
+            val checkOutcome = DocumentLifecycleController.validateAmend(DocStatus.fromCode(original.docstatus))
+            if (checkOutcome is com.example.core.domain.ValidationOutcome.Block) {
+                error(checkOutcome.errors.joinToString("\n"))
+            }
+            val items = db.purchaseOrderDao().getItems(originalPoId)
+            var ref = DocumentLifecycleController.buildAmendmentRef(original.id, original.poNumber, original.amendmentSeq)
+            while (db.purchaseOrderDao().existsByPoNumber(orgId, ref.nextDocNumber) != null) {
+                ref = DocumentLifecycleController.buildAmendmentRef(original.id, ref.nextDocNumber, ref.nextSeq)
+            }
+            val newPoId = "po_${UUID.randomUUID().toString().replace("-", "").take(12)}"
+            val amended = original.copy(
+                id = newPoId,
+                poNumber = ref.nextDocNumber,
+                status = "DRAFT",
+                docstatus = DocStatus.DRAFT.code,
+                amendedFrom = original.id,
+                amendmentSeq = ref.nextSeq,
+                paidAmount = 0.0,
+                notes = original.notes.ifBlank { "Amended from ${original.poNumber}" },
+                createdBy = actor.displayName,
+                createdAtMs = now,
+                updatedAtMs = now
+            )
+            db.purchaseOrderDao().insertPo(amended)
+            val clonedItems = items.map { it.copy(id = "poi_${UUID.randomUUID().toString().replace("-", "").take(12)}", poId = newPoId, receivedQty = 0.0) }
+            db.purchaseOrderDao().insertItems(clonedItems)
+            appendAudit(
+                orgId, branchId, actor, "PO_AMENDED", "PURCHASE_ORDER", newPoId,
+                "Amended ${original.poNumber} -> ${amended.poNumber}", now
+            )
+            amended
+        }
+    }
+
     /**
      * Goods Receipt Note (GRN): atomically receives remaining PO quantities into stock,
-     * appends stock_movements entries, and posts the invoice debit into the supplier credit ledger.
+     * normalizing alternate UOMs to base stock units with batched product lookup.
      */
     suspend fun receivePurchaseOrder(
         orgId: String,
@@ -729,20 +886,29 @@ class InventoryRepository(private val db: RetailCoreDatabase) {
         actor: EmployeeEntity,
         poId: String
     ): Result<Unit> = runGuarded {
-        requirePermission(actor, Permission.EDIT_CATALOG_AND_STOCK)
+        DocumentLifecycleController.requirePermission(actor.role, Permission.EDIT_CATALOG_AND_STOCK)
         val now = System.currentTimeMillis()
         db.withTransaction {
             val po = db.purchaseOrderDao().getById(poId) ?: error("Purchase order not found.")
             check(po.status == "ORDERED" || po.status == "PARTIAL") { "PO is already ${po.status}." }
             val items = db.purchaseOrderDao().getItems(poId)
+            val productsById = if (items.isNotEmpty()) {
+                db.productDao().getByIds(items.map { it.productId }.distinct()).associateBy { it.id }
+            } else emptyMap()
             var invoiceTotal = 0.0
 
             items.forEach { item ->
                 val remaining = (item.orderedQty - item.receivedQty).coerceAtLeast(0.0)
                 if (remaining > 0.0) {
-                    val product = db.productDao().getById(item.productId) ?: error("Missing product ${item.productName}")
-                    val newQty = product.stockQty + remaining
+                    val product = productsById[item.productId] ?: error("Missing product ${item.productName}")
+                    val factor = if (item.conversionFactor > 0.0) item.conversionFactor else 1.0
+                    val stockDelta = UomConversionHelper.toStockQty(remaining, factor)
+                    val newQty = WeightUnitHelper.round3(product.stockQty + stockDelta)
                     db.productDao().updateStockQty(product.id, newQty, now)
+                    val unitNote = if (factor != 1.0 && item.uom.isNotBlank()) {
+                        " (${UomConversionHelper.formatConversionHint(remaining, item.uom, factor, product.unit)})"
+                    } else ""
+                    val baseUnitCost = if (factor > 0.0) item.unitCost / factor else item.unitCost
                     db.stockMovementDao().append(
                         StockMovementEntity(
                             id = "mv_${UUID.randomUUID().toString().replace("-", "").take(14)}",
@@ -754,10 +920,10 @@ class InventoryRepository(private val db: RetailCoreDatabase) {
                             batchNumber = item.batchNumber.ifBlank { product.batchNumber },
                             refType = "PURCHASE_GRN",
                             refId = po.poNumber,
-                            qtyDelta = remaining,
+                            qtyDelta = stockDelta,
                             balanceAfter = newQty,
-                            unitCost = item.unitCost,
-                            note = "Received against ${po.poNumber} from ${po.supplierName}",
+                            unitCost = baseUnitCost,
+                            note = "Received against ${po.poNumber}$unitNote from ${po.supplierName}",
                             employeeId = actor.id,
                             employeeName = actor.displayName,
                             createdAtMs = now
@@ -768,7 +934,7 @@ class InventoryRepository(private val db: RetailCoreDatabase) {
                 }
             }
 
-            db.purchaseOrderDao().updateStatus(poId, "RECEIVED", now)
+            db.purchaseOrderDao().updateLifecycleStatus(poId, "RECEIVED", DocStatus.SUBMITTED.code, now)
             if (invoiceTotal > 0.0) {
                 db.supplierDao().appendLedger(
                     SupplierLedgerEntity(

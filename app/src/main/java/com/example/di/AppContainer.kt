@@ -69,4 +69,8 @@ class AppContainer(context: Context) {
     val restaurantRepository: RestaurantRepository by lazy {
         RestaurantRepository(db = database)
     }
+
+    val pricingRulesRepository: com.example.core.data.PricingRulesRepository by lazy {
+        com.example.core.data.PricingRulesRepository(db = database)
+    }
 }

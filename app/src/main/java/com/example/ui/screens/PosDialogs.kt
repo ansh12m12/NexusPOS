@@ -928,6 +928,7 @@ fun ReceiptPreviewAndPrintDialog(
     customerPhone: String = "",
     defaultCountryCode: String = "91",
     upiVpa: String = "",
+    footerNote: String = "",
     onShowMessage: (String) -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -937,8 +938,9 @@ fun ReceiptPreviewAndPrintDialog(
     var pairedDevices by remember { mutableStateOf<List<PairedPrinterDevice>>(emptyList()) }
     var showPrinterList by remember { mutableStateOf(false) }
 
-    val receiptText = remember(org, detail, currencySymbol, widthChars) {
-        ThermalReceiptFormatter.formatText(org, detail, currencySymbol, widthChars)
+    val receiptText = remember(org, detail, currencySymbol, widthChars, footerNote) {
+        val base = ThermalReceiptFormatter.formatText(org, detail, currencySymbol, widthChars)
+        if (footerNote.isNotBlank()) "$base\n${footerNote.trim()}" else base
     }
 
     val pdfLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")) { uri ->
@@ -1268,3 +1270,92 @@ internal fun fmtMoney(symbol: String, value: Double): String =
 
 internal fun trimPosQty(qty: Double): String =
     com.example.core.data.WeightUnitHelper.formatQty(qty)
+
+@Composable
+fun PromoBreakdownDialog(
+    evaluation: com.example.core.domain.PricingEvaluationResult,
+    currencySymbol: String,
+    onDismiss: () -> Unit
+) {
+    val semantics = com.example.ui.theme.LocalNexusSemanticColors.current
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Pricing Rules Breakdown") },
+        text = {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = semantics.success.copy(alpha = 0.14f),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier.padding(12.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("Total Promo Savings", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, color = semantics.success)
+                        Text(
+                            fmtMoney(currencySymbol, evaluation.totalSavings),
+                            style = MaterialTheme.typography.titleMedium.merge(TabularNumberStyle),
+                            fontWeight = FontWeight.Bold,
+                            color = semantics.success
+                        )
+                    }
+                }
+                if (evaluation.appliedRules.isNotEmpty()) {
+                    Text("Applied (${evaluation.appliedRules.size})", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                    evaluation.appliedRules.forEach { rule ->
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            border = BorderStroke(1.dp, semantics.success.copy(alpha = 0.35f)),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                    Text(
+                                        rule.title + if (rule.stacked) " (Stacked)" else "",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        fontWeight = FontWeight.SemiBold,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    Text(
+                                        "-${fmtMoney(currencySymbol, rule.savingsAmount)}",
+                                        style = MaterialTheme.typography.bodySmall.merge(TabularNumberStyle),
+                                        fontWeight = FontWeight.Bold,
+                                        color = semantics.success
+                                    )
+                                }
+                                Text("${rule.scopeLabel} · ${rule.detail}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
+                    }
+                }
+                if (evaluation.skippedRules.isNotEmpty()) {
+                    HorizontalDivider()
+                    Text("Skipped (${evaluation.skippedRules.size})", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                    evaluation.skippedRules.forEach { skip ->
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text(skip.title, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
+                                Text(skip.reason, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss, modifier = Modifier.heightIn(min = 48.dp)) {
+                Text("Close")
+            }
+        }
+    )
+}
+

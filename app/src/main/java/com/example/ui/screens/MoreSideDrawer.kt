@@ -29,12 +29,20 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Assessment
+import androidx.compose.material.icons.rounded.CardGiftcard
+import androidx.compose.material.icons.rounded.Dashboard
+import androidx.compose.material.icons.rounded.Groups
+import androidx.compose.material.icons.rounded.Inventory2
 import androidx.compose.material.icons.rounded.LocalShipping
+import androidx.compose.material.icons.rounded.PointOfSale
 import androidx.compose.material.icons.rounded.Restaurant
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -52,19 +60,18 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.core.config.DockFunctionId
 import com.example.core.config.FeatureFlags
 import com.example.ui.components.rememberReducedMotion
 import com.example.ui.theme.LocalNexusSemanticColors
 
 /**
- * Compact floating menu triggered by the "More" tab, styled after the user's
- * sleek vertical menu reference with a crisp left-edge active indicator bar.
+ * Compact floating menu triggered by the "More" tab, styled with a crisp left-edge
+ * active indicator bar.
  *
- * Lists ONLY the primary secondary pages:
- * - Restaurant (only when Restaurant Mode is enabled)
- * - Suppliers
- * - Reports (when Finance & Reports is enabled)
- * - Settings (hosts Store, Appearance, Staff, Audit, Sync, Modules, Help, Error Logs & Account)
+ * Dynamically shows EVERY enabled major function from [DockFunctionId] that is NOT
+ * currently pinned in the bottom dock (Home, POS, Stock, Khata, Suppliers, Restaurant,
+ * Reports, Loyalty), and always keeps Settings at the bottom.
  */
 @Composable
 fun MoreSideDrawerOverlay(
@@ -74,15 +81,26 @@ fun MoreSideDrawerOverlay(
     pinnedDockIds: Set<String> = emptySet(),
     useRailAnchor: Boolean = false,
     onDismiss: () -> Unit,
+    onOpenHome: () -> Unit = {},
+    onOpenPos: () -> Unit = {},
+    onOpenStock: () -> Unit = {},
+    onOpenCustomers: () -> Unit = {},
     onOpenRestaurant: () -> Unit,
     onOpenSuppliers: () -> Unit,
     onOpenReports: () -> Unit,
+    onOpenLoyalty: () -> Unit = {},
     onOpenSettings: () -> Unit
 ) {
     val semantics = LocalNexusSemanticColors.current
     val reducedMotion = rememberReducedMotion()
 
     BackHandler(enabled = visible) { onDismiss() }
+
+    val unpinnedFeatures = remember(featureFlags, pinnedDockIds) {
+        DockFunctionId.entries.filter { fn ->
+            fn.isAvailableFor(featureFlags) && fn.id !in pinnedDockIds
+        }
+    }
 
     Box(modifier = Modifier.fillMaxSize()) {
         // Subtle scrim so outside taps dismiss smoothly
@@ -149,40 +167,80 @@ fun MoreSideDrawerOverlay(
                 border = BorderStroke(1.dp, semantics.borderSubtle),
                 shadowElevation = 12.dp,
                 modifier = Modifier
-                    .width(224.dp)
+                    .width(228.dp)
                     .testTag("more_side_drawer")
             ) {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .heightIn(max = 540.dp)
+                        .verticalScroll(rememberScrollState())
                         .padding(vertical = 8.dp, horizontal = 8.dp),
                     verticalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
-                    if (featureFlags.restaurantMode && "restaurant" !in pinnedDockIds) {
+                    unpinnedFeatures.forEach { fn ->
+                        val (icon, isActive, tag, action) = when (fn) {
+                            DockFunctionId.HOME -> DrawerEntry(
+                                Icons.Rounded.Dashboard,
+                                activeItemKey == "HOME",
+                                "drawer_home_item",
+                                onOpenHome
+                            )
+                            DockFunctionId.POS -> DrawerEntry(
+                                Icons.Rounded.PointOfSale,
+                                activeItemKey == "POS",
+                                "drawer_pos_item",
+                                onOpenPos
+                            )
+                            DockFunctionId.STOCK -> DrawerEntry(
+                                Icons.Rounded.Inventory2,
+                                activeItemKey == "STOCK",
+                                "drawer_stock_item",
+                                onOpenStock
+                            )
+                            DockFunctionId.CUSTOMERS -> DrawerEntry(
+                                Icons.Rounded.Groups,
+                                activeItemKey == "CUSTOMERS",
+                                "drawer_customers_item",
+                                onOpenCustomers
+                            )
+                            DockFunctionId.SUPPLIERS -> DrawerEntry(
+                                Icons.Rounded.LocalShipping,
+                                activeItemKey == "SUPPLIERS",
+                                "drawer_suppliers_item",
+                                onOpenSuppliers
+                            )
+                            DockFunctionId.RESTAURANT -> DrawerEntry(
+                                Icons.Rounded.Restaurant,
+                                activeItemKey == "RESTAURANT",
+                                "drawer_restaurant_item",
+                                onOpenRestaurant
+                            )
+                            DockFunctionId.REPORTS -> DrawerEntry(
+                                Icons.Rounded.Assessment,
+                                activeItemKey == "FINANCE",
+                                "drawer_finance_item",
+                                onOpenReports
+                            )
+                            DockFunctionId.LOYALTY -> DrawerEntry(
+                                Icons.Rounded.CardGiftcard,
+                                activeItemKey == "LOYALTY",
+                                "drawer_loyalty_item",
+                                onOpenLoyalty
+                            )
+                        }
                         ReferenceMenuRow(
-                            icon = Icons.Rounded.Restaurant,
-                            label = "Restaurant",
-                            isActive = activeItemKey == "RESTAURANT",
-                            onClick = { onDismiss(); onOpenRestaurant() },
-                            testTag = "drawer_restaurant_item"
+                            icon = icon,
+                            label = fn.title,
+                            isActive = isActive,
+                            onClick = { onDismiss(); action() },
+                            testTag = tag
                         )
                     }
-                    if ("suppliers" !in pinnedDockIds) {
-                        ReferenceMenuRow(
-                            icon = Icons.Rounded.LocalShipping,
-                            label = "Suppliers",
-                            isActive = activeItemKey == "SUPPLIERS",
-                            onClick = { onDismiss(); onOpenSuppliers() },
-                            testTag = "drawer_suppliers_item"
-                        )
-                    }
-                    if (featureFlags.financeReports && "reports" !in pinnedDockIds) {
-                        ReferenceMenuRow(
-                            icon = Icons.Rounded.Assessment,
-                            label = "Reports",
-                            isActive = activeItemKey == "FINANCE",
-                            onClick = { onDismiss(); onOpenReports() },
-                            testTag = "drawer_finance_item"
+                    if (unpinnedFeatures.isNotEmpty()) {
+                        HorizontalDivider(
+                            color = semantics.borderSubtle.copy(alpha = 0.7f),
+                            modifier = Modifier.padding(vertical = 4.dp, horizontal = 6.dp)
                         )
                     }
                     ReferenceMenuRow(
@@ -197,6 +255,13 @@ fun MoreSideDrawerOverlay(
         }
     }
 }
+
+private data class DrawerEntry(
+    val icon: ImageVector,
+    val isActive: Boolean,
+    val testTag: String,
+    val onClick: () -> Unit
+)
 
 @Composable
 private fun ReferenceMenuRow(
@@ -250,7 +315,7 @@ private fun ReferenceMenuRow(
             .testTag(testTag),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        // Signature vertical left-edge active indicator bar matching CSS `.value::before`
+        // Signature vertical left-edge active indicator bar
         Box(
             modifier = Modifier
                 .padding(start = 2.dp, end = 10.dp)

@@ -136,6 +136,7 @@ fun StockHubScreen(
 
     val products by vm.products.collectAsStateWithLifecycle()
     val variantsByProductId by vm.variantsByProductId.collectAsStateWithLifecycle()
+    val uomIndex by vm.uomIndex.collectAsStateWithLifecycle()
     val oversoldProducts by vm.oversoldProducts.collectAsStateWithLifecycle()
     val expiringProducts by vm.expiringProducts.collectAsStateWithLifecycle()
     val valuation by vm.valuation.collectAsStateWithLifecycle()
@@ -772,6 +773,7 @@ fun StockHubScreen(
                                 orders = purchaseOrders,
                                 suppliers = suppliers,
                                 products = products,
+                                uomIndex = uomIndex,
                                 currencySymbol = currencySymbol,
                                 canEdit = canEdit,
                                 onCreatePo = { sup, lines, notes ->
@@ -784,8 +786,14 @@ fun StockHubScreen(
                                 onUpdatePo = { po, sup, lines, notes ->
                                     vm.updatePurchaseOrder(branchId, actor, po.id, sup, lines, notes)
                                 },
-                                onCancelPo = { po ->
-                                    vm.cancelPurchaseOrder(branchId, actor, po)
+                                onSubmitPo = { po ->
+                                    vm.submitDraftPurchaseOrder(branchId, actor, po)
+                                },
+                                onCancelPo = { po, reason ->
+                                    vm.cancelPurchaseOrder(branchId, actor, po, reason)
+                                },
+                                onAmendPo = { po ->
+                                    vm.amendPurchaseOrder(branchId, actor, po)
                                 }
                             )
                         }
@@ -831,7 +839,8 @@ fun StockHubScreen(
             existingProducts = products,
             orgId = org.id,
             currencySymbol = currencySymbol,
-            existingVariants = editingProduct?.let { variantsByProductId[it.id].orEmpty() }.orEmpty()
+            existingVariants = editingProduct?.let { variantsByProductId[it.id].orEmpty() }.orEmpty(),
+            existingUoms = editingProduct?.let { uomIndex.byProductId[it.id].orEmpty() }.orEmpty()
         )
     }
 

@@ -21,8 +21,75 @@ enum class ReminderTone(val label: String) {
 }
 
 /**
- * Store-level automation settings persisted inside the existing `settings` key-value table
- * (same pattern as FeatureFlags) so no extra schema table is needed.
+ * Store-wide policy governing checkout and stock write-offs when projected stock drops below zero.
+ */
+enum class NegativeStockPolicy(val label: String, val description: String) {
+    ALLOW("Allow", "Proceed silently and flag oversold items in stock ledger"),
+    WARN("Warn", "Show a confirmation dialog before overselling"),
+    BLOCK("Block", "Prevent checkout until stock is added or qty lowered");
+
+    companion object {
+        fun fromRaw(raw: String?): NegativeStockPolicy =
+            entries.firstOrNull { it.name.equals(raw?.trim(), ignoreCase = true) } ?: WARN
+    }
+}
+
+/**
+ * Built-in and custom SMS presets sent automatically after a credit purchase.
+ * Customers can inherit the store default preset or pick a specific preset in their profile.
+ */
+enum class CreditSmsPreset(
+    val id: String,
+    val label: String,
+    val description: String,
+    val defaultTemplate: String
+) {
+    STANDARD(
+        id = "standard",
+        label = "Standard",
+        description = "Clear bill & updated balance summary",
+        defaultTemplate = "Credit sale of {credit_amount} at {shop} (Bill {invoice}). Total due: {balance} (due {due_date}).{upi_link}"
+    ),
+    FRIENDLY(
+        id = "friendly",
+        label = "Friendly",
+        description = "Warm thank-you with balance & due date",
+        defaultTemplate = "Hi {customer}, thank you for shopping at {shop}! {credit_amount} added to your Khata (Bill {invoice}). Updated balance: {balance}, due by {due_date}.{upi_link}"
+    ),
+    FORMAL(
+        id = "formal",
+        label = "Formal Invoice",
+        description = "Invoice total, credit amount & UPI details",
+        defaultTemplate = "Dear {customer}, Invoice {invoice} at {shop}: Bill {bill_total}, Credit {credit_amount}. Closing Khata balance: {balance}. Due: {due_date}.{upi_link}"
+    ),
+    HINGLISH(
+        id = "hinglish",
+        label = "Hinglish",
+        description = "Simple Hindi-English mix for local shops",
+        defaultTemplate = "Namaste {customer} ji, {shop} bill {invoice}: {credit_amount} credit mein add hua. Kul baki: {balance} (due {due_date}).{upi_link} Dhanyawad!"
+    ),
+    CUSTOM(
+        id = "custom",
+        label = "Custom",
+        description = "Your own custom credit purchase SMS",
+        defaultTemplate = "Hello {customer}, {credit_amount} added on credit at {shop} (Ref: {invoice}). Total balance: {balance}.{upi_link}"
+    );
+
+    companion object {
+        fun fromId(raw: String?): CreditSmsPreset =
+            entries.firstOrNull { it.id.equals(raw?.trim(), ignoreCase = true) } ?: STANDARD
+
+        fun findExact(raw: String?): CreditSmsPreset? {
+            val clean = raw?.trim().orEmpty()
+            if (clean.isEmpty()) return null
+            return entries.firstOrNull { it.id.equals(clean, ignoreCase = true) }
+        }
+    }
+}
+
+/**
+ * Store-level automation and feature preferences persisted inside the existing `settings`
+ * key-value table (same pattern as FeatureFlags) so no extra schema table is needed.
  */
 data class AutomationSettings(
     val upiVpa: String = "",
@@ -39,15 +106,107 @@ data class AutomationSettings(
     val templatePolite: String = DEFAULT_POLITE_TEMPLATE,
     val templateFirm: String = DEFAULT_FIRM_TEMPLATE,
     val templateOverdue: String = DEFAULT_OVERDUE_TEMPLATE,
-    val templateReceipt: String = DEFAULT_RECEIPT_TEMPLATE
+    val templateReceipt: String = DEFAULT_RECEIPT_TEMPLATE,
+    // Auto-SMS after credit purchase settings
+    val autoCreditSmsEnabled: Boolean = false,
+    val autoCreditSmsOnPartial: Boolean = true,
+    val autoCreditSmsManualKhata: Boolean = true,
+    val autoCreditSmsIncludeUpi: Boolean = true,
+    val autoCreditSmsMinAmount: Double = 0.0,
+    val defaultCreditSmsPresetId: String = CreditSmsPreset.STANDARD.id,
+    val templateCreditStandard: String = CreditSmsPreset.STANDARD.defaultTemplate,
+    val templateCreditFriendly: String = CreditSmsPreset.FRIENDLY.defaultTemplate,
+    val templateCreditFormal: String = CreditSmsPreset.FORMAL.defaultTemplate,
+    val templateCreditHinglish: String = CreditSmsPreset.HINGLISH.defaultTemplate,
+    val templateCreditCustom: String = CreditSmsPreset.CUSTOM.defaultTemplate,
+    // Practical per-feature settings
+    val receiptFooterNote: String = "",
+    val posDefaultTaxInclusive: Boolean = false,
+    val posLowStockThreshold: Int = 5,
+    val khataDefaultDueDays: Int = 15,
+    val restaurantDefaultGuests: Int = 2,
+    val negativeStockPolicy: NegativeStockPolicy = NegativeStockPolicy.WARN
 ) {
     val hasValidUpi: Boolean
         get() = upiVpa.trim().let { it.contains('@') && it.length >= 5 && !it.contains(' ') }
+
+    val defaultCreditSmsPreset: CreditSmsPreset
+        get() = CreditSmsPreset.fromId(defaultCreditSmsPresetId)
 
     fun templateFor(tone: ReminderTone): String = when (tone) {
         ReminderTone.POLITE -> templatePolite.ifBlank { DEFAULT_POLITE_TEMPLATE }
         ReminderTone.FIRM -> templateFirm.ifBlank { DEFAULT_FIRM_TEMPLATE }
         ReminderTone.OVERDUE -> templateOverdue.ifBlank { DEFAULT_OVERDUE_TEMPLATE }
+    }
+
+    fun creditPresetTemplateFor(preset: CreditSmsPreset): String = when (preset) {
+        CreditSmsPreset.STANDARD -> templateCreditStandard.ifBlank { CreditSmsPreset.STANDARD.defaultTemplate }
+        CreditSmsPreset.FRIENDLY -> templateCreditFriendly.ifBlank { CreditSmsPreset.FRIENDLY.defaultTemplate }
+        CreditSmsPreset.FORMAL -> templateCreditFormal.ifBlank { CreditSmsPreset.FORMAL.defaultTemplate }
+        CreditSmsPreset.HINGLISH -> templateCreditHinglish.ifBlank { CreditSmsPreset.HINGLISH.defaultTemplate }
+        CreditSmsPreset.CUSTOM -> templateCreditCustom.ifBlank { CreditSmsPreset.CUSTOM.defaultTemplate }
+    }
+
+    fun withCreditPresetTemplate(preset: CreditSmsPreset, template: String): AutomationSettings {
+        val value = template.trim().ifBlank { preset.defaultTemplate }
+        return when (preset) {
+            CreditSmsPreset.STANDARD -> copy(templateCreditStandard = value)
+            CreditSmsPreset.FRIENDLY -> copy(templateCreditFriendly = value)
+            CreditSmsPreset.FORMAL -> copy(templateCreditFormal = value)
+            CreditSmsPreset.HINGLISH -> copy(templateCreditHinglish = value)
+            CreditSmsPreset.CUSTOM -> copy(templateCreditCustom = value)
+        }
+    }
+
+    fun resolveCreditSmsPreset(customerPresetId: String?): CreditSmsPreset =
+        CreditSmsPreset.findExact(customerPresetId) ?: defaultCreditSmsPreset
+
+    fun shouldAutoSendCreditSms(
+        creditAmount: Double,
+        billTotal: Double,
+        customerEnabled: Boolean,
+        customerPhone: String,
+        isManualKhataEntry: Boolean = false
+    ): Boolean {
+        if (!autoCreditSmsEnabled || !customerEnabled) return false
+        if (isManualKhataEntry && !autoCreditSmsManualKhata) return false
+        if (creditAmount <= 0.01) return false
+        if (creditAmount + 0.001 < autoCreditSmsMinAmount.coerceAtLeast(0.0)) return false
+        val isPartial = billTotal > 0.01 && creditAmount < billTotal - 0.01
+        if (isPartial && !autoCreditSmsOnPartial) return false
+        if (customerPhone.filter(Char::isDigit).length < 6) return false
+        return true
+    }
+
+    fun renderCreditPurchaseMessage(
+        presetId: String?,
+        shopName: String,
+        customerName: String,
+        currencySymbol: String,
+        invoiceNo: String,
+        billTotal: Double,
+        creditAmount: Double,
+        totalBalance: Double,
+        dueDateText: String,
+        upiLink: String
+    ): String {
+        val preset = resolveCreditSmsPreset(presetId)
+        val billFmt = "$currencySymbol${String.format(Locale.getDefault(), "%.2f", billTotal)}"
+        val creditFmt = "$currencySymbol${String.format(Locale.getDefault(), "%.2f", creditAmount)}"
+        val balFmt = "$currencySymbol${String.format(Locale.getDefault(), "%.2f", totalBalance.coerceAtLeast(0.0))}"
+        val upiBlock = if (autoCreditSmsIncludeUpi && upiLink.isNotBlank()) " Pay UPI: $upiLink" else ""
+        return creditPresetTemplateFor(preset)
+            .replace("{shop}", shopName.trim().ifBlank { "our store" })
+            .replace("{customer}", customerName.trim().ifBlank { "Customer" })
+            .replace("{invoice}", invoiceNo.trim().ifBlank { "Khata Entry" })
+            .replace("{bill_total}", billFmt)
+            .replace("{credit_amount}", creditFmt)
+            .replace("{amount}", creditFmt)
+            .replace("{balance}", balFmt)
+            .replace("{due_date}", dueDateText.ifBlank { "soon" })
+            .replace("{upi_link}", upiBlock)
+            .replace("  ", " ")
+            .trim()
     }
 
     fun renderReminderMessage(
@@ -108,7 +267,26 @@ data class AutomationSettings(
         entry(orgId, KEY_TPL_POLITE, templatePolite.trim().ifBlank { DEFAULT_POLITE_TEMPLATE }, nowMs),
         entry(orgId, KEY_TPL_FIRM, templateFirm.trim().ifBlank { DEFAULT_FIRM_TEMPLATE }, nowMs),
         entry(orgId, KEY_TPL_OVERDUE, templateOverdue.trim().ifBlank { DEFAULT_OVERDUE_TEMPLATE }, nowMs),
-        entry(orgId, KEY_TPL_RECEIPT, templateReceipt.trim().ifBlank { DEFAULT_RECEIPT_TEMPLATE }, nowMs)
+        entry(orgId, KEY_TPL_RECEIPT, templateReceipt.trim().ifBlank { DEFAULT_RECEIPT_TEMPLATE }, nowMs),
+        // Auto-credit SMS
+        entry(orgId, KEY_AUTO_CREDIT_SMS_ENABLED, autoCreditSmsEnabled.toString(), nowMs),
+        entry(orgId, KEY_AUTO_CREDIT_SMS_PARTIAL, autoCreditSmsOnPartial.toString(), nowMs),
+        entry(orgId, KEY_AUTO_CREDIT_SMS_MANUAL, autoCreditSmsManualKhata.toString(), nowMs),
+        entry(orgId, KEY_AUTO_CREDIT_SMS_UPI, autoCreditSmsIncludeUpi.toString(), nowMs),
+        entry(orgId, KEY_AUTO_CREDIT_SMS_MIN_AMT, autoCreditSmsMinAmount.coerceAtLeast(0.0).toString(), nowMs),
+        entry(orgId, KEY_DEFAULT_CREDIT_SMS_PRESET, defaultCreditSmsPreset.id, nowMs),
+        entry(orgId, KEY_TPL_CREDIT_STANDARD, templateCreditStandard.trim().ifBlank { CreditSmsPreset.STANDARD.defaultTemplate }, nowMs),
+        entry(orgId, KEY_TPL_CREDIT_FRIENDLY, templateCreditFriendly.trim().ifBlank { CreditSmsPreset.FRIENDLY.defaultTemplate }, nowMs),
+        entry(orgId, KEY_TPL_CREDIT_FORMAL, templateCreditFormal.trim().ifBlank { CreditSmsPreset.FORMAL.defaultTemplate }, nowMs),
+        entry(orgId, KEY_TPL_CREDIT_HINGLISH, templateCreditHinglish.trim().ifBlank { CreditSmsPreset.HINGLISH.defaultTemplate }, nowMs),
+        entry(orgId, KEY_TPL_CREDIT_CUSTOM, templateCreditCustom.trim().ifBlank { CreditSmsPreset.CUSTOM.defaultTemplate }, nowMs),
+        // Per-feature store defaults
+        entry(orgId, KEY_RECEIPT_FOOTER_NOTE, receiptFooterNote.trim().take(160), nowMs),
+        entry(orgId, KEY_POS_DEFAULT_TAX_INCLUSIVE, posDefaultTaxInclusive.toString(), nowMs),
+        entry(orgId, KEY_POS_LOW_STOCK_THRESHOLD, posLowStockThreshold.coerceIn(0, 9999).toString(), nowMs),
+        entry(orgId, KEY_KHATA_DEFAULT_DUE_DAYS, khataDefaultDueDays.coerceIn(0, 365).toString(), nowMs),
+        entry(orgId, KEY_RESTAURANT_DEFAULT_GUESTS, restaurantDefaultGuests.coerceIn(1, 50).toString(), nowMs),
+        entry(orgId, KEY_NEGATIVE_STOCK_POLICY, negativeStockPolicy.name, nowMs)
     )
 
     private fun entry(orgId: String, key: String, value: String, nowMs: Long) = BusinessSettingEntity(
@@ -134,6 +312,25 @@ data class AutomationSettings(
         const val KEY_TPL_FIRM = "auto_tpl_firm"
         const val KEY_TPL_OVERDUE = "auto_tpl_overdue"
         const val KEY_TPL_RECEIPT = "auto_tpl_receipt"
+
+        const val KEY_AUTO_CREDIT_SMS_ENABLED = "auto_credit_sms_enabled"
+        const val KEY_AUTO_CREDIT_SMS_PARTIAL = "auto_credit_sms_partial"
+        const val KEY_AUTO_CREDIT_SMS_MANUAL = "auto_credit_sms_manual_khata"
+        const val KEY_AUTO_CREDIT_SMS_UPI = "auto_credit_sms_include_upi"
+        const val KEY_AUTO_CREDIT_SMS_MIN_AMT = "auto_credit_sms_min_amount"
+        const val KEY_DEFAULT_CREDIT_SMS_PRESET = "auto_credit_sms_default_preset"
+        const val KEY_TPL_CREDIT_STANDARD = "auto_tpl_credit_standard"
+        const val KEY_TPL_CREDIT_FRIENDLY = "auto_tpl_credit_friendly"
+        const val KEY_TPL_CREDIT_FORMAL = "auto_tpl_credit_formal"
+        const val KEY_TPL_CREDIT_HINGLISH = "auto_tpl_credit_hinglish"
+        const val KEY_TPL_CREDIT_CUSTOM = "auto_tpl_credit_custom"
+
+        const val KEY_RECEIPT_FOOTER_NOTE = "feature_receipt_footer_note"
+        const val KEY_POS_DEFAULT_TAX_INCLUSIVE = "feature_pos_default_tax_inclusive"
+        const val KEY_POS_LOW_STOCK_THRESHOLD = "feature_pos_low_stock_threshold"
+        const val KEY_KHATA_DEFAULT_DUE_DAYS = "feature_khata_default_due_days"
+        const val KEY_RESTAURANT_DEFAULT_GUESTS = "feature_restaurant_default_guests"
+        const val KEY_NEGATIVE_STOCK_POLICY = "feature_negative_stock_policy"
 
         const val DEFAULT_POLITE_TEMPLATE =
             "Hello {customer}, friendly reminder from {shop}: your balance of {amount} is due ({due_date}).{upi_link}\nThank you!"
@@ -164,7 +361,24 @@ data class AutomationSettings(
                 templatePolite = map[KEY_TPL_POLITE].orEmpty().ifBlank { DEFAULT_POLITE_TEMPLATE },
                 templateFirm = map[KEY_TPL_FIRM].orEmpty().ifBlank { DEFAULT_FIRM_TEMPLATE },
                 templateOverdue = map[KEY_TPL_OVERDUE].orEmpty().ifBlank { DEFAULT_OVERDUE_TEMPLATE },
-                templateReceipt = map[KEY_TPL_RECEIPT].orEmpty().ifBlank { DEFAULT_RECEIPT_TEMPLATE }
+                templateReceipt = map[KEY_TPL_RECEIPT].orEmpty().ifBlank { DEFAULT_RECEIPT_TEMPLATE },
+                autoCreditSmsEnabled = map[KEY_AUTO_CREDIT_SMS_ENABLED]?.toBooleanStrictOrNull() ?: false,
+                autoCreditSmsOnPartial = map[KEY_AUTO_CREDIT_SMS_PARTIAL]?.toBooleanStrictOrNull() ?: true,
+                autoCreditSmsManualKhata = map[KEY_AUTO_CREDIT_SMS_MANUAL]?.toBooleanStrictOrNull() ?: true,
+                autoCreditSmsIncludeUpi = map[KEY_AUTO_CREDIT_SMS_UPI]?.toBooleanStrictOrNull() ?: true,
+                autoCreditSmsMinAmount = map[KEY_AUTO_CREDIT_SMS_MIN_AMT]?.toDoubleOrNull()?.coerceAtLeast(0.0) ?: 0.0,
+                defaultCreditSmsPresetId = CreditSmsPreset.fromId(map[KEY_DEFAULT_CREDIT_SMS_PRESET]).id,
+                templateCreditStandard = map[KEY_TPL_CREDIT_STANDARD].orEmpty().ifBlank { CreditSmsPreset.STANDARD.defaultTemplate },
+                templateCreditFriendly = map[KEY_TPL_CREDIT_FRIENDLY].orEmpty().ifBlank { CreditSmsPreset.FRIENDLY.defaultTemplate },
+                templateCreditFormal = map[KEY_TPL_CREDIT_FORMAL].orEmpty().ifBlank { CreditSmsPreset.FORMAL.defaultTemplate },
+                templateCreditHinglish = map[KEY_TPL_CREDIT_HINGLISH].orEmpty().ifBlank { CreditSmsPreset.HINGLISH.defaultTemplate },
+                templateCreditCustom = map[KEY_TPL_CREDIT_CUSTOM].orEmpty().ifBlank { CreditSmsPreset.CUSTOM.defaultTemplate },
+                receiptFooterNote = map[KEY_RECEIPT_FOOTER_NOTE].orEmpty(),
+                posDefaultTaxInclusive = map[KEY_POS_DEFAULT_TAX_INCLUSIVE]?.toBooleanStrictOrNull() ?: false,
+                posLowStockThreshold = map[KEY_POS_LOW_STOCK_THRESHOLD]?.toIntOrNull()?.coerceIn(0, 9999) ?: 5,
+                khataDefaultDueDays = map[KEY_KHATA_DEFAULT_DUE_DAYS]?.toIntOrNull()?.coerceIn(0, 365) ?: 15,
+                restaurantDefaultGuests = map[KEY_RESTAURANT_DEFAULT_GUESTS]?.toIntOrNull()?.coerceIn(1, 50) ?: 2,
+                negativeStockPolicy = NegativeStockPolicy.fromRaw(map[KEY_NEGATIVE_STOCK_POLICY])
             )
         }
     }

@@ -187,6 +187,7 @@ data class StockMovementEntity(
     indices = [
         Index(value = ["org_id", "po_number"], unique = true),
         Index(value = ["org_id", "supplier_id"]),
+        Index(value = ["org_id", "docstatus", "created_at_ms"]),
         Index(value = ["org_id", "created_at_ms"])
     ]
 )
@@ -202,6 +203,9 @@ data class PurchaseOrderEntity(
     @ColumnInfo(name = "paid_amount") val paidAmount: Double = 0.0,
     val notes: String = "",
     @ColumnInfo(name = "created_by") val createdBy: String,
+    val docstatus: Int = 1, // 0 = DRAFT, 1 = SUBMITTED, 2 = CANCELLED
+    @ColumnInfo(name = "amended_from") val amendedFrom: String = "",
+    @ColumnInfo(name = "amendment_seq") val amendmentSeq: Int = 0,
     @ColumnInfo(name = "created_at_ms") val createdAtMs: Long,
     @ColumnInfo(name = "updated_at_ms") val updatedAtMs: Long
 )
@@ -227,7 +231,10 @@ data class PurchaseOrderItemEntity(
     @ColumnInfo(name = "received_qty") val receivedQty: Double = 0.0,
     @ColumnInfo(name = "unit_cost") val unitCost: Double,
     @ColumnInfo(name = "batch_number") val batchNumber: String = "",
-    @ColumnInfo(name = "expiry_date_ms") val expiryDateMs: Long = 0L
+    @ColumnInfo(name = "expiry_date_ms") val expiryDateMs: Long = 0L,
+    val uom: String = "",
+    @ColumnInfo(name = "conversion_factor") val conversionFactor: Double = 1.0,
+    @ColumnInfo(name = "stock_qty") val stockQty: Double = orderedQty
 )
 
 /**

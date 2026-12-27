@@ -63,8 +63,8 @@ class Phase8RegressionAndMigrationTest {
         val helper = FrameworkSQLiteOpenHelperFactory().create(config)
         val sqlite = helper.writableDatabase
 
-        // Apply every explicit migration sequentially in order (v1 -> v11)
-        assertEquals(10, RetailCoreDatabase.ALL_MIGRATIONS.size)
+        // Apply every explicit migration sequentially in order (v1 -> v13)
+        assertEquals(12, RetailCoreDatabase.ALL_MIGRATIONS.size)
         for (migration in RetailCoreDatabase.ALL_MIGRATIONS) {
             migration.migrate(sqlite)
         }
@@ -75,6 +75,8 @@ class Phase8RegressionAndMigrationTest {
         }
         assertTrue(customerCols.contains("photo_path"))
         assertTrue(customerCols.contains("overdue_charge_enabled"))
+        assertTrue(customerCols.contains("auto_credit_sms_enabled"))
+        assertTrue(customerCols.contains("credit_sms_preset_id"))
 
         val reminderCols = mutableSetOf<String>()
         sqlite.query("PRAGMA table_info(`credit_reminders`)").use { c ->
@@ -123,7 +125,9 @@ class Phase8RegressionAndMigrationTest {
             "restaurant_tables", "dining_orders", "kot_tickets", "kot_items",
             "modifier_groups", "modifier_options", "product_meta",
             // Product Variants & Weight (v10)
-            "product_variants"
+            "product_variants",
+            // ERPNext-inspired Pricing Rules & UOM Conversions (v13)
+            "pricing_rules", "product_uom_conversions"
         )
         for (tbl in requiredTables) {
             assertTrue("Missing migrated table: $tbl", tbl in tableNames)
@@ -135,6 +139,40 @@ class Phase8RegressionAndMigrationTest {
         }
         assertTrue(productCols.contains("sell_by_weight"))
         assertTrue(productCols.contains("has_variants"))
+
+        val saleCols = mutableSetOf<String>()
+        sqlite.query("PRAGMA table_info(`sales`)").use { c ->
+            while (c.moveToNext()) saleCols.add(c.getString(1))
+        }
+        assertTrue(saleCols.contains("docstatus"))
+        assertTrue(saleCols.contains("amended_from"))
+        assertTrue(saleCols.contains("amendment_seq"))
+        assertTrue(saleCols.contains("applied_pricing_rule_summary"))
+
+        val saleItemCols = mutableSetOf<String>()
+        sqlite.query("PRAGMA table_info(`sale_items`)").use { c ->
+            while (c.moveToNext()) saleItemCols.add(c.getString(1))
+        }
+        assertTrue(saleItemCols.contains("conversion_factor"))
+        assertTrue(saleItemCols.contains("stock_qty"))
+        assertTrue(saleItemCols.contains("applied_rule_id"))
+        assertTrue(saleItemCols.contains("is_free_item"))
+
+        val poCols = mutableSetOf<String>()
+        sqlite.query("PRAGMA table_info(`purchase_orders`)").use { c ->
+            while (c.moveToNext()) poCols.add(c.getString(1))
+        }
+        assertTrue(poCols.contains("docstatus"))
+        assertTrue(poCols.contains("amended_from"))
+        assertTrue(poCols.contains("amendment_seq"))
+
+        val poItemCols = mutableSetOf<String>()
+        sqlite.query("PRAGMA table_info(`purchase_order_items`)").use { c ->
+            while (c.moveToNext()) poItemCols.add(c.getString(1))
+        }
+        assertTrue(poItemCols.contains("uom"))
+        assertTrue(poItemCols.contains("conversion_factor"))
+        assertTrue(poItemCols.contains("stock_qty"))
 
         helper.close()
         SQLiteDatabase.deleteDatabase(ctx.getDatabasePath(dbName))

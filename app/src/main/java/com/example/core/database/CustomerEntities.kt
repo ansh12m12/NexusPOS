@@ -30,6 +30,8 @@ data class CustomerEntity(
     @ColumnInfo(name = "reminder_consent") val reminderConsent: Boolean = true,
     @ColumnInfo(name = "photo_path") val photoPath: String = "",
     @ColumnInfo(name = "overdue_charge_enabled") val overdueChargeEnabled: Boolean = true,
+    @ColumnInfo(name = "auto_credit_sms_enabled") val autoCreditSmsEnabled: Boolean = true,
+    @ColumnInfo(name = "credit_sms_preset_id") val creditSmsPresetId: String = "", // "" = store default
     val notes: String = "",
     val status: String = "ACTIVE", // ACTIVE, ARCHIVED
     @ColumnInfo(name = "created_at_ms") val createdAtMs: Long,

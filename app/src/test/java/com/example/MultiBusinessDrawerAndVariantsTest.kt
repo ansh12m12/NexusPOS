@@ -384,12 +384,12 @@ class MultiBusinessDrawerAndVariantsTest {
         }
 
         composeRule.onNodeWithTag("more_side_drawer").assertIsDisplayed()
-        composeRule.onNodeWithTag("drawer_restaurant_item").assertIsDisplayed()
-        composeRule.onNodeWithTag("drawer_suppliers_item").assertIsDisplayed()
-        composeRule.onNodeWithTag("drawer_finance_item").assertIsDisplayed()
-        composeRule.onNodeWithTag("drawer_settings_item").assertIsDisplayed()
+        composeRule.onNodeWithTag("drawer_restaurant_item").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("drawer_suppliers_item").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("drawer_finance_item").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("drawer_settings_item").performScrollTo().assertIsDisplayed()
 
-        composeRule.onNodeWithTag("drawer_suppliers_item").performClick()
+        composeRule.onNodeWithTag("drawer_suppliers_item").performScrollTo().performClick()
         assertTrue(openedSuppliers)
         assertTrue(dismissed)
 

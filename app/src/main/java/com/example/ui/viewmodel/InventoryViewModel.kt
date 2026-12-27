@@ -16,11 +16,13 @@ import com.example.core.database.PurchaseOrderItemEntity
 import com.example.core.database.StockMovementEntity
 import com.example.core.database.SupplierEntity
 import com.example.core.database.SupplierLedgerEntity
+import com.example.core.domain.UomLookupIndex
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -35,7 +37,13 @@ class InventoryViewModel(
 
     val variantsByProductId: StateFlow<Map<String, List<ProductVariantEntity>>> = repo.observeAllVariants(orgId)
         .map { list -> list.groupBy { it.productId } }
+        .distinctUntilChanged()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyMap())
+
+    val uomIndex: StateFlow<UomLookupIndex> = repo.observeAllUoms(orgId)
+        .distinctUntilChanged()
+        .map { UomLookupIndex(it) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), UomLookupIndex.EMPTY)
 
     val oversoldProducts: StateFlow<List<ProductEntity>> = products
         .map { list -> list.filter { it.stockQty < 0.0 } }
@@ -172,11 +180,30 @@ class InventoryViewModel(
         }
     }
 
+    fun submitDraftPurchaseOrder(branchId: String, actor: EmployeeEntity, po: PurchaseOrderEntity) {
+        viewModelScope.launch {
+            repo.submitDraftPurchaseOrder(orgId, branchId, actor, po.id)
+                .onSuccess { _message.value = "Submitted ${po.poNumber}" }
+                .onFailure { _message.value = it.message ?: "Failed to submit PO" }
+        }
+    }
+
     fun cancelPurchaseOrder(branchId: String, actor: EmployeeEntity, po: PurchaseOrderEntity, reason: String = "Cancelled by user") {
         viewModelScope.launch {
             repo.cancelPurchaseOrder(orgId, branchId, actor, po.id, reason)
                 .onSuccess { _message.value = "Cancelled ${po.poNumber}" }
                 .onFailure { _message.value = it.message ?: "Failed to cancel PO" }
+        }
+    }
+
+    fun amendPurchaseOrder(branchId: String, actor: EmployeeEntity, po: PurchaseOrderEntity, onAmended: (PurchaseOrderEntity) -> Unit = {}) {
+        viewModelScope.launch {
+            repo.amendPurchaseOrder(orgId, branchId, actor, po.id)
+                .onSuccess { amended ->
+                    _message.value = "Amended ${po.poNumber} → ${amended.poNumber} (Draft)"
+                    onAmended(amended)
+                }
+                .onFailure { _message.value = it.message ?: "Failed to amend PO" }
         }
     }
 

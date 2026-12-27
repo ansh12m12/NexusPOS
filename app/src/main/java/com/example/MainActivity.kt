@@ -148,7 +148,7 @@ private enum class AppTab(
 }
 
 private enum class MoreSubScreen {
-    FEATURES, SUPPLIERS, RESTAURANT, SETTINGS, AUDIT, STAFF, LOYALTY, FINANCE, OPERATIONS, HELP, ERROR_LOGS
+    FEATURES, SUPPLIERS, RESTAURANT, SETTINGS, AUDIT, STAFF, LOYALTY, FINANCE, OPERATIONS, HELP, ERROR_LOGS, PRICING_RULES
 }
 
 class MainActivity : ComponentActivity() {
@@ -423,6 +423,19 @@ private fun AuthenticatedRetailCoreShell(
     )
     val loyaltyToday by loyaltyVm.todaySummary.collectAsStateWithLifecycle()
 
+    val pricingRulesVm: com.example.ui.viewmodel.PricingRulesViewModel = viewModel(
+        key = "prule_${vm.ownerUid}_${currentOrg.id}",
+        factory = viewModelFactory {
+            initializer {
+                com.example.ui.viewmodel.PricingRulesViewModel(
+                    rulesRepo = app.container.pricingRulesRepository,
+                    invRepo = app.container.inventoryRepository,
+                    orgId = currentOrg.id
+                )
+            }
+        }
+    )
+
     val posVm: PosViewModel = viewModel(
         key = "pos_${vm.ownerUid}_${currentOrg.id}",
         factory = viewModelFactory {
@@ -432,13 +445,20 @@ private fun AuthenticatedRetailCoreShell(
                     invRepo = app.container.inventoryRepository,
                     custRepo = app.container.customerRepository,
                     orgId = currentOrg.id,
-                    loyaltyRepo = app.container.loyaltyRepository
+                    loyaltyRepo = app.container.loyaltyRepository,
+                    pricingRulesRepo = app.container.pricingRulesRepository
                 )
             }
         }
     )
     val todaySales by posVm.todaySummary.collectAsStateWithLifecycle()
     val todayPaymentSplits by posVm.todayPaymentSplits.collectAsStateWithLifecycle()
+    val posCartLines by posVm.cartLines.collectAsStateWithLifecycle()
+    LaunchedEffect(automationSettings.posDefaultTaxInclusive, posCartLines.isEmpty()) {
+        if (posCartLines.isEmpty()) {
+            posVm.setTaxInclusive(automationSettings.posDefaultTaxInclusive)
+        }
+    }
 
     val activeBranchId = branch?.id ?: "default_branch"
     val financeVm: FinanceViewModel = viewModel(
@@ -772,7 +792,32 @@ private fun AuthenticatedRetailCoreShell(
                                     }
                                 },
                                 automationSettings = automationSettings,
-                                onOpenSettings = { overlaySubScreen = MoreSubScreen.SETTINGS }
+                                onOpenSettings = { overlaySubScreen = MoreSubScreen.SETTINGS },
+                                onAutoCreditSms = { customer, invoiceNo, billTotal, creditAmount, previousBalance ->
+                                    scope.launch {
+                                        com.example.core.automation.CreditSmsDispatcher.maybeDispatchAfterCreditPurchase(
+                                            context = context,
+                                            org = currentOrg,
+                                            customer = customer,
+                                            settings = automationSettings,
+                                            invoiceNo = invoiceNo,
+                                            billTotal = billTotal,
+                                            creditAmount = creditAmount,
+                                            newTotalBalance = previousBalance + creditAmount,
+                                            isManualKhataEntry = false,
+                                            onLogReminder = { c, amt, msg, ch, upi, st, err ->
+                                                customerVm.recordReminderEntry(c, amt, msg, ch, upi, st, err)?.id
+                                            },
+                                            onUpdateStatus = { id, st, err ->
+                                                customerVm.updateReminderStatusDetailed(id, st, err)
+                                            },
+                                            onShowMessage = { msg ->
+                                                AppErrorLogger.logIfFailureMessage(msg, source = "AUTO_SMS")
+                                                scope.launch { snackbarHostState.showSnackbar(msg) }
+                                            }
+                                        )
+                                    }
+                                }
                             )
                             AppTab.CUSTOMERS -> CustomersHubScreen(
                                 vm = customerVm,
@@ -977,10 +1022,22 @@ private fun AuthenticatedRetailCoreShell(
                                 overlaySubScreen = MoreSubScreen.OPERATIONS
                             },
                             onOpenLoyalty = { overlaySubScreen = MoreSubScreen.LOYALTY },
+                            onOpenPricingRules = { overlaySubScreen = MoreSubScreen.PRICING_RULES },
                             onOpenHelp = { overlaySubScreen = MoreSubScreen.HELP },
                             onOpenErrorLogs = { overlaySubScreen = MoreSubScreen.ERROR_LOGS },
                             onLockCounter = { vm.lockCounter() },
                             onSignOut = { onSignOutGoogle() },
+                            onBack = { overlaySubScreen = null }
+                        )
+                        MoreSubScreen.PRICING_RULES -> com.example.ui.screens.PricingRulesScreen(
+                            vm = pricingRulesVm,
+                            org = currentOrg,
+                            branch = branch,
+                            actor = currentStaff,
+                            onShowMessage = { msg ->
+                                AppErrorLogger.logIfFailureMessage(msg, source = "PRICING_RULES")
+                                scope.launch { snackbarHostState.showSnackbar(msg) }
+                            },
                             onBack = { overlaySubScreen = null }
                         )
                         MoreSubScreen.AUDIT -> AuditLogScreen(
@@ -1005,10 +1062,30 @@ private fun AuthenticatedRetailCoreShell(
         MoreSideDrawerOverlay(
             visible = isMoreDrawerOpen,
             featureFlags = featureFlags,
-            activeItemKey = overlaySubScreen?.name.orEmpty(),
+            activeItemKey = overlaySubScreen?.name ?: currentTab.name,
             pinnedDockIds = pinnedDockIdSet,
             useRailAnchor = useRail,
             onDismiss = { isMoreDrawerOpen = false },
+            onOpenHome = {
+                isMoreDrawerOpen = false
+                overlaySubScreen = null
+                currentTab = AppTab.HOME
+            },
+            onOpenPos = {
+                isMoreDrawerOpen = false
+                overlaySubScreen = null
+                currentTab = AppTab.POS
+            },
+            onOpenStock = {
+                isMoreDrawerOpen = false
+                overlaySubScreen = null
+                currentTab = AppTab.STOCK
+            },
+            onOpenCustomers = {
+                isMoreDrawerOpen = false
+                overlaySubScreen = null
+                currentTab = AppTab.CUSTOMERS
+            },
             onOpenRestaurant = {
                 isMoreDrawerOpen = false
                 overlaySubScreen = MoreSubScreen.RESTAURANT
@@ -1021,6 +1098,10 @@ private fun AuthenticatedRetailCoreShell(
                 isMoreDrawerOpen = false
                 financeInitialTab = 0
                 overlaySubScreen = MoreSubScreen.FINANCE
+            },
+            onOpenLoyalty = {
+                isMoreDrawerOpen = false
+                overlaySubScreen = MoreSubScreen.LOYALTY
             },
             onOpenSettings = {
                 isMoreDrawerOpen = false

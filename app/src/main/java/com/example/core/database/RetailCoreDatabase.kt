@@ -48,9 +48,11 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         ModifierGroupEntity::class,
         ModifierOptionEntity::class,
         ProductMetaEntity::class,
-        ProductVariantEntity::class
+        ProductVariantEntity::class,
+        PricingRuleEntity::class,
+        ProductUomConversionEntity::class
     ],
-    version = 11,
+    version = 13,
     exportSchema = false
 )
 abstract class RetailCoreDatabase : RoomDatabase() {
@@ -98,6 +100,10 @@ abstract class RetailCoreDatabase : RoomDatabase() {
     abstract fun diningOrderDao(): DiningOrderDao
     abstract fun kotDao(): KotDao
     abstract fun modifierDao(): ModifierDao
+
+    // ERPNext-inspired lifecycle, UOM & pricing rules DAOs
+    abstract fun pricingRuleDao(): PricingRuleDao
+    abstract fun productUomDao(): ProductUomDao
 
     companion object {
         const val DATABASE_NAME = "retailcore_pos.db"
@@ -885,8 +891,112 @@ abstract class RetailCoreDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_11_12 = object : Migration(11, 12) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `customers` ADD COLUMN `auto_credit_sms_enabled` INTEGER NOT NULL DEFAULT 1")
+                db.execSQL("ALTER TABLE `customers` ADD COLUMN `credit_sms_preset_id` TEXT NOT NULL DEFAULT ''")
+            }
+        }
+
+        val MIGRATION_12_13 = object : Migration(12, 13) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                // Document lifecycle & amendment links on sales
+                db.execSQL("ALTER TABLE `sales` ADD COLUMN `docstatus` INTEGER NOT NULL DEFAULT 1")
+                db.execSQL("ALTER TABLE `sales` ADD COLUMN `amended_from` TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE `sales` ADD COLUMN `amendment_seq` INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE `sales` ADD COLUMN `applied_pricing_rule_summary` TEXT NOT NULL DEFAULT ''")
+                db.execSQL("""
+                    UPDATE `sales`
+                    SET `docstatus` = CASE
+                        WHEN `status` IN ('VOIDED', 'CANCELLED') THEN 2
+                        WHEN `status` = 'OPEN' AND `doc_type` != 'INVOICE' THEN 0
+                        ELSE 1
+                    END
+                """.trimIndent())
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_sales_org_id_docstatus_created_at_ms` ON `sales` (`org_id`, `docstatus`, `created_at_ms`)")
+
+                // UOM conversion & pricing rule snapshots on sale_items
+                db.execSQL("ALTER TABLE `sale_items` ADD COLUMN `conversion_factor` REAL NOT NULL DEFAULT 1.0")
+                db.execSQL("ALTER TABLE `sale_items` ADD COLUMN `stock_qty` REAL NOT NULL DEFAULT 0.0")
+                db.execSQL("UPDATE `sale_items` SET `stock_qty` = `qty`")
+                db.execSQL("ALTER TABLE `sale_items` ADD COLUMN `applied_rule_id` TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE `sale_items` ADD COLUMN `applied_rule_title` TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE `sale_items` ADD COLUMN `is_free_item` INTEGER NOT NULL DEFAULT 0")
+
+                // Document lifecycle & amendment links on purchase_orders
+                db.execSQL("ALTER TABLE `purchase_orders` ADD COLUMN `docstatus` INTEGER NOT NULL DEFAULT 1")
+                db.execSQL("ALTER TABLE `purchase_orders` ADD COLUMN `amended_from` TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE `purchase_orders` ADD COLUMN `amendment_seq` INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("""
+                    UPDATE `purchase_orders`
+                    SET `docstatus` = CASE
+                        WHEN `status` = 'CANCELLED' THEN 2
+                        WHEN `status` = 'DRAFT' THEN 0
+                        ELSE 1
+                    END
+                """.trimIndent())
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_purchase_orders_org_id_docstatus_created_at_ms` ON `purchase_orders` (`org_id`, `docstatus`, `created_at_ms`)")
+
+                // UOM conversion snapshots on purchase_order_items
+                db.execSQL("ALTER TABLE `purchase_order_items` ADD COLUMN `uom` TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE `purchase_order_items` ADD COLUMN `conversion_factor` REAL NOT NULL DEFAULT 1.0")
+                db.execSQL("ALTER TABLE `purchase_order_items` ADD COLUMN `stock_qty` REAL NOT NULL DEFAULT 0.0")
+                db.execSQL("UPDATE `purchase_order_items` SET `stock_qty` = `ordered_qty`")
+
+                // Dynamic pricing rules table
+                db.execSQL("""
+                    CREATE TABLE IF NOT EXISTS `pricing_rules` (
+                        `id` TEXT NOT NULL,
+                        `org_id` TEXT NOT NULL,
+                        `title` TEXT NOT NULL,
+                        `active` INTEGER NOT NULL,
+                        `priority` INTEGER NOT NULL,
+                        `apply_on` TEXT NOT NULL,
+                        `target_ref_id` TEXT NOT NULL,
+                        `target_ref_label` TEXT NOT NULL,
+                        `customer_segment` TEXT NOT NULL,
+                        `min_qty` REAL NOT NULL,
+                        `min_amount` REAL NOT NULL,
+                        `valid_from_ms` INTEGER NOT NULL,
+                        `valid_to_ms` INTEGER NOT NULL,
+                        `rule_type` TEXT NOT NULL,
+                        `discount_value` REAL NOT NULL,
+                        `free_product_id` TEXT NOT NULL,
+                        `free_qty` REAL NOT NULL,
+                        `allow_stacking` INTEGER NOT NULL,
+                        `created_at_ms` INTEGER NOT NULL,
+                        `updated_at_ms` INTEGER NOT NULL,
+                        PRIMARY KEY(`id`)
+                    )
+                """.trimIndent())
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_pricing_rules_org_id_active_priority` ON `pricing_rules` (`org_id`, `active`, `priority`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_pricing_rules_org_id_apply_on_target_ref_id` ON `pricing_rules` (`org_id`, `apply_on`, `target_ref_id`)")
+
+                // Product UOM conversions table
+                db.execSQL("""
+                    CREATE TABLE IF NOT EXISTS `product_uom_conversions` (
+                        `id` TEXT NOT NULL,
+                        `org_id` TEXT NOT NULL,
+                        `product_id` TEXT NOT NULL,
+                        `uom` TEXT NOT NULL,
+                        `conversion_factor` REAL NOT NULL,
+                        `default_selling_price` REAL NOT NULL,
+                        `default_purchase_price` REAL NOT NULL,
+                        `barcode` TEXT NOT NULL,
+                        `created_at_ms` INTEGER NOT NULL,
+                        `updated_at_ms` INTEGER NOT NULL,
+                        PRIMARY KEY(`id`),
+                        FOREIGN KEY(`product_id`) REFERENCES `products`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE
+                    )
+                """.trimIndent())
+                db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS `index_product_uom_conversions_product_id_uom` ON `product_uom_conversions` (`product_id`, `uom`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_product_uom_conversions_org_id_barcode` ON `product_uom_conversions` (`org_id`, `barcode`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_product_uom_conversions_org_id_product_id` ON `product_uom_conversions` (`org_id`, `product_id`)")
+            }
+        }
+
         val ALL_MIGRATIONS: Array<Migration> = arrayOf(
-            MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11
+            MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13
         )
 
         fun build(context: Context): RetailCoreDatabase =

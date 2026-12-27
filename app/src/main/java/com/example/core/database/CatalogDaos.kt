@@ -35,6 +35,9 @@ interface ProductDao {
     @Query("SELECT * FROM products WHERE id = :productId LIMIT 1")
     suspend fun getById(productId: String): ProductEntity?
 
+    @Query("SELECT * FROM products WHERE id IN (:productIds)")
+    suspend fun getByIds(productIds: List<String>): List<ProductEntity>
+
     @Query("SELECT * FROM products WHERE org_id = :orgId AND (barcode = :code OR sku = :code) AND status = 'ACTIVE' LIMIT 1")
     suspend fun findByBarcodeOrSku(orgId: String, code: String): ProductEntity?
 
@@ -102,6 +105,9 @@ interface ProductVariantDao {
 
     @Query("SELECT * FROM product_variants WHERE id = :variantId LIMIT 1")
     suspend fun getById(variantId: String): ProductVariantEntity?
+
+    @Query("SELECT * FROM product_variants WHERE id IN (:variantIds)")
+    suspend fun getByIds(variantIds: List<String>): List<ProductVariantEntity>
 
     @Query("SELECT * FROM product_variants WHERE org_id = :orgId AND active = 1 AND ((barcode != '' AND UPPER(barcode) = UPPER(:code)) OR (sku != '' AND UPPER(sku) = UPPER(:code))) LIMIT 1")
     suspend fun findByBarcodeOrSku(orgId: String, code: String): ProductVariantEntity?
@@ -207,6 +213,15 @@ interface PurchaseOrderDao {
 
     @Query("UPDATE purchase_orders SET status = :status, updated_at_ms = :updatedAtMs WHERE id = :poId")
     suspend fun updateStatus(poId: String, status: String, updatedAtMs: Long)
+
+    @Query("UPDATE purchase_orders SET status = :status, docstatus = :docstatus, updated_at_ms = :updatedAtMs WHERE id = :poId")
+    suspend fun updateLifecycleStatus(poId: String, status: String, docstatus: Int, updatedAtMs: Long)
+
+    @Query("SELECT * FROM purchase_orders WHERE amended_from = :originalPoId ORDER BY created_at_ms DESC LIMIT 1")
+    suspend fun findAmendmentOf(originalPoId: String): PurchaseOrderEntity?
+
+    @Query("SELECT * FROM purchase_orders WHERE org_id = :orgId AND po_number = :poNumber LIMIT 1")
+    suspend fun existsByPoNumber(orgId: String, poNumber: String): PurchaseOrderEntity?
 
     @Query("UPDATE purchase_orders SET paid_amount = paid_amount + :amount, updated_at_ms = :updatedAtMs WHERE id = :poId")
     suspend fun addPaidAmount(poId: String, amount: Double, updatedAtMs: Long)

@@ -61,11 +61,14 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import com.example.core.data.ProductInput
+import com.example.core.data.ProductUomDraft
 import com.example.core.data.ProductVariantDraft
 import com.example.core.data.WeightUnitHelper
 import com.example.core.database.ProductEntity
+import com.example.core.database.ProductUomConversionEntity
 import com.example.core.database.ProductVariantEntity
 import com.example.core.database.SupplierEntity
+import com.example.core.domain.UomConversionHelper
 import com.example.core.datastore.AppPreferences
 import com.example.core.datastore.ProductFormDraft
 import com.example.core.hardware.BarcodeScannerDialog
@@ -98,7 +101,8 @@ fun ProductEditorDialog(
     existingProducts: List<ProductEntity> = emptyList(),
     orgId: String = "",
     currencySymbol: String = "₹",
-    existingVariants: List<ProductVariantEntity> = emptyList()
+    existingVariants: List<ProductVariantEntity> = emptyList(),
+    existingUoms: List<ProductUomConversionEntity> = emptyList()
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -164,6 +168,34 @@ fun ProductEditorDialog(
                         stockQty = WeightUnitHelper.formatQty(v.stockQty),
                         minStock = WeightUnitHelper.formatQty(v.minStock),
                         unit = v.unit
+                    )
+                )
+            }
+        }
+    }
+
+    data class EditableUomRow(
+        val key: String,
+        val id: String? = null,
+        val uom: String = "",
+        val factor: String = "",
+        val sellingPrice: String = "",
+        val purchasePrice: String = "",
+        val barcode: String = ""
+    )
+
+    val uomRows = remember(existing?.id, existingUoms) {
+        mutableStateListOf<EditableUomRow>().apply {
+            existingUoms.forEach { u ->
+                add(
+                    EditableUomRow(
+                        key = u.id,
+                        id = u.id,
+                        uom = u.uom,
+                        factor = WeightUnitHelper.formatQty(u.conversionFactor),
+                        sellingPrice = if (u.defaultSellingPrice > 0.0) WeightUnitHelper.formatQty(u.defaultSellingPrice) else "",
+                        purchasePrice = if (u.defaultPurchasePrice > 0.0) WeightUnitHelper.formatQty(u.defaultPurchasePrice) else "",
+                        barcode = u.barcode
                     )
                 )
             }
@@ -350,6 +382,27 @@ fun ProductEditorDialog(
                             unit = row.unit.trim().ifBlank { unit }
                         )
                     }
+                val uomDrafts = mutableListOf<ProductUomDraft>()
+                for (row in uomRows) {
+                    val cleanUom = row.uom.trim().uppercase()
+                    if (cleanUom.isEmpty()) continue
+                    val factorVal = row.factor.toDoubleOrNull() ?: 0.0
+                    val uomErr = UomConversionHelper.validateConversionFactor(cleanUom, factorVal, unit)
+                    if (uomErr != null) {
+                        error = uomErr
+                        return
+                    }
+                    uomDrafts.add(
+                        ProductUomDraft(
+                            id = row.id,
+                            uom = cleanUom,
+                            conversionFactor = factorVal,
+                            defaultSellingPrice = row.sellingPrice.toDoubleOrNull() ?: 0.0,
+                            defaultPurchasePrice = row.purchasePrice.toDoubleOrNull() ?: 0.0,
+                            barcode = row.barcode.trim()
+                        )
+                    )
+                }
                 onSave(
                     ProductInput(
                         existingId = existing?.id,
@@ -376,7 +429,8 @@ fun ProductEditorDialog(
                         serialNumber = "",
                         variantSummary = variantSummary,
                         sellByWeight = sellByWeight || WeightUnitHelper.isWeightOrVolumeUnit(unit),
-                        variants = variantDrafts
+                        variants = variantDrafts,
+                        uoms = uomDrafts
                     )
                 )
             }
@@ -767,6 +821,128 @@ fun ProductEditorDialog(
                         modifier = Modifier.weight(1f)
                     )
                 }
+            }
+        }
+
+        // Section 4b: Multi-Unit (UOM) Conversions
+        FormSectionCard(
+            icon = Icons.Rounded.Scale,
+            title = "Units & Conversions (UOM)",
+            subtitle = "Sell or purchase in alternate packs — stock always updates in $unit"
+        ) {
+            Row(
+                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                val presets = listOf("PACK" to "6", "DOZEN" to "12", "BOX" to "12", "CASE" to "24")
+                presets.forEach { (uName, mult) ->
+                    FilterChip(
+                        selected = false,
+                        enabled = !uName.equals(unit, ignoreCase = true),
+                        onClick = {
+                            if (uomRows.none { it.uom.equals(uName, ignoreCase = true) }) {
+                                uomRows.add(
+                                    EditableUomRow(
+                                        key = "uom_preset_${System.nanoTime()}",
+                                        uom = uName,
+                                        factor = mult
+                                    )
+                                )
+                            }
+                        },
+                        label = { Text("$uName = $mult $unit") }
+                    )
+                }
+            }
+            uomRows.forEachIndexed { idx, row ->
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            NexusTextField(
+                                value = row.uom,
+                                onValueChange = { uomRows[idx] = row.copy(uom = it.uppercase().take(12)); error = null },
+                                label = "Unit *",
+                                infoText = "Alternate unit name (e.g. BOX, PACK, CASE).",
+                                infoExample = "BOX",
+                                inputTestTag = "uom_name_input_$idx",
+                                modifier = Modifier.weight(1f)
+                            )
+                            NexusTextField(
+                                value = row.factor,
+                                onValueChange = { uomRows[idx] = row.copy(factor = it); error = null },
+                                label = "× $unit *",
+                                infoText = "How many base $unit equal 1 ${row.uom.ifBlank { "unit" }}.",
+                                infoExample = "12",
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                                inputTestTag = "uom_factor_input_$idx",
+                                modifier = Modifier.weight(1f)
+                            )
+                            IconButton(
+                                onClick = { uomRows.removeAt(idx) },
+                                modifier = Modifier.testTag("remove_uom_button_$idx")
+                            ) {
+                                Icon(
+                                    Icons.Rounded.DeleteOutline,
+                                    contentDescription = "Remove unit conversion",
+                                    tint = MaterialTheme.colorScheme.error
+                                )
+                            }
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                            NexusTextField(
+                                value = row.sellingPrice,
+                                onValueChange = { uomRows[idx] = row.copy(sellingPrice = it) },
+                                label = "Price ($currencySymbol, opt.)",
+                                infoText = "Leave blank to auto-calculate base price × factor.",
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                                modifier = Modifier.weight(1f)
+                            )
+                            NexusTextField(
+                                value = row.barcode,
+                                onValueChange = { uomRows[idx] = row.copy(barcode = it.take(32)) },
+                                label = "Pack Barcode",
+                                infoText = "Scan this barcode at POS to instantly add 1 ${row.uom.ifBlank { "pack" }}.",
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                        val factorPreview = row.factor.toDoubleOrNull() ?: 0.0
+                        if (row.uom.isNotBlank() && factorPreview > 0.0) {
+                            val autoPrice = sellParsed?.let {
+                                UomConversionHelper.effectivePrice(it, factorPreview, row.sellingPrice.toDoubleOrNull() ?: 0.0)
+                            }
+                            Text(
+                                text = "1 ${row.uom} = ${WeightUnitHelper.formatQty(factorPreview)} $unit" +
+                                    (if (autoPrice != null) " · $currencySymbol${String.format(Locale.getDefault(), "%.2f", autoPrice)}/${row.uom}" else ""),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                    }
+                }
+            }
+            OutlinedButton(
+                onClick = {
+                    uomRows.add(EditableUomRow(key = "uom_new_${System.nanoTime()}"))
+                },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("add_uom_button")
+            ) {
+                Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("Add Alternate Unit")
             }
         }
 

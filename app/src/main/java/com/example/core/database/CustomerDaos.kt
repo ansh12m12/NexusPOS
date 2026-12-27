@@ -50,6 +50,18 @@ interface CustomerDao {
 
     @Query("UPDATE customers SET overdue_charge_enabled = :enabled, updated_at_ms = :updatedAtMs WHERE id = :customerId")
     suspend fun updateOverdueChargeEnabled(customerId: String, enabled: Boolean, updatedAtMs: Long)
+
+    @Query("UPDATE customers SET auto_credit_sms_enabled = :enabled, credit_sms_preset_id = :presetId, updated_at_ms = :updatedAtMs WHERE id = :customerId")
+    suspend fun updateCreditSmsPrefs(customerId: String, enabled: Boolean, presetId: String, updatedAtMs: Long)
+
+    @Query("UPDATE customers SET auto_credit_sms_enabled = :enabled, updated_at_ms = :updatedAtMs WHERE id IN (:customerIds)")
+    suspend fun batchUpdateAutoCreditSms(customerIds: List<String>, enabled: Boolean, updatedAtMs: Long)
+
+    @Query("UPDATE customers SET credit_sms_preset_id = :presetId, updated_at_ms = :updatedAtMs WHERE id IN (:customerIds)")
+    suspend fun batchUpdateCreditSmsPreset(customerIds: List<String>, presetId: String, updatedAtMs: Long)
+
+    @Query("UPDATE customers SET auto_credit_sms_enabled = :enabled, updated_at_ms = :updatedAtMs WHERE org_id = :orgId AND status = 'ACTIVE'")
+    suspend fun setAutoCreditSmsForAll(orgId: String, enabled: Boolean, updatedAtMs: Long)
 }
 
 @Dao

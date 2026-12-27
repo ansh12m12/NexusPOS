@@ -12,6 +12,15 @@ import com.example.core.database.SaleItemEntity
 import com.example.core.database.SalePaymentEntity
 import com.example.core.database.StockMovementEntity
 import com.example.core.database.TodaySalesSummary
+import com.example.core.config.NegativeStockPolicy
+import com.example.core.domain.DocStatus
+import com.example.core.domain.DocumentLifecycleController
+import com.example.core.domain.NegativeStockCheckResult
+import com.example.core.domain.NegativeStockGuard
+import com.example.core.domain.StockDemandItem
+import com.example.core.domain.StockShortfall
+import com.example.core.domain.UomConversionHelper
+import com.example.core.domain.ValidationOutcome
 import com.example.core.security.EmployeeRole
 import com.example.core.security.Permission
 import com.example.core.security.RbacPolicy
@@ -23,6 +32,12 @@ import java.util.Calendar
 import java.util.UUID
 import kotlin.math.abs
 import kotlin.math.roundToLong
+
+class NegativeStockBlockedException(val shortfalls: List<StockShortfall>) :
+    IllegalStateException("Insufficient stock:\n" + shortfalls.joinToString("\n") { it.toSummaryLine() })
+
+class NegativeStockWarningException(val shortfalls: List<StockShortfall>) :
+    IllegalStateException("Low stock confirmation required:\n" + shortfalls.joinToString("\n") { it.toSummaryLine() })
 
 enum class DiscountType {
     FIXED, PERCENT;
@@ -48,9 +63,22 @@ data class CartLine(
     val maxAvailableStock: Double = 0.0,
     val variantId: String = "",
     val variantName: String = "",
-    val sellByWeight: Boolean = false
+    val sellByWeight: Boolean = false,
+    val conversionFactor: Double = 1.0,
+    val baseUnit: String = unit,
+    val appliedRuleId: String = "",
+    val appliedRuleTitle: String = "",
+    val isFreeItem: Boolean = false
 ) {
-    val lineKey: String get() = if (variantId.isNotBlank()) "$productId::$variantId" else productId
+    val stockQty: Double get() = UomConversionHelper.toStockQty(qty, conversionFactor)
+    val lineKey: String
+        get() = when {
+            isFreeItem -> "$productId::FREE::$appliedRuleId"
+            variantId.isNotBlank() && kotlin.math.abs(conversionFactor - 1.0) > 0.0001 -> "$productId::$variantId::UOM::${unit.uppercase()}"
+            variantId.isNotBlank() -> "$productId::$variantId"
+            kotlin.math.abs(conversionFactor - 1.0) > 0.0001 -> "$productId::UOM::${unit.uppercase()}"
+            else -> productId
+        }
     val displayTitle: String get() = if (variantName.isNotBlank()) "$productName ($variantName)" else productName
 }
 
@@ -232,6 +260,11 @@ object CartJsonCodec {
                     .put("taxRatePercent", l.taxRatePercent)
                     .put("discountType", l.discountType.name)
                     .put("discountValue", l.discountValue)
+                    .put("conversionFactor", l.conversionFactor)
+                    .put("baseUnit", l.baseUnit)
+                    .put("appliedRuleId", l.appliedRuleId)
+                    .put("appliedRuleTitle", l.appliedRuleTitle)
+                    .put("isFreeItem", l.isFreeItem)
             )
         }
         return arr.toString()
@@ -242,6 +275,7 @@ object CartJsonCodec {
         val result = mutableListOf<CartLine>()
         for (i in 0 until arr.length()) {
             val o = arr.optJSONObject(i) ?: continue
+            val u = o.optString("unit", "PCS")
             result.add(
                 CartLine(
                     productId = o.optString("productId"),
@@ -251,13 +285,18 @@ object CartJsonCodec {
                     sellByWeight = o.optBoolean("sellByWeight", false),
                     sku = o.optString("sku"),
                     hsnCode = o.optString("hsnCode"),
-                    unit = o.optString("unit", "PCS"),
+                    unit = u,
                     qty = o.optDouble("qty", 1.0),
                     unitCost = o.optDouble("unitCost", 0.0),
                     unitPrice = o.optDouble("unitPrice", 0.0),
                     taxRatePercent = o.optDouble("taxRatePercent", 0.0),
                     discountType = DiscountType.fromRaw(o.optString("discountType", "FIXED")),
-                    discountValue = o.optDouble("discountValue", 0.0)
+                    discountValue = o.optDouble("discountValue", 0.0),
+                    conversionFactor = o.optDouble("conversionFactor", 1.0).let { if (it > 0.0) it else 1.0 },
+                    baseUnit = o.optString("baseUnit", u).ifBlank { u },
+                    appliedRuleId = o.optString("appliedRuleId", ""),
+                    appliedRuleTitle = o.optString("appliedRuleTitle", ""),
+                    isFreeItem = o.optBoolean("isFreeItem", false)
                 )
             )
         }
@@ -315,9 +354,14 @@ class PosRepository(private val db: RetailCoreDatabase) {
         allowCreditOverride: Boolean = false,
         notes: String = "",
         refSaleId: String = "",
-        nowMs: Long = System.currentTimeMillis()
+        nowMs: Long = System.currentTimeMillis(),
+        negativeStockPolicy: NegativeStockPolicy = NegativeStockPolicy.ALLOW,
+        confirmNegativeStock: Boolean = false,
+        appliedPricingRuleSummary: String = "",
+        amendedFrom: String = "",
+        amendmentSeq: Int = 0
     ): Result<CheckoutResult> = runGuarded {
-        requirePermission(actor.role, Permission.POS_CHECKOUT)
+        DocumentLifecycleController.requirePermission(actor.role, Permission.POS_CHECKOUT)
         require(cartLines.isNotEmpty()) { "Cart is empty. Add at least one product." }
         cartLines.forEach {
             require(it.qty > 0.0) { "Quantity for ${it.productName} must be greater than zero." }
@@ -350,7 +394,12 @@ class PosRepository(private val db: RetailCoreDatabase) {
                 allowCreditOverride = allowCreditOverride,
                 notes = notes,
                 refSaleId = refSaleId,
-                nowMs = nowMs
+                nowMs = nowMs,
+                negativeStockPolicy = negativeStockPolicy,
+                confirmNegativeStock = confirmNegativeStock,
+                appliedPricingRuleSummary = appliedPricingRuleSummary,
+                amendedFrom = amendedFrom,
+                amendmentSeq = amendmentSeq
             )
         }
     }
@@ -371,7 +420,12 @@ class PosRepository(private val db: RetailCoreDatabase) {
         allowCreditOverride: Boolean,
         notes: String,
         refSaleId: String,
-        nowMs: Long
+        nowMs: Long,
+        negativeStockPolicy: NegativeStockPolicy = NegativeStockPolicy.ALLOW,
+        confirmNegativeStock: Boolean = false,
+        appliedPricingRuleSummary: String = "",
+        amendedFrom: String = "",
+        amendmentSeq: Int = 0
     ): CheckoutResult {
         val isInvoice = cleanDocType == "INVOICE"
             val effectivePayments = mutableListOf<PaymentTenderInput>()
@@ -463,11 +517,17 @@ class PosRepository(private val db: RetailCoreDatabase) {
                 paymentSummary = summary,
                 notes = notes.trim(),
                 refSaleId = refSaleId,
+                docstatus = if (isInvoice) DocStatus.SUBMITTED.code else DocStatus.DRAFT.code,
+                amendedFrom = amendedFrom,
+                amendmentSeq = amendmentSeq,
+                appliedPricingRuleSummary = appliedPricingRuleSummary,
                 createdAtMs = nowMs,
                 updatedAtMs = nowMs
             )
 
             val itemEntities = totals.lines.mapIndexed { idx, cl ->
+                val factor = if (cl.source.conversionFactor > 0.0) cl.source.conversionFactor else 1.0
+                val stockQty = UomConversionHelper.toStockQty(cl.source.qty, factor)
                 SaleItemEntity(
                     id = "${saleId}_item_${idx + 1}",
                     saleId = saleId,
@@ -487,7 +547,12 @@ class PosRepository(private val db: RetailCoreDatabase) {
                     taxRatePercent = cl.source.taxRatePercent,
                     taxAmount = cl.taxAmount,
                     lineTotal = cl.lineTotal,
-                    returnedQty = 0.0
+                    returnedQty = 0.0,
+                    conversionFactor = factor,
+                    stockQty = stockQty,
+                    appliedRuleId = cl.source.appliedRuleId,
+                    appliedRuleTitle = cl.source.appliedRuleTitle,
+                    isFreeItem = cl.source.isFreeItem
                 )
             }
 
@@ -511,18 +576,52 @@ class PosRepository(private val db: RetailCoreDatabase) {
             }
 
             if (isInvoice) {
-                // Atomic stock deduction + append-only stock movement ledger.
-                // Negative / zero stock is intentionally ALLOWED: unrecorded stock sold at POS
-                // is logged cleanly with an oversold note so staff can reconcile it in Stock.
-                for (item in itemEntities) {
-                    val product = db.productDao().getById(item.productId)
+                // Batched lookup eliminates N+1 SQLite reads inside the checkout transaction.
+                val productIds = itemEntities.map { it.productId }.distinct()
+                val variantIds = itemEntities.mapNotNull { it.variantId.takeIf(String::isNotBlank) }.distinct()
+                val productsById = db.productDao().getByIds(productIds).associateBy { it.id }.toMutableMap()
+                val variantsById = if (variantIds.isNotEmpty()) {
+                    db.productVariantDao().getByIds(variantIds).associateBy { it.id }.toMutableMap()
+                } else mutableMapOf()
+
+                // Verify all products exist & run centralized NegativeStockGuard in base unit.
+                val demands = itemEntities.map { item ->
+                    val product = productsById[item.productId]
                         ?: error("Product '${item.productName}' no longer exists in catalog.")
+                    val variant = if (item.variantId.isNotBlank()) variantsById[item.variantId] else null
+                    StockDemandItem(
+                        productId = product.id,
+                        variantId = variant?.id.orEmpty(),
+                        displayName = if (variant != null) "${product.name} (${variant.variantName})" else product.name,
+                        baseUnit = variant?.unit?.ifBlank { product.unit } ?: product.unit,
+                        availableBaseQty = variant?.stockQty ?: product.stockQty,
+                        requestedBaseQty = item.stockQty
+                    )
+                }
+                when (val guard = NegativeStockGuard.evaluate(negativeStockPolicy, demands)) {
+                    is NegativeStockCheckResult.Block -> throw NegativeStockBlockedException(guard.shortfalls)
+                    is NegativeStockCheckResult.RequireConfirm -> if (!confirmNegativeStock) {
+                        throw NegativeStockWarningException(guard.shortfalls)
+                    }
+                    else -> Unit
+                }
+
+                // Atomic stock deduction in base stock_qty + append-only stock movement ledger.
+                for (item in itemEntities) {
+                    val product = productsById[item.productId]!!
+                    val baseDelta = item.stockQty
+                    val uomHint = if (item.conversionFactor != 1.0) {
+                        " · ${UomConversionHelper.formatConversionHint(item.qty, item.unit, item.conversionFactor, product.unit)}"
+                    } else ""
+                    val freeHint = if (item.isFreeItem) " · FREE Promo" else ""
                     if (item.variantId.isNotBlank()) {
-                        val variant = db.productVariantDao().getById(item.variantId)
+                        val variant = variantsById[item.variantId]
                         if (variant != null) {
-                            val newVariantStock = WeightUnitHelper.round3(variant.stockQty - item.qty)
+                            val newVariantStock = WeightUnitHelper.round3(variant.stockQty - baseDelta)
+                            variantsById[variant.id] = variant.copy(stockQty = newVariantStock)
                             db.productVariantDao().updateStockQty(variant.id, newVariantStock, nowMs)
                             val newParentStock = db.productVariantDao().sumActiveStock(product.id)
+                            productsById[product.id] = product.copy(stockQty = newParentStock)
                             db.productDao().updateStockQty(product.id, newParentStock, nowMs)
                             val oversoldSuffix = if (newVariantStock < 0.0) " · Oversold / unrecorded stock" else ""
                             db.stockMovementDao().append(
@@ -538,10 +637,10 @@ class PosRepository(private val db: RetailCoreDatabase) {
                                     batchNumber = product.batchNumber,
                                     refType = "SALE",
                                     refId = invoiceNo,
-                                    qtyDelta = -item.qty,
+                                    qtyDelta = -baseDelta,
                                     balanceAfter = newVariantStock,
-                                    unitCost = item.unitCostSnapshot,
-                                    note = "Invoice $invoiceNo (${variant.variantName})$oversoldSuffix",
+                                    unitCost = item.unitCostSnapshot / (if (item.conversionFactor > 0.0) item.conversionFactor else 1.0),
+                                    note = "Invoice $invoiceNo (${variant.variantName})$uomHint$freeHint$oversoldSuffix",
                                     employeeId = actor.id,
                                     employeeName = actor.displayName,
                                     createdAtMs = nowMs
@@ -550,7 +649,8 @@ class PosRepository(private val db: RetailCoreDatabase) {
                             continue
                         }
                     }
-                    val newStock = WeightUnitHelper.round3(product.stockQty - item.qty)
+                    val newStock = WeightUnitHelper.round3(product.stockQty - baseDelta)
+                    productsById[product.id] = product.copy(stockQty = newStock)
                     db.productDao().updateStockQty(product.id, newStock, nowMs)
                     val oversoldSuffix = if (newStock < 0.0) " · Oversold / unrecorded stock" else ""
                     db.stockMovementDao().append(
@@ -564,10 +664,10 @@ class PosRepository(private val db: RetailCoreDatabase) {
                             batchNumber = product.batchNumber,
                             refType = "SALE",
                             refId = invoiceNo,
-                            qtyDelta = -item.qty,
+                            qtyDelta = -baseDelta,
                             balanceAfter = newStock,
-                            unitCost = item.unitCostSnapshot,
-                            note = "Invoice $invoiceNo$oversoldSuffix",
+                            unitCost = item.unitCostSnapshot / (if (item.conversionFactor > 0.0) item.conversionFactor else 1.0),
+                            note = "Invoice $invoiceNo$uomHint$freeHint$oversoldSuffix",
                             employeeId = actor.id,
                             employeeName = actor.displayName,
                             createdAtMs = nowMs
@@ -635,13 +735,17 @@ class PosRepository(private val db: RetailCoreDatabase) {
         sourceSaleId: String,
         payments: List<PaymentTenderInput>,
         allowCreditOverride: Boolean = false,
-        nowMs: Long = System.currentTimeMillis()
+        nowMs: Long = System.currentTimeMillis(),
+        negativeStockPolicy: NegativeStockPolicy = NegativeStockPolicy.ALLOW,
+        confirmNegativeStock: Boolean = false
     ): Result<CheckoutResult> = runGuarded {
-        requirePermission(actor.role, Permission.POS_CHECKOUT)
+        DocumentLifecycleController.requirePermission(actor.role, Permission.POS_CHECKOUT)
         db.withTransaction {
             val source = db.saleDao().getSaleById(sourceSaleId) ?: error("Document not found.")
             require(source.docType != "INVOICE") { "Already an invoice." }
-            require(source.status != "CONVERTED") { "Already converted to an invoice." }
+            require(source.status != "CONVERTED" && source.docstatus != DocStatus.CANCELLED.code) {
+                "Cannot convert a ${source.status.lowercase()} document."
+            }
             val items = db.saleDao().getItemsForSale(sourceSaleId)
             require(items.isNotEmpty()) { "Document has no line items to convert." }
             val cartLines = items.map {
@@ -659,7 +763,11 @@ class PosRepository(private val db: RetailCoreDatabase) {
                     taxRatePercent = it.taxRatePercent,
                     discountType = DiscountType.fromRaw(it.discountType),
                     discountValue = it.discountValue,
-                    sellByWeight = WeightUnitHelper.isWeightOrVolumeUnit(it.unit)
+                    sellByWeight = WeightUnitHelper.isWeightOrVolumeUnit(it.unit),
+                    conversionFactor = if (it.conversionFactor > 0.0) it.conversionFactor else 1.0,
+                    appliedRuleId = it.appliedRuleId,
+                    appliedRuleTitle = it.appliedRuleTitle,
+                    isFreeItem = it.isFreeItem
                 )
             }
             val discType = DiscountType.fromRaw(source.invoiceDiscountType)
@@ -685,10 +793,97 @@ class PosRepository(private val db: RetailCoreDatabase) {
                 allowCreditOverride = allowCreditOverride,
                 notes = "Converted from ${source.invoiceNo}",
                 refSaleId = source.id,
-                nowMs = nowMs
+                nowMs = nowMs,
+                negativeStockPolicy = negativeStockPolicy,
+                confirmNegativeStock = confirmNegativeStock,
+                appliedPricingRuleSummary = source.appliedPricingRuleSummary
             )
-            db.saleDao().updateSaleStatus(source.id, "CONVERTED", nowMs)
+            db.saleDao().updateSaleLifecycle(source.id, "CONVERTED", DocStatus.SUBMITTED.code, nowMs)
             result
+        }
+    }
+
+    suspend fun cancelSaleDocument(
+        orgId: String,
+        branchId: String,
+        actor: EmployeeEntityProxy,
+        saleId: String,
+        reason: String,
+        nowMs: Long = System.currentTimeMillis()
+    ): Result<Unit> = runGuarded {
+        DocumentLifecycleController.requirePermission(actor.role, Permission.PROCESS_RETURNS)
+        db.withTransaction {
+            val sale = db.saleDao().getSaleById(saleId) ?: error("Document not found.")
+            if (sale.docType != "INVOICE") {
+                val downstream = db.saleDao().findSubmittedChildren(saleId).map { it.invoiceNo }
+                val outcome = DocumentLifecycleController.validateCancel(
+                    currentStatus = DocStatus.fromCode(sale.docstatus),
+                    reason = reason,
+                    downstreamLinks = downstream
+                )
+                if (outcome is ValidationOutcome.Block) error(outcome.errors.joinToString("\n"))
+                db.saleDao().updateSaleLifecycle(saleId, "CANCELLED", DocStatus.CANCELLED.code, nowMs)
+                appendAudit(orgId, branchId, actor, "DOC_CANCELLED", "SALE", saleId, "Cancelled ${sale.invoiceNo}: ${reason.trim()}", nowMs)
+            } else {
+                val check = DocumentLifecycleController.validateCancel(DocStatus.fromCode(sale.docstatus), reason)
+                if (check is ValidationOutcome.Block) error(check.errors.joinToString("\n"))
+                val items = db.saleDao().getItemsForSale(saleId)
+                val remaining = items.associate { it.id to (it.qty - it.returnedQty).coerceAtLeast(0.0) }
+                    .filterValues { it > 0.0001 }
+                if (remaining.isNotEmpty()) {
+                    val refundMethod = if (sale.creditTotal > 0.0 && sale.paidTotal <= 0.01) "CREDIT_LEDGER" else "CASH"
+                    returnOrVoidInTx(orgId, branchId, actor, sale, items, remaining, refundMethod, reason, nowMs)
+                }
+                db.saleDao().updateSaleLifecycle(saleId, "CANCELLED", DocStatus.CANCELLED.code, nowMs)
+                appendAudit(orgId, branchId, actor, "INVOICE_CANCELLED", "SALE", saleId, "Cancelled ${sale.invoiceNo}: ${reason.trim()}", nowMs)
+            }
+        }
+    }
+
+    suspend fun amendSaleDocument(
+        orgId: String,
+        branchId: String,
+        actor: EmployeeEntityProxy,
+        originalSaleId: String,
+        nowMs: Long = System.currentTimeMillis()
+    ): Result<SaleDetail> = runGuarded {
+        DocumentLifecycleController.requirePermission(actor.role, Permission.POS_CHECKOUT)
+        db.withTransaction {
+            val original = db.saleDao().getSaleById(originalSaleId) ?: error("Document not found.")
+            val outcome = DocumentLifecycleController.validateAmend(DocStatus.fromCode(original.docstatus))
+            if (outcome is ValidationOutcome.Block) error(outcome.errors.joinToString("\n"))
+            val items = db.saleDao().getItemsForSale(originalSaleId)
+            var ref = DocumentLifecycleController.buildAmendmentRef(original.id, original.invoiceNo, original.amendmentSeq)
+            while (db.saleDao().getSaleByInvoiceNo(orgId, ref.nextDocNumber) != null) {
+                ref = DocumentLifecycleController.buildAmendmentRef(original.id, ref.nextDocNumber, ref.nextSeq)
+            }
+            val newId = "sale_${UUID.randomUUID().toString().replace("-", "").take(14)}"
+            val targetDocType = if (original.docType == "INVOICE") "SALES_ORDER" else original.docType
+            val draft = original.copy(
+                id = newId,
+                invoiceNo = ref.nextDocNumber,
+                docType = targetDocType,
+                status = "OPEN",
+                docstatus = DocStatus.DRAFT.code,
+                amendedFrom = original.id,
+                amendmentSeq = ref.nextSeq,
+                paidTotal = 0.0,
+                creditTotal = 0.0,
+                paymentSummary = "DRAFT (AMENDED)",
+                notes = original.notes.ifBlank { "Amended from ${original.invoiceNo}" },
+                createdAtMs = nowMs,
+                updatedAtMs = nowMs
+            )
+            val clonedItems = items.mapIndexed { idx, it ->
+                it.copy(id = "${newId}_item_${idx + 1}", saleId = newId, returnedQty = 0.0)
+            }
+            db.saleDao().insertSale(draft)
+            db.saleDao().insertItems(clonedItems)
+            appendAudit(
+                orgId, branchId, actor, "DOC_AMENDED", "SALE", newId,
+                "Amended ${original.invoiceNo} -> ${draft.invoiceNo}", nowMs
+            )
+            SaleDetail(draft, clonedItems, emptyList())
         }
     }
 
@@ -720,7 +915,7 @@ class PosRepository(private val db: RetailCoreDatabase) {
         reason: String,
         nowMs: Long = System.currentTimeMillis()
     ): Result<Double> = runGuarded {
-        requirePermission(actor.role, Permission.PROCESS_RETURNS)
+        DocumentLifecycleController.requirePermission(actor.role, Permission.PROCESS_RETURNS)
         require(reason.trim().length >= 3) { "Provide a reason for the return/void." }
 
         db.withTransaction {
@@ -729,13 +924,36 @@ class PosRepository(private val db: RetailCoreDatabase) {
             require(sale.status == "COMPLETED" || sale.status == "PARTIAL_RETURN") {
                 "This invoice is already ${sale.status.lowercase()}."
             }
-
             val items = db.saleDao().getItemsForSale(saleId)
+            returnOrVoidInTx(orgId, branchId, actor, sale, items, returnQtysByItemId, refundMethod, reason, nowMs)
+        }
+    }
+
+    private suspend fun returnOrVoidInTx(
+        orgId: String,
+        branchId: String,
+        actor: EmployeeEntityProxy,
+        sale: SaleEntity,
+        items: List<SaleItemEntity>,
+        returnQtysByItemId: Map<String, Double>,
+        refundMethod: String,
+        reason: String,
+        nowMs: Long
+    ): Double {
+            val saleId = sale.id
             var refundTotal = 0.0
             var refundTax = 0.0
             var refundCost = 0.0
             var returnedAny = false
             var allReturned = true
+
+            val productsById = if (items.isNotEmpty()) {
+                db.productDao().getByIds(items.map { it.productId }.distinct()).associateBy { it.id }.toMutableMap()
+            } else mutableMapOf()
+            val variantIds = items.mapNotNull { it.variantId.takeIf(String::isNotBlank) }.distinct()
+            val variantsById = if (variantIds.isNotEmpty()) {
+                db.productVariantDao().getByIds(variantIds).associateBy { it.id }.toMutableMap()
+            } else mutableMapOf()
 
             for (item in items) {
                 val alreadyReturned = item.returnedQty
@@ -750,6 +968,8 @@ class PosRepository(private val db: RetailCoreDatabase) {
                 }
                 if (reqReturn > 0.0001) {
                     returnedAny = true
+                    val factor = if (item.conversionFactor > 0.0) item.conversionFactor else 1.0
+                    val baseReturnDelta = UomConversionHelper.toStockQty(reqReturn, factor)
                     val ratio = if (item.qty > 0.0) reqReturn / item.qty else 0.0
                     refundTotal += item.lineTotal * ratio
                     refundTax += item.taxAmount * ratio
@@ -757,13 +977,15 @@ class PosRepository(private val db: RetailCoreDatabase) {
 
                     db.saleDao().updateItemReturnedQty(item.id, newReturned)
 
-                    val product = db.productDao().getById(item.productId)
+                    val product = productsById[item.productId]
                     if (product != null) {
-                        val variant = if (item.variantId.isNotBlank()) db.productVariantDao().getById(item.variantId) else null
+                        val variant = if (item.variantId.isNotBlank()) variantsById[item.variantId] else null
                         if (variant != null) {
-                            val newVariantStock = WeightUnitHelper.round3(variant.stockQty + reqReturn)
+                            val newVariantStock = WeightUnitHelper.round3(variant.stockQty + baseReturnDelta)
+                            variantsById[variant.id] = variant.copy(stockQty = newVariantStock)
                             db.productVariantDao().updateStockQty(variant.id, newVariantStock, nowMs)
                             val newParentStock = db.productVariantDao().sumActiveStock(product.id)
+                            productsById[product.id] = product.copy(stockQty = newParentStock)
                             db.productDao().updateStockQty(product.id, newParentStock, nowMs)
                             db.stockMovementDao().append(
                                 StockMovementEntity(
@@ -778,9 +1000,9 @@ class PosRepository(private val db: RetailCoreDatabase) {
                                     batchNumber = product.batchNumber,
                                     refType = "SALE_RETURN",
                                     refId = sale.invoiceNo,
-                                    qtyDelta = reqReturn,
+                                    qtyDelta = baseReturnDelta,
                                     balanceAfter = newVariantStock,
-                                    unitCost = item.unitCostSnapshot,
+                                    unitCost = item.unitCostSnapshot / factor,
                                     note = "Return ${sale.invoiceNo} (${variant.variantName}): ${reason.trim()}",
                                     employeeId = actor.id,
                                     employeeName = actor.displayName,
@@ -788,7 +1010,8 @@ class PosRepository(private val db: RetailCoreDatabase) {
                                 )
                             )
                         } else {
-                            val newStock = WeightUnitHelper.round3(product.stockQty + reqReturn)
+                            val newStock = WeightUnitHelper.round3(product.stockQty + baseReturnDelta)
+                            productsById[product.id] = product.copy(stockQty = newStock)
                             db.productDao().updateStockQty(product.id, newStock, nowMs)
                             db.stockMovementDao().append(
                                 StockMovementEntity(
@@ -801,9 +1024,9 @@ class PosRepository(private val db: RetailCoreDatabase) {
                                     batchNumber = product.batchNumber,
                                     refType = "SALE_RETURN",
                                     refId = sale.invoiceNo,
-                                    qtyDelta = reqReturn,
+                                    qtyDelta = baseReturnDelta,
                                     balanceAfter = newStock,
-                                    unitCost = item.unitCostSnapshot,
+                                    unitCost = item.unitCostSnapshot / factor,
                                     note = "Return ${sale.invoiceNo}: ${reason.trim()}",
                                     employeeId = actor.id,
                                     employeeName = actor.displayName,
@@ -914,8 +1137,7 @@ class PosRepository(private val db: RetailCoreDatabase) {
                 now = nowMs
             )
 
-            refundTotal
-        }
+            return refundTotal
     }
 
     suspend fun holdBill(

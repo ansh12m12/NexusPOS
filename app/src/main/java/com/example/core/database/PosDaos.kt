@@ -118,6 +118,18 @@ interface SaleDao {
     @Query("UPDATE sales SET status = :status, updated_at_ms = :updatedAtMs WHERE id = :saleId")
     suspend fun updateSaleStatus(saleId: String, status: String, updatedAtMs: Long)
 
+    @Query("UPDATE sales SET status = :status, docstatus = :docstatus, updated_at_ms = :updatedAtMs WHERE id = :saleId")
+    suspend fun updateSaleLifecycle(saleId: String, status: String, docstatus: Int, updatedAtMs: Long)
+
+    @Query("SELECT * FROM sales WHERE ref_sale_id = :sourceSaleId AND docstatus = 1 ORDER BY created_at_ms DESC")
+    suspend fun findSubmittedChildren(sourceSaleId: String): List<SaleEntity>
+
+    @Query("SELECT * FROM sales WHERE amended_from = :originalSaleId ORDER BY created_at_ms DESC LIMIT 1")
+    suspend fun findAmendmentOf(originalSaleId: String): SaleEntity?
+
+    @Query("SELECT * FROM sales WHERE org_id = :orgId AND ref_sale_id = :sourceSaleId")
+    suspend fun findByRefSaleId(orgId: String, sourceSaleId: String): List<SaleEntity>
+
     @Query("""
         UPDATE sales
         SET status = :status,

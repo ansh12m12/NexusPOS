@@ -87,6 +87,7 @@ import com.example.core.automation.UpiLinkBuilder
 import com.example.core.config.AutomationSettings
 import com.example.core.config.DockFunctionId
 import com.example.core.config.FeatureFlags
+import com.example.core.config.NegativeStockPolicy
 import com.example.core.database.EmployeeEntity
 import com.example.core.database.OrganisationEntity
 import com.example.core.datastore.AppLanguage
@@ -151,6 +152,7 @@ fun SettingsScreen(
     onOpenAudit: () -> Unit = {},
     onOpenOperations: () -> Unit = {},
     onOpenLoyalty: () -> Unit = {},
+    onOpenPricingRules: () -> Unit = {},
     onOpenHelp: () -> Unit = {},
     onOpenErrorLogs: () -> Unit = {},
     onLockCounter: () -> Unit = {},
@@ -274,11 +276,14 @@ fun SettingsScreen(
                         canEdit = canEdit,
                         language = language,
                         automationSettings = automationSettings,
+                        featureFlags = featureFlags,
                         pinLockEnabled = pinLockEnabled,
                         businessCount = businessCount,
                         onTogglePinLock = onTogglePinLock,
                         onSave = onSave,
                         onSaveAutomationSettings = onSaveAutomationSettings,
+                        onOpenFeatures = onOpenFeatures,
+                        onOpenPricingRules = onOpenPricingRules,
                         onOpenBusinessSwitcher = onOpenBusinessSwitcher,
                         onOpenEditBusiness = onOpenEditBusiness,
                         onOpenDeleteBusiness = onOpenDeleteBusiness
@@ -298,11 +303,14 @@ private fun StoreSettingsTab(
     canEdit: Boolean,
     language: AppLanguage,
     automationSettings: AutomationSettings,
+    featureFlags: FeatureFlags,
     pinLockEnabled: Boolean,
     businessCount: Int,
     onTogglePinLock: (Boolean) -> Unit,
     onSave: (String, String, String, String, String, String, Boolean, AppLanguage) -> Unit,
     onSaveAutomationSettings: (AutomationSettings) -> Unit,
+    onOpenFeatures: () -> Unit,
+    onOpenPricingRules: () -> Unit,
     onOpenBusinessSwitcher: () -> Unit,
     onOpenEditBusiness: () -> Unit,
     onOpenDeleteBusiness: () -> Unit
@@ -511,7 +519,28 @@ private fun StoreSettingsTab(
             )
         }
 
-        // 4. Collapsible Automation & Reminders (keeps Store tab calm & fast)
+        // 4. Auto Credit SMS & Presets (individual, batch & global controls)
+        CreditSmsSettingsCard(
+            businessName = businessName,
+            currencyCode = currencyCode,
+            currencySymbol = currencySymbol,
+            current = automationSettings.copy(
+                upiVpa = upiVpa.trim(),
+                upiPayeeName = upiPayeeName.trim()
+            ),
+            onSave = onSaveAutomationSettings
+        )
+
+        // 5. Feature Preferences (POS, Stock, Khata, Receipts & Restaurant defaults)
+        FeaturePreferencesCard(
+            featureFlags = featureFlags,
+            current = automationSettings,
+            onSave = onSaveAutomationSettings,
+            onOpenFeatureModules = onOpenFeatures,
+            onOpenPricingRules = onOpenPricingRules
+        )
+
+        // 6. Collapsible Overdue Policy & Reminder Templates (keeps Store tab calm & fast)
         Surface(
             shape = MaterialTheme.shapes.large,
             color = MaterialTheme.colorScheme.surface,
@@ -540,9 +569,9 @@ private fun StoreSettingsTab(
                             modifier = Modifier.size(20.dp)
                         )
                         Column(modifier = Modifier.weight(1f)) {
-                            Text("Automation & Message Templates", style = MaterialTheme.typography.titleSmall)
+                            Text("Overdue Fees & Reminder Templates", style = MaterialTheme.typography.titleSmall)
                             Text(
-                                "Country code +${automationSettings.defaultCountryCode} · Overdue reminders & receipt templates",
+                                "Country code +${automationSettings.defaultCountryCode} · Late fees, cooldown & due templates",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 1,
@@ -576,7 +605,7 @@ private fun StoreSettingsTab(
             }
         }
 
-        // 5. Business Management (Owner only)
+        // 7. Business Management (Owner only)
         if (role == EmployeeRole.OWNER) {
             FormSectionCard(
                 icon = Icons.Rounded.Business,
@@ -960,6 +989,171 @@ private fun SettingsLinkRow(
                 tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f),
                 modifier = Modifier.size(18.dp)
             )
+        }
+    }
+}
+
+@Composable
+private fun FeaturePreferencesCard(
+    featureFlags: FeatureFlags,
+    current: AutomationSettings,
+    onSave: (AutomationSettings) -> Unit,
+    onOpenFeatureModules: () -> Unit,
+    onOpenPricingRules: () -> Unit = {}
+) {
+    val semantics = LocalNexusSemanticColors.current
+    var receiptFooter by remember(current) { mutableStateOf(current.receiptFooterNote) }
+    var taxInclusive by remember(current) { mutableStateOf(current.posDefaultTaxInclusive) }
+    var lowStockThreshold by remember(current) { mutableStateOf(current.posLowStockThreshold.toString()) }
+    var defaultDueDays by remember(current) { mutableStateOf(current.khataDefaultDueDays.toString()) }
+    var defaultGuests by remember(current) { mutableStateOf(current.restaurantDefaultGuests.toString()) }
+    var negativeStockPolicy by remember(current) { mutableStateOf(current.negativeStockPolicy) }
+
+    FormSectionCard(
+        icon = Icons.Rounded.Tune,
+        title = "Feature Preferences",
+        subtitle = "Default behavior for POS, receipts, stock alerts, Khata & restaurant tables"
+    ) {
+        SettingsSwitchRow(
+            title = "Tax-inclusive POS prices by default",
+            description = "Start new billing carts with MRP / tax-inclusive calculations.",
+            checked = taxInclusive,
+            onCheckedChange = { taxInclusive = it },
+            switchTestTag = "settings_default_tax_inclusive_switch"
+        )
+        HorizontalDivider(color = semantics.borderSubtle.copy(alpha = 0.7f))
+        NexusTextField(
+            value = receiptFooter,
+            onValueChange = { receiptFooter = it.take(160) },
+            label = "Receipt Footer Note",
+            infoText = "Short thank-you or return policy line printed on bills and PDF invoices.",
+            infoExample = "Goods once sold can be exchanged within 7 days.",
+            singleLine = false,
+            maxLines = 2,
+            inputTestTag = "settings_receipt_footer_input",
+            modifier = Modifier.fillMaxWidth()
+        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            NexusTextField(
+                value = lowStockThreshold,
+                onValueChange = { if (it.all(Char::isDigit)) lowStockThreshold = it.take(4) },
+                label = "Low Stock Qty",
+                infoText = "Default alert threshold when adding products without a custom minimum stock.",
+                infoExample = "5",
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                inputTestTag = "settings_low_stock_threshold_input",
+                modifier = Modifier.weight(1f)
+            )
+            NexusTextField(
+                value = defaultDueDays,
+                onValueChange = { if (it.all(Char::isDigit)) defaultDueDays = it.take(3) },
+                label = "Khata Due Days",
+                infoText = "Default credit period for new customer accounts.",
+                infoExample = "15",
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                inputTestTag = "settings_default_due_days_input",
+                modifier = Modifier.weight(1f)
+            )
+        }
+        if (featureFlags.restaurantMode) {
+            NexusTextField(
+                value = defaultGuests,
+                onValueChange = { if (it.all(Char::isDigit)) defaultGuests = it.take(2) },
+                label = "Default Table Guests",
+                infoText = "Initial guest count pre-filled when opening a dine-in table.",
+                infoExample = "2",
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                inputTestTag = "settings_restaurant_guests_input",
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+        HorizontalDivider(color = semantics.borderSubtle.copy(alpha = 0.7f))
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(
+                "Negative Stock Policy",
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            Text(
+                negativeStockPolicy.description,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                NegativeStockPolicy.entries.forEach { policy ->
+                    FilterChip(
+                        selected = negativeStockPolicy == policy,
+                        onClick = { negativeStockPolicy = policy },
+                        label = {
+                            Text(
+                                policy.label,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        },
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 48.dp)
+                            .testTag("settings_negative_stock_${policy.name.lowercase()}")
+                    )
+                }
+            }
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            OutlinedButton(
+                onClick = onOpenFeatureModules,
+                modifier = Modifier
+                    .weight(1f)
+                    .heightIn(min = 48.dp)
+                    .testTag("settings_store_open_features_button")
+            ) {
+                Icon(Icons.Rounded.Tune, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("Modules (${featureFlags.activeModuleCount})", maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            Button(
+                onClick = {
+                    onSave(
+                        current.copy(
+                            receiptFooterNote = receiptFooter.trim(),
+                            posDefaultTaxInclusive = taxInclusive,
+                            posLowStockThreshold = lowStockThreshold.toIntOrNull()?.coerceIn(0, 9999) ?: 5,
+                            khataDefaultDueDays = defaultDueDays.toIntOrNull()?.coerceIn(0, 365) ?: 15,
+                            restaurantDefaultGuests = defaultGuests.toIntOrNull()?.coerceIn(1, 50) ?: 2,
+                            negativeStockPolicy = negativeStockPolicy
+                        )
+                    )
+                },
+                modifier = Modifier
+                    .weight(1f)
+                    .heightIn(min = 48.dp)
+                    .testTag("settings_save_feature_prefs_button")
+            ) {
+                Icon(Icons.Rounded.Save, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("Save Defaults", maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
+        OutlinedButton(
+            onClick = onOpenPricingRules,
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 48.dp)
+                .testTag("settings_open_pricing_rules_button")
+        ) {
+            Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp))
+            Spacer(Modifier.width(6.dp))
+            Text("Manage Pricing Rules & Promos")
         }
     }
 }
