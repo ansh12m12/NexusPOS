@@ -1,0 +1,555 @@
+package com.example.ui.theme
+
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.ColorScheme
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Shapes
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.dp
+import com.example.core.datastore.ThemePalette
+
+@Immutable
+data class NexusSemanticColors(
+    val success: Color,
+    val onSuccess: Color,
+    val successContainer: Color,
+    val onSuccessContainer: Color,
+    val warning: Color,
+    val onWarning: Color,
+    val warningContainer: Color,
+    val onWarningContainer: Color,
+    val borderSubtle: Color,
+    val cardElevated: Color,
+    val inputResting: Color,
+    val inputFocused: Color,
+    val dockBackground: Color,
+    val dockActivePill: Color,
+    val paperBackground: Color = ThermalPaperBg,
+    val paperInk: Color = ThermalPaperInk,
+    val paperMuted: Color = ThermalPaperMuted,
+    val paperDivider: Color = ThermalPaperDivider
+)
+
+private val CeramicLightSemantic = NexusSemanticColors(
+    success = CeramicLightSuccess,
+    onSuccess = Color.White,
+    successContainer = CeramicLightSuccessContainer,
+    onSuccessContainer = CeramicLightOnSuccessContainer,
+    warning = CeramicLightWarning,
+    onWarning = Color.White,
+    warningContainer = CeramicLightWarningContainer,
+    onWarningContainer = CeramicLightOnWarningContainer,
+    borderSubtle = CeramicLightBorder,
+    cardElevated = CeramicLightCard,
+    inputResting = CeramicLightInputRest,
+    inputFocused = CeramicLightCard,
+    dockBackground = CeramicLightDockBg,
+    dockActivePill = Color.White
+)
+
+private val CeramicDarkSemantic = NexusSemanticColors(
+    success = CeramicDarkSuccess,
+    onSuccess = Color(0xFF052E16),
+    successContainer = CeramicDarkSuccessContainer,
+    onSuccessContainer = CeramicDarkOnSuccessContainer,
+    warning = CeramicDarkWarning,
+    onWarning = Color(0xFF3A2200),
+    warningContainer = CeramicDarkWarningContainer,
+    onWarningContainer = CeramicDarkOnWarningContainer,
+    borderSubtle = CeramicDarkBorder,
+    cardElevated = Color(0xFF232327),
+    inputResting = CeramicDarkInputRest,
+    inputFocused = CeramicDarkCard,
+    dockBackground = CeramicDarkDockBg,
+    dockActivePill = Color(0xFF2B2B30)
+)
+
+private val IndigoLightSemantic = NexusSemanticColors(
+    success = IndigoLightSuccess,
+    onSuccess = Color.White,
+    successContainer = IndigoLightSuccessContainer,
+    onSuccessContainer = IndigoLightOnSuccessContainer,
+    warning = IndigoLightWarning,
+    onWarning = Color.White,
+    warningContainer = IndigoLightWarningContainer,
+    onWarningContainer = IndigoLightOnWarningContainer,
+    borderSubtle = IndigoLightBorder,
+    cardElevated = IndigoLightCard,
+    inputResting = Color(0xFFF0F0F6),
+    inputFocused = IndigoLightCard,
+    dockBackground = Color(0xFFECECF4),
+    dockActivePill = Color.White
+)
+
+private val IndigoDarkSemantic = NexusSemanticColors(
+    success = IndigoDarkSuccess,
+    onSuccess = Color(0xFF062514),
+    successContainer = IndigoDarkSuccessContainer,
+    onSuccessContainer = IndigoDarkOnSuccessContainer,
+    warning = IndigoDarkWarning,
+    onWarning = Color(0xFF3A2200),
+    warningContainer = IndigoDarkWarningContainer,
+    onWarningContainer = IndigoDarkOnWarningContainer,
+    borderSubtle = IndigoDarkBorder,
+    cardElevated = Color(0xFF20202F),
+    inputResting = Color(0xFF212130),
+    inputFocused = IndigoDarkCard,
+    dockBackground = Color(0xFF171722),
+    dockActivePill = Color(0xFF2B2B3D)
+)
+
+private val EmeraldLightSemantic = NexusSemanticColors(
+    success = EmeraldPrimary,
+    onSuccess = EmeraldOnPrimary,
+    successContainer = EmeraldPrimaryContainer,
+    onSuccessContainer = EmeraldOnPrimaryContainer,
+    warning = AmberTertiary,
+    onWarning = AmberOnTertiary,
+    warningContainer = AmberTertiaryContainer,
+    onWarningContainer = AmberOnTertiaryContainer,
+    borderSubtle = LightOutlineVariant,
+    cardElevated = LightSurface,
+    inputResting = Color(0xFFEEF3F0),
+    inputFocused = LightSurface,
+    dockBackground = Color(0xFFE9F0EC),
+    dockActivePill = Color.White
+)
+
+private val EmeraldDarkSemantic = NexusSemanticColors(
+    success = DarkEmeraldPrimary,
+    onSuccess = DarkEmeraldOnPrimary,
+    successContainer = DarkEmeraldPrimaryContainer,
+    onSuccessContainer = DarkEmeraldOnPrimaryContainer,
+    warning = DarkAmberTertiary,
+    onWarning = DarkAmberOnTertiary,
+    warningContainer = DarkAmberTertiaryContainer,
+    onWarningContainer = DarkAmberOnTertiaryContainer,
+    borderSubtle = DarkOutlineVariant,
+    cardElevated = Color(0xFF1B2521),
+    inputResting = Color(0xFF1C2622),
+    inputFocused = DarkSurface,
+    dockBackground = Color(0xFF141C19),
+    dockActivePill = Color(0xFF24312C)
+)
+
+private val OceanLightSemantic = NexusSemanticColors(
+    success = EmeraldPrimary,
+    onSuccess = EmeraldOnPrimary,
+    successContainer = EmeraldPrimaryContainer,
+    onSuccessContainer = EmeraldOnPrimaryContainer,
+    warning = AmberTertiary,
+    onWarning = AmberOnTertiary,
+    warningContainer = AmberTertiaryContainer,
+    onWarningContainer = AmberOnTertiaryContainer,
+    borderSubtle = OceanLightBorder,
+    cardElevated = OceanLightCard,
+    inputResting = OceanLightInputRest,
+    inputFocused = OceanLightCard,
+    dockBackground = OceanLightDockBg,
+    dockActivePill = Color.White
+)
+
+private val OceanDarkSemantic = NexusSemanticColors(
+    success = DarkEmeraldPrimary,
+    onSuccess = DarkEmeraldOnPrimary,
+    successContainer = DarkEmeraldPrimaryContainer,
+    onSuccessContainer = DarkEmeraldOnPrimaryContainer,
+    warning = DarkAmberTertiary,
+    onWarning = DarkAmberOnTertiary,
+    warningContainer = DarkAmberTertiaryContainer,
+    onWarningContainer = DarkAmberOnTertiaryContainer,
+    borderSubtle = OceanDarkBorder,
+    cardElevated = Color(0xFF192636),
+    inputResting = OceanDarkInputRest,
+    inputFocused = OceanDarkCard,
+    dockBackground = OceanDarkDockBg,
+    dockActivePill = Color(0xFF223348)
+)
+
+private val TerraLightSemantic = NexusSemanticColors(
+    success = IndigoLightSuccess,
+    onSuccess = Color.White,
+    successContainer = IndigoLightSuccessContainer,
+    onSuccessContainer = IndigoLightOnSuccessContainer,
+    warning = CeramicLightWarning,
+    onWarning = Color.White,
+    warningContainer = CeramicLightWarningContainer,
+    onWarningContainer = CeramicLightOnWarningContainer,
+    borderSubtle = TerraLightBorder,
+    cardElevated = TerraLightCard,
+    inputResting = TerraLightInputRest,
+    inputFocused = TerraLightCard,
+    dockBackground = TerraLightDockBg,
+    dockActivePill = Color.White
+)
+
+private val TerraDarkSemantic = NexusSemanticColors(
+    success = IndigoDarkSuccess,
+    onSuccess = Color(0xFF062514),
+    successContainer = IndigoDarkSuccessContainer,
+    onSuccessContainer = IndigoDarkOnSuccessContainer,
+    warning = CeramicDarkWarning,
+    onWarning = Color(0xFF3A2200),
+    warningContainer = CeramicDarkWarningContainer,
+    onWarningContainer = CeramicDarkOnWarningContainer,
+    borderSubtle = TerraDarkBorder,
+    cardElevated = Color(0xFF29201B),
+    inputResting = TerraDarkInputRest,
+    inputFocused = TerraDarkCard,
+    dockBackground = TerraDarkDockBg,
+    dockActivePill = Color(0xFF382C25)
+)
+
+val LocalNexusSemanticColors = staticCompositionLocalOf { CeramicLightSemantic }
+val LocalNexusThemePalette = staticCompositionLocalOf { ThemePalette.WARM_CERAMIC }
+
+private val CeramicLightColorScheme = lightColorScheme(
+    primary = CeramicLightPrimary,
+    onPrimary = CeramicLightOnPrimary,
+    primaryContainer = CeramicLightPrimaryContainer,
+    onPrimaryContainer = CeramicLightOnPrimaryContainer,
+    secondary = CeramicLightSecondary,
+    onSecondary = CeramicLightOnSecondary,
+    secondaryContainer = CeramicLightSecondary,
+    onSecondaryContainer = CeramicLightOnSecondary,
+    tertiary = CeramicLightWarning,
+    onTertiary = Color.White,
+    tertiaryContainer = CeramicLightWarningContainer,
+    onTertiaryContainer = CeramicLightOnWarningContainer,
+    error = CeramicLightDestructive,
+    onError = CeramicLightOnDestructive,
+    errorContainer = CeramicLightDestructiveContainer,
+    onErrorContainer = CeramicLightOnDestructiveContainer,
+    background = CeramicLightBackground,
+    onBackground = CeramicLightForeground,
+    surface = CeramicLightCard,
+    onSurface = CeramicLightForeground,
+    surfaceVariant = CeramicLightInputRest,
+    onSurfaceVariant = CeramicLightMutedForeground,
+    outline = CeramicLightOutline,
+    outlineVariant = CeramicLightBorder
+)
+
+private val CeramicDarkColorScheme = darkColorScheme(
+    primary = CeramicDarkPrimary,
+    onPrimary = CeramicDarkOnPrimary,
+    primaryContainer = CeramicDarkPrimaryContainer,
+    onPrimaryContainer = CeramicDarkOnPrimaryContainer,
+    secondary = CeramicDarkSecondary,
+    onSecondary = CeramicDarkOnSecondary,
+    secondaryContainer = CeramicDarkSecondary,
+    onSecondaryContainer = CeramicDarkOnSecondary,
+    tertiary = CeramicDarkWarning,
+    onTertiary = Color(0xFF3A2200),
+    tertiaryContainer = CeramicDarkWarningContainer,
+    onTertiaryContainer = CeramicDarkOnWarningContainer,
+    error = CeramicDarkDestructive,
+    onError = CeramicDarkOnDestructive,
+    errorContainer = CeramicDarkDestructiveContainer,
+    onErrorContainer = CeramicDarkOnDestructiveContainer,
+    background = CeramicDarkBackground,
+    onBackground = CeramicDarkForeground,
+    surface = CeramicDarkCard,
+    onSurface = CeramicDarkForeground,
+    surfaceVariant = CeramicDarkInputRest,
+    onSurfaceVariant = CeramicDarkMutedForeground,
+    outline = CeramicDarkOutline,
+    outlineVariant = CeramicDarkBorder
+)
+
+private val EmeraldLightColorScheme = lightColorScheme(
+    primary = EmeraldPrimary,
+    onPrimary = EmeraldOnPrimary,
+    primaryContainer = EmeraldPrimaryContainer,
+    onPrimaryContainer = EmeraldOnPrimaryContainer,
+    secondary = SlateSecondary,
+    onSecondary = SlateOnSecondary,
+    secondaryContainer = SlateSecondaryContainer,
+    onSecondaryContainer = SlateOnSecondaryContainer,
+    tertiary = AmberTertiary,
+    onTertiary = AmberOnTertiary,
+    tertiaryContainer = AmberTertiaryContainer,
+    onTertiaryContainer = AmberOnTertiaryContainer,
+    error = CrimsonError,
+    onError = CrimsonOnError,
+    errorContainer = CrimsonErrorContainer,
+    onErrorContainer = CrimsonOnErrorContainer,
+    background = LightBackground,
+    onBackground = LightOnBackground,
+    surface = LightSurface,
+    onSurface = LightOnSurface,
+    surfaceVariant = LightSurfaceVariant,
+    onSurfaceVariant = LightOnSurfaceVariant,
+    outline = LightOutline,
+    outlineVariant = LightOutlineVariant
+)
+
+private val EmeraldDarkColorScheme = darkColorScheme(
+    primary = DarkEmeraldPrimary,
+    onPrimary = DarkEmeraldOnPrimary,
+    primaryContainer = DarkEmeraldPrimaryContainer,
+    onPrimaryContainer = DarkEmeraldOnPrimaryContainer,
+    secondary = DarkSlateSecondary,
+    onSecondary = DarkSlateOnSecondary,
+    secondaryContainer = DarkSlateSecondaryContainer,
+    onSecondaryContainer = DarkSlateOnSecondaryContainer,
+    tertiary = DarkAmberTertiary,
+    onTertiary = DarkAmberOnTertiary,
+    tertiaryContainer = DarkAmberTertiaryContainer,
+    onTertiaryContainer = DarkAmberOnTertiaryContainer,
+    error = DarkCrimsonError,
+    onError = DarkCrimsonOnError,
+    errorContainer = DarkCrimsonErrorContainer,
+    onErrorContainer = DarkCrimsonOnErrorContainer,
+    background = DarkBackground,
+    onBackground = DarkOnBackground,
+    surface = DarkSurface,
+    onSurface = DarkOnSurface,
+    surfaceVariant = DarkSurfaceVariant,
+    onSurfaceVariant = DarkOnSurfaceVariant,
+    outline = DarkOutline,
+    outlineVariant = DarkOutlineVariant
+)
+
+private val IndigoLightColorScheme = lightColorScheme(
+    primary = IndigoLightPrimary,
+    onPrimary = IndigoLightOnPrimary,
+    primaryContainer = IndigoLightPrimaryContainer,
+    onPrimaryContainer = IndigoLightOnPrimaryContainer,
+    secondary = IndigoLightPrimary,
+    onSecondary = IndigoLightOnPrimary,
+    secondaryContainer = IndigoLightSecondary,
+    onSecondaryContainer = IndigoLightOnSecondary,
+    tertiary = IndigoLightWarning,
+    onTertiary = Color.White,
+    tertiaryContainer = IndigoLightWarningContainer,
+    onTertiaryContainer = IndigoLightOnWarningContainer,
+    error = IndigoLightDestructive,
+    onError = IndigoLightOnDestructive,
+    errorContainer = IndigoLightDestructiveContainer,
+    onErrorContainer = IndigoLightOnDestructiveContainer,
+    background = IndigoLightBackground,
+    onBackground = IndigoLightForeground,
+    surface = IndigoLightCard,
+    onSurface = IndigoLightForeground,
+    surfaceVariant = IndigoLightSecondary,
+    onSurfaceVariant = IndigoLightMutedForeground,
+    outline = IndigoLightOutline,
+    outlineVariant = IndigoLightBorder
+)
+
+private val IndigoDarkColorScheme = darkColorScheme(
+    primary = IndigoDarkPrimary,
+    onPrimary = IndigoDarkOnPrimary,
+    primaryContainer = IndigoDarkPrimaryContainer,
+    onPrimaryContainer = IndigoDarkOnPrimaryContainer,
+    secondary = IndigoDarkPrimary,
+    onSecondary = IndigoDarkOnPrimary,
+    secondaryContainer = IndigoDarkSecondary,
+    onSecondaryContainer = IndigoDarkOnSecondary,
+    tertiary = IndigoDarkWarning,
+    onTertiary = Color(0xFF3A2200),
+    tertiaryContainer = IndigoDarkWarningContainer,
+    onTertiaryContainer = IndigoDarkOnWarningContainer,
+    error = IndigoDarkDestructive,
+    onError = IndigoDarkOnDestructive,
+    errorContainer = IndigoDarkDestructiveContainer,
+    onErrorContainer = IndigoDarkOnDestructiveContainer,
+    background = IndigoDarkBackground,
+    onBackground = IndigoDarkForeground,
+    surface = IndigoDarkCard,
+    onSurface = IndigoDarkForeground,
+    surfaceVariant = IndigoDarkSecondary,
+    onSurfaceVariant = IndigoDarkMutedForeground,
+    outline = IndigoDarkOutline,
+    outlineVariant = IndigoDarkBorder
+)
+
+private val OceanLightColorScheme = lightColorScheme(
+    primary = OceanLightPrimary,
+    onPrimary = OceanLightOnPrimary,
+    primaryContainer = OceanLightPrimaryContainer,
+    onPrimaryContainer = OceanLightOnPrimaryContainer,
+    secondary = OceanLightSecondary,
+    onSecondary = OceanLightOnSecondary,
+    secondaryContainer = OceanLightSecondary,
+    onSecondaryContainer = OceanLightOnSecondary,
+    tertiary = AmberTertiary,
+    onTertiary = AmberOnTertiary,
+    tertiaryContainer = AmberTertiaryContainer,
+    onTertiaryContainer = AmberOnTertiaryContainer,
+    error = CrimsonError,
+    onError = CrimsonOnError,
+    errorContainer = CrimsonErrorContainer,
+    onErrorContainer = CrimsonOnErrorContainer,
+    background = OceanLightBackground,
+    onBackground = OceanLightForeground,
+    surface = OceanLightCard,
+    onSurface = OceanLightForeground,
+    surfaceVariant = OceanLightInputRest,
+    onSurfaceVariant = OceanLightMutedForeground,
+    outline = OceanLightOutline,
+    outlineVariant = OceanLightBorder
+)
+
+private val OceanDarkColorScheme = darkColorScheme(
+    primary = OceanDarkPrimary,
+    onPrimary = OceanDarkOnPrimary,
+    primaryContainer = OceanDarkPrimaryContainer,
+    onPrimaryContainer = OceanDarkOnPrimaryContainer,
+    secondary = OceanDarkSecondary,
+    onSecondary = OceanDarkOnSecondary,
+    secondaryContainer = OceanDarkSecondary,
+    onSecondaryContainer = OceanDarkOnSecondary,
+    tertiary = DarkAmberTertiary,
+    onTertiary = DarkAmberOnTertiary,
+    tertiaryContainer = DarkAmberTertiaryContainer,
+    onTertiaryContainer = DarkAmberOnTertiaryContainer,
+    error = DarkCrimsonError,
+    onError = DarkCrimsonOnError,
+    errorContainer = DarkCrimsonErrorContainer,
+    onErrorContainer = DarkCrimsonOnErrorContainer,
+    background = OceanDarkBackground,
+    onBackground = OceanDarkForeground,
+    surface = OceanDarkCard,
+    onSurface = OceanDarkForeground,
+    surfaceVariant = OceanDarkInputRest,
+    onSurfaceVariant = OceanDarkMutedForeground,
+    outline = OceanDarkOutline,
+    outlineVariant = OceanDarkBorder
+)
+
+private val TerraLightColorScheme = lightColorScheme(
+    primary = TerraLightPrimary,
+    onPrimary = TerraLightOnPrimary,
+    primaryContainer = TerraLightPrimaryContainer,
+    onPrimaryContainer = TerraLightOnPrimaryContainer,
+    secondary = TerraLightSecondary,
+    onSecondary = TerraLightOnSecondary,
+    secondaryContainer = TerraLightSecondary,
+    onSecondaryContainer = TerraLightOnSecondary,
+    tertiary = CeramicLightWarning,
+    onTertiary = Color.White,
+    tertiaryContainer = CeramicLightWarningContainer,
+    onTertiaryContainer = CeramicLightOnWarningContainer,
+    error = CrimsonError,
+    onError = CrimsonOnError,
+    errorContainer = CrimsonErrorContainer,
+    onErrorContainer = CrimsonOnErrorContainer,
+    background = TerraLightBackground,
+    onBackground = TerraLightForeground,
+    surface = TerraLightCard,
+    onSurface = TerraLightForeground,
+    surfaceVariant = TerraLightInputRest,
+    onSurfaceVariant = TerraLightMutedForeground,
+    outline = TerraLightOutline,
+    outlineVariant = TerraLightBorder
+)
+
+private val TerraDarkColorScheme = darkColorScheme(
+    primary = TerraDarkPrimary,
+    onPrimary = TerraDarkOnPrimary,
+    primaryContainer = TerraDarkPrimaryContainer,
+    onPrimaryContainer = TerraDarkOnPrimaryContainer,
+    secondary = TerraDarkSecondary,
+    onSecondary = TerraDarkOnSecondary,
+    secondaryContainer = TerraDarkSecondary,
+    onSecondaryContainer = TerraDarkOnSecondary,
+    tertiary = CeramicDarkWarning,
+    onTertiary = Color(0xFF3A2200),
+    tertiaryContainer = CeramicDarkWarningContainer,
+    onTertiaryContainer = CeramicDarkOnWarningContainer,
+    error = DarkCrimsonError,
+    onError = DarkCrimsonOnError,
+    errorContainer = DarkCrimsonErrorContainer,
+    onErrorContainer = DarkCrimsonOnErrorContainer,
+    background = TerraDarkBackground,
+    onBackground = TerraDarkForeground,
+    surface = TerraDarkCard,
+    onSurface = TerraDarkForeground,
+    surfaceVariant = TerraDarkInputRest,
+    onSurfaceVariant = TerraDarkMutedForeground,
+    outline = TerraDarkOutline,
+    outlineVariant = TerraDarkBorder
+)
+
+val RetailCoreShapes = Shapes(
+    extraSmall = RoundedCornerShape(8.dp),
+    small = RoundedCornerShape(12.dp),
+    medium = RoundedCornerShape(14.dp),
+    large = RoundedCornerShape(18.dp),
+    extraLarge = RoundedCornerShape(24.dp)
+)
+
+fun colorSchemeFor(
+    darkTheme: Boolean,
+    palette: ThemePalette,
+    oledDark: Boolean = false
+): ColorScheme {
+    val base = when (palette) {
+        ThemePalette.WARM_CERAMIC -> if (darkTheme) CeramicDarkColorScheme else CeramicLightColorScheme
+        ThemePalette.INDIGO_SLATE -> if (darkTheme) IndigoDarkColorScheme else IndigoLightColorScheme
+        ThemePalette.EMERALD_COMMERCE -> if (darkTheme) EmeraldDarkColorScheme else EmeraldLightColorScheme
+        ThemePalette.OCEAN_COBALT -> if (darkTheme) OceanDarkColorScheme else OceanLightColorScheme
+        ThemePalette.SUNSET_TERRACOTTA -> if (darkTheme) TerraDarkColorScheme else TerraLightColorScheme
+    }
+    if (!darkTheme || !oledDark) return base
+    return base.copy(
+        background = Color.Black,
+        surface = Color(0xFF0A0A0C),
+        surfaceVariant = Color(0xFF141418),
+        outlineVariant = Color(0xFF23232A)
+    )
+}
+
+fun semanticColorsFor(
+    darkTheme: Boolean,
+    palette: ThemePalette,
+    oledDark: Boolean = false
+): NexusSemanticColors {
+    val base = when (palette) {
+        ThemePalette.WARM_CERAMIC -> if (darkTheme) CeramicDarkSemantic else CeramicLightSemantic
+        ThemePalette.INDIGO_SLATE -> if (darkTheme) IndigoDarkSemantic else IndigoLightSemantic
+        ThemePalette.EMERALD_COMMERCE -> if (darkTheme) EmeraldDarkSemantic else EmeraldLightSemantic
+        ThemePalette.OCEAN_COBALT -> if (darkTheme) OceanDarkSemantic else OceanLightSemantic
+        ThemePalette.SUNSET_TERRACOTTA -> if (darkTheme) TerraDarkSemantic else TerraLightSemantic
+    }
+    if (!darkTheme || !oledDark) return base
+    return base.copy(
+        borderSubtle = Color(0xFF23232A),
+        cardElevated = Color(0xFF121216),
+        inputResting = Color(0xFF131317),
+        inputFocused = Color(0xFF0C0C10),
+        dockBackground = Color(0xFF0F0F12),
+        dockActivePill = Color(0xFF1F1F25)
+    )
+}
+
+@Composable
+fun RetailCoreTheme(
+    darkTheme: Boolean = isSystemInDarkTheme(),
+    palette: ThemePalette = ThemePalette.WARM_CERAMIC,
+    oledDark: Boolean = false,
+    content: @Composable () -> Unit
+) {
+    val colorScheme = colorSchemeFor(darkTheme = darkTheme, palette = palette, oledDark = oledDark)
+    val semantics = semanticColorsFor(darkTheme = darkTheme, palette = palette, oledDark = oledDark)
+    CompositionLocalProvider(
+        LocalNexusSemanticColors provides semantics,
+        LocalNexusThemePalette provides palette
+    ) {
+        MaterialTheme(
+            colorScheme = colorScheme,
+            typography = RetailCoreTypography,
+            shapes = RetailCoreShapes,
+            content = content
+        )
+    }
+}

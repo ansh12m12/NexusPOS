@@ -1,0 +1,93 @@
+{
+  "entities": {
+    "Organisation": {
+      "title": "Organisation",
+      "description": "Root tenant document representing a retail business registered by an authenticated Google owner.",
+      "type": "object",
+      "properties": {
+        "ownerUid": { "type": "string", "description": "Firebase Auth UID of the business owner." },
+        "memberUids": { "type": "array", "description": "Bounded list of authorised Firebase Auth UIDs belonging to this business (max 50)." },
+        "businessName": { "type": "string", "description": "Display name of the retail business." },
+        "businessType": { "type": "string", "enum": ["GROCERY", "SUPERMARKET", "GARMENTS", "ELECTRONICS", "PHARMACY", "WHOLESALE", "GENERAL"] },
+        "currencyCode": { "type": "string", "description": "ISO 4217 currency code such as INR, USD." },
+        "taxScheme": { "type": "string", "enum": ["GST", "VAT", "SALES_TAX", "NONE"] },
+        "gstin": { "type": "string", "description": "Optional business tax registration number." },
+        "phone": { "type": "string", "description": "Business contact phone." },
+        "address": { "type": "string", "description": "Registered business address." },
+        "defaultLanguage": { "type": "string", "enum": ["en", "hi", "gu"] },
+        "syncVersion": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp via FieldValue.serverTimestamp()." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp via FieldValue.serverTimestamp()." }
+      },
+      "required": ["ownerUid", "memberUids", "businessName", "businessType", "currencyCode", "taxScheme", "defaultLanguage", "syncVersion", "createdAt", "updatedAt"]
+    },
+    "Branch": {
+      "title": "Branch",
+      "description": "Physical store or warehouse branch belonging to an organisation.",
+      "type": "object",
+      "properties": {
+        "orgId": { "type": "string" },
+        "ownerUid": { "type": "string" },
+        "memberUids": { "type": "array" },
+        "branchCode": { "type": "string" },
+        "name": { "type": "string" },
+        "address": { "type": "string" },
+        "phone": { "type": "string" },
+        "active": { "type": "boolean" },
+        "syncVersion": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["orgId", "ownerUid", "memberUids", "branchCode", "name", "active", "syncVersion", "createdAt", "updatedAt"]
+    },
+    "AuditLog": {
+      "title": "AuditLog",
+      "description": "Immutable append-only record of sensitive actions performed in the organisation.",
+      "type": "object",
+      "properties": {
+        "orgId": { "type": "string" },
+        "ownerUid": { "type": "string" },
+        "memberUids": { "type": "array" },
+        "branchId": { "type": "string" },
+        "employeeId": { "type": "string" },
+        "employeeName": { "type": "string" },
+        "action": { "type": "string" },
+        "entityType": { "type": "string" },
+        "entityId": { "type": "string" },
+        "details": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["orgId", "ownerUid", "memberUids", "branchId", "employeeId", "employeeName", "action", "entityType", "details", "createdAt"]
+    },
+    "UserOrgLink": {
+      "title": "UserOrgLink",
+      "description": "Maps an authenticated user UID to their active organisation ID.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "orgId": { "type": "string" },
+        "role": { "type": "string", "enum": ["OWNER", "MANAGER", "CASHIER", "INVENTORY"] },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "orgId", "role", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserOrgLink" },
+      "description": "Private user-to-organisation binding document."
+    },
+    "/orgs/{orgId}": {
+      "schema": { "$ref": "#/entities/Organisation" },
+      "description": "Organisation root record isolated by memberUids and ownerUid."
+    },
+    "/orgs/{orgId}/branches/{branchId}": {
+      "schema": { "$ref": "#/entities/Branch" },
+      "description": "Branch records belonging to an organisation."
+    },
+    "/orgs/{orgId}/audit_logs/{logId}": {
+      "schema": { "$ref": "#/entities/AuditLog" },
+      "description": "Append-only immutable audit log entries for security accountability."
+    }
+  }
+}

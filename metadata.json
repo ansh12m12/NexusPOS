@@ -1,0 +1,6 @@
+{
+  "name": "NexusPOS",
+  "description": "Offline-first Android retail management, POS billing, customer credit ledger, QR loyalty, and inventory system.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
