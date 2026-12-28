@@ -753,6 +753,7 @@ private fun SmsSettingsTab(
             currencyCode = org.currencyCode,
             currencySymbol = currencySymbol,
             current = automationSettings,
+            shopPhone = org.phone,
             onSave = onSaveAutomationSettings
         )
     }

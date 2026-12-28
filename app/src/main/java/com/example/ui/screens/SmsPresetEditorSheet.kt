@@ -15,10 +15,14 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.ExpandLess
+import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Save
@@ -53,6 +57,7 @@ import com.example.core.config.AutomationSettings
 import com.example.core.config.CreditSmsPreset
 import com.example.core.config.ReminderTone
 import com.example.core.config.SmsPresetOption
+import com.example.core.config.SmsTemplateTag
 import com.example.ui.components.FormSectionCard
 import com.example.ui.components.FullPageFormScaffold
 import com.example.ui.components.NexusPrimaryButton
@@ -74,36 +79,6 @@ private enum class OtherTemplateKind(val label: String) {
     RECEIPT("Receipt")
 }
 
-private val creditSaleTokens = listOf(
-    "{customer}",
-    "{company}",
-    "{shop}",
-    "{invoice}",
-    "{bill_total}",
-    "{credit_amount}",
-    "{balance}",
-    "{due_date}",
-    "{upi_link}"
-)
-
-private val reminderTokens = listOf(
-    "{customer}",
-    "{company}",
-    "{shop}",
-    "{amount}",
-    "{due_date}",
-    "{upi_link}"
-)
-
-private val receiptTokens = listOf(
-    "{customer}",
-    "{company}",
-    "{shop}",
-    "{amount}",
-    "{mode}",
-    "{remaining}"
-)
-
 /**
  * Full-screen SMS Preset Editor System allowing merchants to customize built-in presets,
  * create/rename/delete custom named presets, edit reminder/receipt templates, insert
@@ -116,6 +91,7 @@ fun SmsPresetEditorSheet(
     currencyCode: String,
     currencySymbol: String,
     current: AutomationSettings,
+    shopPhone: String = "",
     onSave: (AutomationSettings) -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -160,6 +136,7 @@ fun SmsPresetEditorSheet(
     }
     var pendingDeleteOption by remember { mutableStateOf<SmsPresetOption?>(null) }
     var statusNote by remember { mutableStateOf<String?>(null) }
+    var showTagGuide by remember { mutableStateOf(false) }
 
     Dialog(
         onDismissRequest = onDismiss,
@@ -209,7 +186,8 @@ fun SmsPresetEditorSheet(
             SmsEditorTab.REMINDERS_RECEIPT -> applyCurrentOtherTemplateToDraft()
         }
 
-        val liveCreditPreview = remember(presetTemplateInput, draft, businessName, currencySymbol, sampleUpi, selectedOption.id) {
+        val sampleShopPhone = shopPhone.ifBlank { "+91 98765 43210" }
+        val liveCreditPreview = remember(presetTemplateInput, draft, businessName, sampleShopPhone, currencySymbol, sampleUpi, selectedOption.id) {
             val temp = AutomationSettings.stripInternalTokens(presetTemplateInput).let { cleaned ->
                 val builtIn = CreditSmsPreset.findExact(selectedOption.id)
                 if (builtIn != null) draft.withCreditPresetTemplate(builtIn, cleaned)
@@ -226,21 +204,26 @@ fun SmsPresetEditorSheet(
                 creditAmount = 800.0,
                 totalBalance = 1450.0,
                 dueDateText = "15 Jan 2027",
-                upiLink = sampleUpi
+                upiLink = sampleUpi,
+                shopPhone = sampleShopPhone,
+                customerCode = "CUST-104",
+                customerPhone = "9876500111",
+                dueDays = 15,
+                creditLimit = 15000.0
             )
         }
 
-        val liveOtherPreview = remember(otherTemplateInput, otherKind, draft, businessName, currencySymbol, sampleUpi) {
+        val liveOtherPreview = remember(otherTemplateInput, otherKind, draft, businessName, sampleShopPhone, currencySymbol, sampleUpi) {
             val cleaned = AutomationSettings.stripInternalTokens(otherTemplateInput)
             when (otherKind) {
                 OtherTemplateKind.POLITE -> draft.copy(templatePolite = cleaned.ifBlank { AutomationSettings.DEFAULT_POLITE_TEMPLATE })
-                    .renderReminderMessage(ReminderTone.POLITE, businessName.ifBlank { "Nexus Mart" }, "Rohan", currencySymbol, 1450.0, "Due soon", sampleUpi, "Apex Textiles")
+                    .renderReminderMessage(ReminderTone.POLITE, businessName.ifBlank { "Nexus Mart" }, "Rohan", currencySymbol, 1450.0, "Due soon", sampleUpi, "Apex Textiles", sampleShopPhone, "CUST-104", "9876500111", 15000.0, 0)
                 OtherTemplateKind.FIRM -> draft.copy(templateFirm = cleaned.ifBlank { AutomationSettings.DEFAULT_FIRM_TEMPLATE })
-                    .renderReminderMessage(ReminderTone.FIRM, businessName.ifBlank { "Nexus Mart" }, "Rohan", currencySymbol, 1450.0, "Due soon", sampleUpi, "Apex Textiles")
+                    .renderReminderMessage(ReminderTone.FIRM, businessName.ifBlank { "Nexus Mart" }, "Rohan", currencySymbol, 1450.0, "Due soon", sampleUpi, "Apex Textiles", sampleShopPhone, "CUST-104", "9876500111", 15000.0, 3)
                 OtherTemplateKind.OVERDUE -> draft.copy(templateOverdue = cleaned.ifBlank { AutomationSettings.DEFAULT_OVERDUE_TEMPLATE })
-                    .renderReminderMessage(ReminderTone.OVERDUE, businessName.ifBlank { "Nexus Mart" }, "Rohan", currencySymbol, 1450.0, "7d overdue", sampleUpi, "Apex Textiles")
+                    .renderReminderMessage(ReminderTone.OVERDUE, businessName.ifBlank { "Nexus Mart" }, "Rohan", currencySymbol, 1450.0, "7d overdue", sampleUpi, "Apex Textiles", sampleShopPhone, "CUST-104", "9876500111", 15000.0, 7)
                 OtherTemplateKind.RECEIPT -> draft.copy(templateReceipt = cleaned.ifBlank { AutomationSettings.DEFAULT_RECEIPT_TEMPLATE })
-                    .renderReceiptMessage(businessName.ifBlank { "Nexus Mart" }, "Rohan", currencySymbol, 500.0, "UPI", 950.0, "Apex Textiles")
+                    .renderReceiptMessage(businessName.ifBlank { "Nexus Mart" }, "Rohan", currencySymbol, 500.0, "UPI", 950.0, "Apex Textiles", sampleShopPhone, "CUST-104", "9876500111")
             }
         }
 
@@ -624,25 +607,54 @@ fun SmsPresetEditorSheet(
                         modifier = Modifier.fillMaxWidth()
                     )
 
-                    Text(
-                        text = "Tap to insert tag",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Tap to insert tag (${AutomationSettings.CREDIT_SALE_TAGS.size})",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        TextButton(
+                            onClick = { showTagGuide = !showTagGuide },
+                            modifier = Modifier.testTag("sms_editor_toggle_tag_guide")
+                        ) {
+                            Icon(Icons.Rounded.Info, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text(if (showTagGuide) "Hide Guide" else "Tag Guide")
+                            Icon(
+                                if (showTagGuide) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+                    }
                     FlowRow(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        creditSaleTokens.forEach { token ->
+                        AutomationSettings.CREDIT_SALE_TAGS.forEach { tag ->
                             AssistChip(
                                 onClick = {
                                     val sep = if (presetTemplateInput.isEmpty() || presetTemplateInput.endsWith(" ")) "" else " "
-                                    presetTemplateInput = (presetTemplateInput + sep + token).take(640)
+                                    presetTemplateInput = (presetTemplateInput + sep + tag.token).take(640)
                                 },
-                                label = { Text(token, style = MaterialTheme.typography.labelSmall) },
-                                modifier = Modifier.testTag("sms_editor_chip_${token.trim('{', '}')}")
+                                label = { Text(tag.token, style = MaterialTheme.typography.labelSmall) },
+                                modifier = Modifier.testTag("sms_editor_chip_${tag.token.trim('{', '}')}")
                             )
                         }
+                    }
+
+                    AnimatedVisibility(visible = showTagGuide) {
+                        SmsTagGuideCard(
+                            tags = AutomationSettings.CREDIT_SALE_TAGS,
+                            onInsert = { token ->
+                                val sep = if (presetTemplateInput.isEmpty() || presetTemplateInput.endsWith(" ")) "" else " "
+                                presetTemplateInput = (presetTemplateInput + sep + token).take(640)
+                            }
+                        )
                     }
 
                     Surface(
@@ -743,20 +755,57 @@ fun SmsPresetEditorSheet(
                         modifier = Modifier.fillMaxWidth()
                     )
 
-                    val chips = if (otherKind == OtherTemplateKind.RECEIPT) receiptTokens else reminderTokens
+                    val activeTags = if (otherKind == OtherTemplateKind.RECEIPT) {
+                        AutomationSettings.RECEIPT_TAGS
+                    } else {
+                        AutomationSettings.REMINDER_TAGS
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Tap to insert tag (${activeTags.size})",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        TextButton(
+                            onClick = { showTagGuide = !showTagGuide },
+                            modifier = Modifier.testTag("sms_editor_toggle_other_tag_guide")
+                        ) {
+                            Icon(Icons.Rounded.Info, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text(if (showTagGuide) "Hide Guide" else "Tag Guide")
+                            Icon(
+                                if (showTagGuide) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+                    }
                     FlowRow(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        chips.forEach { token ->
+                        activeTags.forEach { tag ->
                             AssistChip(
                                 onClick = {
                                     val sep = if (otherTemplateInput.isEmpty() || otherTemplateInput.endsWith(" ")) "" else " "
-                                    otherTemplateInput = (otherTemplateInput + sep + token).take(640)
+                                    otherTemplateInput = (otherTemplateInput + sep + tag.token).take(640)
                                 },
-                                label = { Text(token, style = MaterialTheme.typography.labelSmall) }
+                                label = { Text(tag.token, style = MaterialTheme.typography.labelSmall) }
                             )
                         }
+                    }
+                    AnimatedVisibility(visible = showTagGuide) {
+                        SmsTagGuideCard(
+                            tags = activeTags,
+                            onInsert = { token ->
+                                val sep = if (otherTemplateInput.isEmpty() || otherTemplateInput.endsWith(" ")) "" else " "
+                                otherTemplateInput = (otherTemplateInput + sep + token).take(640)
+                            }
+                        )
                     }
 
                     Surface(
@@ -781,6 +830,76 @@ fun SmsPresetEditorSheet(
                                 modifier = Modifier.testTag("sms_editor_other_preview")
                             )
                         }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SmsTagGuideCard(
+    tags: List<SmsTemplateTag>,
+    onInsert: (String) -> Unit
+) {
+    val semantics = LocalNexusSemanticColors.current
+    Surface(
+        shape = RoundedCornerShape(12.dp),
+        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+        border = BorderStroke(1.dp, semantics.borderSubtle),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("sms_editor_tag_guide_card")
+    ) {
+        Column(
+            modifier = Modifier.padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Text(
+                text = "SMS Template Tag Guide",
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.primary
+            )
+            Text(
+                text = "Tap any row to insert that tag. Note: {identity_title} is strictly private and always removed.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            HorizontalDivider(color = semantics.borderSubtle.copy(alpha = 0.6f))
+            tags.forEach { tag ->
+                Surface(
+                    onClick = { onInsert(tag.token) },
+                    shape = RoundedCornerShape(8.dp),
+                    color = MaterialTheme.colorScheme.surface,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 10.dp, vertical = 8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "${tag.token} · ${tag.label}",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                            Text(
+                                text = "${tag.description} (e.g. ${tag.example})",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Icon(
+                            imageVector = Icons.Rounded.Add,
+                            contentDescription = "Insert ${tag.token}",
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(16.dp)
+                        )
                     }
                 }
             }

@@ -61,6 +61,7 @@ fun CreditSmsSettingsCard(
     currencyCode: String,
     currencySymbol: String,
     current: AutomationSettings,
+    shopPhone: String = "",
     onSave: (AutomationSettings) -> Unit
 ) {
     val context = LocalContext.current
@@ -162,7 +163,7 @@ fun CreditSmsSettingsCard(
         )
     }
 
-    val livePreview = remember(previewSettings, activeEditingOption.id, businessName, currencySymbol, sampleUpi) {
+    val livePreview = remember(previewSettings, activeEditingOption.id, businessName, shopPhone, currencySymbol, sampleUpi) {
         previewSettings.renderCreditPurchaseMessage(
             presetId = activeEditingOption.id,
             shopName = businessName.ifBlank { "Nexus Mart" },
@@ -174,7 +175,12 @@ fun CreditSmsSettingsCard(
             creditAmount = 800.0,
             totalBalance = 1450.0,
             dueDateText = "15 Jan 2027",
-            upiLink = sampleUpi
+            upiLink = sampleUpi,
+            shopPhone = shopPhone.ifBlank { "+91 98765 43210" },
+            customerCode = "CUST-104",
+            customerPhone = "9876500111",
+            dueDays = 15,
+            creditLimit = 15000.0
         )
     }
 
@@ -417,7 +423,7 @@ fun CreditSmsSettingsCard(
             value = editingTemplateText,
             onValueChange = { editingTemplateText = it.take(640) },
             label = "${activeEditingOption.label} Template",
-            infoText = "Tags: {customer}, {company}, {shop}, {invoice}, {bill_total}, {credit_amount}, {balance}, {due_date}, {upi_link}. Identity Title is internal only and never sent.",
+            infoText = "Supports 20 tags including {customer}, {company}, {customer_code}, {shop}, {shop_phone}, {invoice}, {bill_total}, {paid_now}, {credit_amount}, {prev_balance}, {balance}, {due_date}, {due_days}, {credit_limit}, {available_credit}, {date}, {time}, {upi_id}, {upi_link}. Tap Preset Editor for tap-to-insert chips and the full Tag Guide. Identity Title is private and never sent.",
             infoExample = CreditSmsPreset.STANDARD.defaultTemplate,
             singleLine = false,
             maxLines = 4,
@@ -470,6 +476,7 @@ fun CreditSmsSettingsCard(
             businessName = businessName,
             currencyCode = currencyCode,
             currencySymbol = currencySymbol,
+            shopPhone = shopPhone,
             current = previewSettings.copy(
                 autoCreditSmsMinAmount = minAmount.toDoubleOrNull()?.coerceAtLeast(0.0) ?: 0.0
             ),

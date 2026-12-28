@@ -1088,6 +1088,7 @@ fun CustomersHubScreen(
             amountDue = due,
             overdueDays = overdueDays,
             shopName = org.businessName,
+            shopPhone = org.phone,
             currencyCode = org.currencyCode,
             currencySymbol = currencySymbol,
             settings = automationSettings,
@@ -1113,6 +1114,7 @@ fun CustomersHubScreen(
             balances = balances,
             ageingMap = ageingMap,
             shopName = org.businessName,
+            shopPhone = org.phone,
             currencyCode = org.currencyCode,
             currencySymbol = currencySymbol,
             settings = automationSettings,
@@ -1182,6 +1184,7 @@ fun CustomersHubScreen(
             filteredCustomers = filteredCustomers,
             balances = balances,
             shopName = org.businessName,
+            shopPhone = org.phone,
             currencySymbol = currencySymbol,
             settings = automationSettings,
             onApplyBatch = { ids, enabled, presetId ->

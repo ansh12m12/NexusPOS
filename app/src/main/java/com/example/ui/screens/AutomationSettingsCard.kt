@@ -209,7 +209,7 @@ fun AutomationSettingsSection(
         FormSectionCard(
             icon = Icons.Rounded.AutoAwesome,
             title = "Message Templates",
-            subtitle = "Tags: {customer}, {amount}, {due_date}, {upi_link}, {shop}, {mode}, {remaining}"
+            subtitle = "Supports {customer}, {company}, {amount}, {prev_balance}, {remaining}, {balance_status}, {due_date}, {overdue_days}, {credit_limit}, {date}, {time}, {shop}, {shop_phone}, {upi_id}, {upi_link}. Use Settings → SMS → Preset Editor for the full tag guide."
         ) {
             NexusTextField(
                 value = tplPolite,

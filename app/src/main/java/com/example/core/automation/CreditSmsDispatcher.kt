@@ -125,7 +125,13 @@ object CreditSmsDispatcher {
             totalBalance = newTotalBalance,
             dueDateText = dueDateText,
             upiLink = upiLink,
-            customerCompany = customer.companyName
+            customerCompany = customer.companyName,
+            shopPhone = org.phone,
+            customerCode = customer.customerCode,
+            customerPhone = customer.phone,
+            dueDays = customer.defaultDueDays,
+            creditLimit = customer.creditLimit,
+            nowMs = createdAtMs
         )
 
         val reminderId = onLogReminder(

@@ -91,6 +91,7 @@ fun CustomerPaymentRequestSheet(
     amountDue: Double,
     overdueDays: Int,
     shopName: String,
+    shopPhone: String = "",
     currencyCode: String,
     currencySymbol: String,
     settings: AutomationSettings,
@@ -140,7 +141,12 @@ fun CustomerPaymentRequestSheet(
                 currencySymbol = currencySymbol,
                 amountDue = amountDue,
                 dueDateText = dueLabel,
-                upiLink = upiLink
+                upiLink = upiLink,
+                shopPhone = shopPhone,
+                customerCode = customer.customerCode,
+                customerPhone = customer.phone,
+                creditLimit = customer.creditLimit,
+                overdueDays = overdueDays
             )
         )
     }
@@ -456,6 +462,7 @@ fun BatchPaymentRequestSheet(
     balances: Map<String, Double>,
     ageingMap: Map<String, CustomerAgeingSummary>,
     shopName: String,
+    shopPhone: String = "",
     currencyCode: String,
     currencySymbol: String,
     settings: AutomationSettings,
@@ -512,7 +519,12 @@ fun BatchPaymentRequestSheet(
             currencySymbol = currencySymbol,
             amountDue = due,
             dueDateText = if (days > 0) "${days}d open" else "due soon",
-            upiLink = upi
+            upiLink = upi,
+            shopPhone = shopPhone,
+            customerCode = c.customerCode,
+            customerPhone = c.phone,
+            creditLimit = c.creditLimit,
+            overdueDays = days
         )
         return msg to upi
     }
@@ -756,6 +768,7 @@ fun PaymentReceiptShareDialog(
     paymentMode: String,
     remainingBalance: Double,
     shopName: String,
+    shopPhone: String = "",
     currencySymbol: String,
     settings: AutomationSettings,
     onLogReceipt: (String, String, String) -> Unit,
@@ -764,7 +777,7 @@ fun PaymentReceiptShareDialog(
 ) {
     val context = LocalContext.current
     val semantics = LocalNexusSemanticColors.current
-    val message = remember(customer, amountPaid, paymentMode, remainingBalance, shopName, settings) {
+    val message = remember(customer, amountPaid, paymentMode, remainingBalance, shopName, shopPhone, settings) {
         settings.renderReceiptMessage(
             shopName = shopName,
             customerName = customer.name,
@@ -772,7 +785,10 @@ fun PaymentReceiptShareDialog(
             currencySymbol = currencySymbol,
             amountPaid = amountPaid,
             paymentMode = paymentMode,
-            remainingBalance = remainingBalance
+            remainingBalance = remainingBalance,
+            shopPhone = shopPhone,
+            customerCode = customer.customerCode,
+            customerPhone = customer.phone
         )
     }
 

@@ -29,16 +29,21 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.rounded.Assessment
+import androidx.compose.material.icons.rounded.Badge
+import androidx.compose.material.icons.rounded.EditNote
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.HelpOutline
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Inventory2
+import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.People
 import androidx.compose.material.icons.rounded.PointOfSale
 import androidx.compose.material.icons.rounded.QrCode2
 import androidx.compose.material.icons.rounded.Restaurant
 import androidx.compose.material.icons.rounded.Security
+import androidx.compose.material.icons.rounded.Sms
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
@@ -60,7 +65,9 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.core.config.AutomationSettings
 import com.example.core.config.FeatureFlags
+import com.example.core.config.SmsTemplateTag
 import com.example.ui.components.AsyncBrandedArtwork
 import com.example.ui.components.NexusSearchField
 import com.example.ui.components.NexusTonalButton
@@ -71,7 +78,23 @@ private enum class HelpCategory(val label: String) {
     POS_DINING("POS & Dining"),
     STOCK("Stock"),
     CUSTOMERS("Customers"),
+    SMS_ALERTS("SMS & Templates"),
     REPORTS_ADMIN("Reports & Admin")
+}
+
+private enum class HelpSmsTagTab(val label: String, val exampleTemplate: String) {
+    CREDIT_SALE(
+        "Credit Sale",
+        "Hi {customer} ({company}), {credit_amount} added on {date} at {time} ({invoice}). Prev: {prev_balance}, Paid: {paid_now}, New Balance: {balance} (due {due_date}). Pay: {upi_id} {shop_phone}"
+    ),
+    REMINDER(
+        "Reminder",
+        "Hello {customer}, reminder from {shop} ({shop_phone}): {amount} due ({overdue_days}d open). Limit left: {available_credit}. Pay UPI: {upi_id}{upi_link}"
+    ),
+    RECEIPT(
+        "Receipt",
+        "Thank you {customer}! {shop} received {amount} via {mode} on {date} {time}. Prev: {prev_balance}, Remaining: {remaining} ({balance_status})."
+    )
 }
 
 private enum class HelpTarget {
@@ -259,12 +282,83 @@ fun HelpHubScreen(
                 steps = listOf(
                     "Open More → Features & Modules to pick a preset (Retail, Cafe, Restaurant, Pharmacy, Hybrid) or toggle individual modules.",
                     "Turn off Restaurant Mode, Credit Ledger, Loyalty, Multi-Branch, or Finance anytime—data stays safe even while hidden.",
-                    "In Settings, switch Theme (Light / Dark / System), Language (English / Hindi / Gujarati), Tax Scheme, and Currency.",
+                    "In Settings → Look, switch Theme (Light / Dark / System), color-visible Dark Palettes, OLED True Black, Dock pins, and Language.",
                     "In Branches, Sync & Backups, monitor cloud quota and save password-encrypted AES-256 backup files via Android Storage."
                 ),
                 proTip = "All features run offline-first on SQLite WAL, so toggling or syncing never interrupts active checkout.",
                 targetLabel = "Open Features & Modules",
                 target = HelpTarget.FEATURES
+            ),
+            HelpGuide(
+                id = "company_identity_title",
+                category = HelpCategory.CUSTOMERS,
+                icon = Icons.Rounded.Badge,
+                imageRes = R.drawable.img_empty_customers_1798133086918,
+                title = "Company Name & Private Identity Title",
+                summary = "Save where each customer works and add a private nickname or cue to tell apart look-alike names—without ever showing it in SMS.",
+                steps = listOf(
+                    "Open Customers and add or edit a customer profile.",
+                    "Enter Company / Workplace (e.g., Apex Textiles) so you can search by workplace and optionally include {company} in SMS templates.",
+                    "Enter Identity Title (e.g., Blue Bike Main Rd) to quickly pinpoint customers who share similar names during POS checkout or Khata lookup.",
+                    "Your Identity Title appears only inside the app to your staff—it is automatically stripped from every SMS, WhatsApp, and shared message."
+                ),
+                proTip = "Even if someone types {identity_title} into a custom SMS template, the app removes it before sending.",
+                targetLabel = "Open Customers",
+                target = HelpTarget.CUSTOMERS
+            ),
+            HelpGuide(
+                id = "auto_credit_sms",
+                category = HelpCategory.SMS_ALERTS,
+                icon = Icons.Rounded.Sms,
+                imageRes = R.drawable.img_empty_customers_1798133086918,
+                title = "Auto Credit Balance SMS & Messaging Services",
+                summary = "Automatically send updated Khata balances right after credit sales, and enable or disable every messaging channel individually.",
+                steps = listOf(
+                    "Go to Settings → SMS to manage Auto credit sale balance SMS (on by default after SMS permission is granted).",
+                    "Turn off individual services anytime: Payment reminder SMS, Payment receipt SMS, WhatsApp messaging, Manual SMS app fallback, or System share sheet.",
+                    "Control when auto-SMS fires: allow/skip partial credit bills, manual Khata debits, UPI link inclusion, and set a minimum credit amount.",
+                    "To opt out a single customer, open their profile in Customers → edit SMS preferences and toggle off Auto Credit SMS (or choose a custom preset).",
+                    "Use Batch Credit SMS Settings inside Customers to turn auto-SMS on/off or assign a preset for many customers at once."
+                ),
+                proTip = "Grant SEND_SMS permission once so credit balance SMS uses your SIM plan directly with real SENT / DELIVERED tracking.",
+                targetLabel = "Open Settings",
+                target = HelpTarget.SETTINGS
+            ),
+            HelpGuide(
+                id = "sms_preset_editor",
+                category = HelpCategory.SMS_ALERTS,
+                icon = Icons.Rounded.EditNote,
+                imageRes = R.drawable.img_empty_customers_1798133086918,
+                title = "SMS Preset Editor & Custom Templates",
+                summary = "Edit built-in presets, create your own named templates, insert dynamic tags with one tap, and preview messages live.",
+                steps = listOf(
+                    "Go to Settings → SMS and tap Preset Editor.",
+                    "Pick a built-in preset (Standard, Friendly, Formal Invoice, Hinglish, Custom) or tap New Preset to create your own named template (up to 25).",
+                    "Use the Credit Sale tab for post-purchase balance messages and the Reminder & Receipt tab for Polite, Firm, Overdue, and Thank-You receipts.",
+                    "Tap any tag chip below the editor (or open Tag Guide) to insert tags like {customer}, {company}, {prev_balance}, {paid_now}, {balance}, {due_days}, {credit_limit}, {date}, {time}, {shop_phone}, or {upi_id}.",
+                    "Check the Live Preview box, tap Set Default if desired, then press Save All Presets."
+                ),
+                proTip = "Use {upi_id} instead of {upi_link} when you want a short, single-part SMS that still shows your UPI address.",
+                targetLabel = "Open Settings",
+                target = HelpTarget.SETTINGS
+            ),
+            HelpGuide(
+                id = "settings_themes_dock",
+                category = HelpCategory.BASICS,
+                icon = Icons.Rounded.Palette,
+                imageRes = R.drawable.hero_retail_pos_1798128046092,
+                title = "Balanced Settings Tabs, Dock & Dark Palettes",
+                summary = "Find every setting faster across five focused tabs, customize your bottom navigation dock, and enjoy vibrant tinted dark themes.",
+                steps = listOf(
+                    "Store tab: Business Profile, Tax Scheme, Currency, Store UPI ID, App Lock PIN, Pharmacy Mode, and Business Management.",
+                    "Rules tab: POS tax-inclusive default, receipt footer, thermal paper width, low stock threshold, Khata due days, negative stock policy, and collapsible Overdue Fees.",
+                    "SMS tab: Individual messaging service toggles, Auto Credit SMS rules, quick template editor, and full SMS Preset Editor.",
+                    "Look tab: Automatic/Light/Dark mode, 9 color-visible dark palettes, OLED True Black mode, Bottom Navigation Dock customization, scanner beep, and language.",
+                    "Admin tab: Modules, Sync & Backups, Loyalty, Staff & PINs, Audit Log, Help & Guide, Error Logs, Lock, and Sign Out."
+                ),
+                proTip = "OLED True Black keeps pure black backgrounds while preserving each palette's signature accent hue on cards and borders.",
+                targetLabel = "Open Settings",
+                target = HelpTarget.SETTINGS
             )
         )
     }
@@ -277,6 +371,13 @@ fun HelpHubScreen(
             FieldGlossaryEntry("MRP", "Products", "Maximum Retail Price printed on the package; helps track discounts vs. selling price.", "240.00"),
             FieldGlossaryEntry("Credit Limit", "Customers", "Maximum unpaid Khata balance allowed before checkout warns the cashier.", "15000"),
             FieldGlossaryEntry("Due Days", "Customers & Invoices", "Number of days after a credit sale before the balance becomes overdue.", "15 or 30"),
+            FieldGlossaryEntry("Company / Workplace", "Customers & SMS", "Where the customer works or their business name; searchable and usable via {company} in SMS.", "Apex Textiles"),
+            FieldGlossaryEntry("Identity Title", "Customers (Internal)", "Private clue shown only to your staff to distinguish similar customer names. Never sent in SMS.", "Blue Bike Main Rd"),
+            FieldGlossaryEntry("Auto Credit SMS", "Settings → SMS & Khata", "Automatically sends the updated balance via SIM SMS immediately after a credit sale.", "On / Off per customer"),
+            FieldGlossaryEntry("SMS Preset", "Settings → SMS", "Reusable named message template assigned as the store default or to individual customers.", "Standard, Hinglish, VIP Net-30"),
+            FieldGlossaryEntry("Dynamic Tag", "SMS Preset Editor", "Placeholder inside curly braces replaced with real sale, balance, date, or customer details.", "{prev_balance}, {upi_id}"),
+            FieldGlossaryEntry("{upi_id} vs {upi_link}", "SMS Templates", "{upi_id} inserts your short UPI address; {upi_link} inserts a full clickable payment URL.", "shop@okaxis vs upi://pay?..."),
+            FieldGlossaryEntry("OLED True Black", "Settings → Look", "Switches dark mode canvas to pure black while keeping tinted palette accents on cards and controls.", "On / Off"),
             FieldGlossaryEntry("KOT", "Restaurant Mode", "Kitchen Order Ticket sent to Kitchen/Bar/Grill screens with only new items.", "KOT-042 · Table T3"),
             FieldGlossaryEntry("Batch & Expiry", "Stock & Pharmacy", "Manufacturer lot code and remaining shelf life in days for FIFO & expiry alerts.", "B2409 · 180 days")
         )
@@ -286,6 +387,10 @@ fun HelpHubScreen(
         listOf(
             FaqItem("Does NexusPOS work without internet?", "Yes. Billing, stock updates, credit ledger, KOT kitchen tickets, and reports all run locally in an offline SQLite WAL database. Cloud sync resumes automatically when online."),
             FaqItem("Will turning off a feature delete my saved data?", "No. Turning off Restaurant Mode, Loyalty, or Credit Ledger only hides its tabs and menu entries. Turning it back on restores all your records immediately."),
+            FaqItem("Will Identity Title ever appear in a customer's SMS or WhatsApp?", "Never. Identity Title is strictly internal for spotting similar names inside NexusPOS. Even if typed manually as {identity_title} or {identity}, it is automatically stripped before sending."),
+            FaqItem("How do I turn off auto credit SMS for just one customer?", "Open Customers, tap the customer to edit their profile (or SMS preferences), and toggle off Auto Credit SMS. You can also turn off Auto Credit SMS globally or batch-update customers from Settings → SMS."),
+            FaqItem("What is the difference between {upi_id} and {upi_link}?", "{upi_id} prints only your short UPI address (like myshop@okaxis), keeping SMS concise. {upi_link} appends the full clickable upi://pay link with the pre-filled balance amount."),
+            FaqItem("Where did Dock customization and SMS settings move?", "Settings now uses five balanced tabs: Dock customization moved into the Look tab alongside themes and palettes, SMS controls and the Preset Editor live in the SMS tab, and POS/stock/overdue rules are in the Rules tab."),
             FaqItem("How do I see help for any form field?", "Every input field has a blue info icon (i) on the right side. Tap it to read what to enter, rules, and an example without leaving the screen."),
             FaqItem("Why are some tabs or profit numbers hidden?", "NexusPOS enforces role-based access (Owner, Manager, Cashier, Stock Manager). Ask your Store Owner to adjust your role or unlock cost/profit permissions.")
         )
@@ -421,10 +526,10 @@ fun HelpHubScreen(
                 NexusSearchField(
                     value = search,
                     onValueChange = { search = it },
-                    placeholder = "Search guides, fields, or FAQs",
+                    placeholder = "Search guides, SMS tags, fields, or FAQs",
                     infoTitle = "Search Help",
-                    infoText = "Filter illustrated tutorials, field explanations (like HSN, SKU, GSTIN, or KOT), and frequently asked questions.",
-                    infoExample = "KOT, GSTIN, split payment, backup",
+                    infoText = "Filter illustrated tutorials, SMS template tags (like {prev_balance}, {upi_id}, {company}), field explanations, and FAQs.",
+                    infoExample = "SMS, identity title, {upi_id}, KOT, dark mode",
                     inputTestTag = "help_search_input",
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -507,6 +612,15 @@ fun HelpHubScreen(
                         onOpenFeature = { navigateTo(guide.target) }
                     )
                 }
+            }
+
+            // Interactive SMS Template & Tag Reference Guide
+            item {
+                Spacer(Modifier.height(4.dp))
+                SmsTemplateGuideSection(
+                    query = query,
+                    onOpenSettings = onOpenSettings
+                )
             }
 
             // Field Glossary Section
@@ -791,6 +905,181 @@ private fun HelpGuideCard(
                             leadingIcon = Icons.AutoMirrored.Rounded.ArrowForward,
                             onClick = onOpenFeature
                         )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SmsTemplateGuideSection(
+    query: String,
+    onOpenSettings: () -> Unit
+) {
+    var selectedTab by rememberSaveable { mutableStateOf(HelpSmsTagTab.CREDIT_SALE) }
+    val activeTags: List<SmsTemplateTag> = remember(selectedTab, query) {
+        val base = when (selectedTab) {
+            HelpSmsTagTab.CREDIT_SALE -> AutomationSettings.CREDIT_SALE_TAGS
+            HelpSmsTagTab.REMINDER -> AutomationSettings.REMINDER_TAGS
+            HelpSmsTagTab.RECEIPT -> AutomationSettings.RECEIPT_TAGS
+        }
+        if (query.isBlank()) base
+        else base.filter {
+            it.token.lowercase().contains(query) ||
+                it.label.lowercase().contains(query) ||
+                it.description.lowercase().contains(query) ||
+                it.example.lowercase().contains(query)
+        }
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("help_sms_template_guide"),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = "SMS Template & Tag Guide",
+                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                modifier = Modifier.weight(1f)
+            )
+            NexusTonalButton(
+                text = "Open Settings",
+                leadingIcon = Icons.Rounded.EditNote,
+                onClick = onOpenSettings
+            )
+        }
+        Surface(
+            shape = MaterialTheme.shapes.large,
+            color = MaterialTheme.colorScheme.surface,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(
+                modifier = Modifier.padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Text(
+                    text = "Place any tag in curly braces inside a preset or template and NexusPOS fills in live sale, balance, customer, or store details automatically.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier.padding(10.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Lock,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Text(
+                            text = "Privacy rule: {identity_title} and {identity} are internal-only and are automatically removed from every outgoing message.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSecondaryContainer
+                        )
+                    }
+                }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    HelpSmsTagTab.entries.forEach { tab ->
+                        FilterChip(
+                            selected = selectedTab == tab,
+                            onClick = { selectedTab = tab },
+                            label = { Text(tab.label) },
+                            modifier = Modifier.testTag("help_sms_tab_${tab.name.lowercase()}")
+                        )
+                    }
+                }
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.4f),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Text(
+                            text = "Sample ${selectedTab.label} Template",
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                        Text(
+                            text = selectedTab.exampleTemplate,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+                }
+                if (activeTags.isEmpty()) {
+                    Text(
+                        text = "No tags in ${selectedTab.label} matched \"$query\". Switch tabs or clear search.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(vertical = 6.dp)
+                    )
+                } else {
+                    activeTags.forEachIndexed { idx, tag ->
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 6.dp),
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = tag.token,
+                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                                Surface(
+                                    shape = RoundedCornerShape(100),
+                                    color = MaterialTheme.colorScheme.surfaceVariant
+                                ) {
+                                    Text(
+                                        text = tag.label,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                                    )
+                                }
+                            }
+                            Text(
+                                text = tag.description,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = "Example: ${tag.example}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        if (idx < activeTags.lastIndex) {
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                        }
                     }
                 }
             }

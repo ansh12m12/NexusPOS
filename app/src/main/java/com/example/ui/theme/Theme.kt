@@ -100,11 +100,11 @@ private val IndigoDarkSemantic = NexusSemanticColors(
     warningContainer = IndigoDarkWarningContainer,
     onWarningContainer = IndigoDarkOnWarningContainer,
     borderSubtle = IndigoDarkBorder,
-    cardElevated = Color(0xFF262456),
-    inputResting = Color(0xFF2A275C),
+    cardElevated = Color(0xFF302C69),
+    inputResting = Color(0xFF332F6F),
     inputFocused = IndigoDarkCard,
-    dockBackground = Color(0xFF1B193E),
-    dockActivePill = Color(0xFF383576)
+    dockBackground = Color(0xFF232050),
+    dockActivePill = Color(0xFF433E8C)
 )
 
 private val EmeraldLightSemantic = NexusSemanticColors(
@@ -338,11 +338,11 @@ private val PlumDarkSemantic = NexusSemanticColors(
     warningContainer = DarkAmberTertiaryContainer,
     onWarningContainer = DarkAmberOnTertiaryContainer,
     borderSubtle = PlumDarkBorder,
-    cardElevated = Color(0xFF332357),
+    cardElevated = Color(0xFF3A2961),
     inputResting = PlumDarkInputRest,
     inputFocused = PlumDarkCard,
     dockBackground = PlumDarkDockBg,
-    dockActivePill = Color(0xFF483178)
+    dockActivePill = Color(0xFF513885)
 )
 
 val LocalNexusSemanticColors = staticCompositionLocalOf { CeramicLightSemantic }

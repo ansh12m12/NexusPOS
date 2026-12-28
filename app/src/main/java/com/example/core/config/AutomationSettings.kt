@@ -111,6 +111,17 @@ data class SmsPresetOption(
 )
 
 /**
+ * Describes a dynamic placeholder tag supported inside SMS / reminder / receipt templates.
+ * Shared across editors and the in-app Help SMS Template Guide so docs never drift.
+ */
+data class SmsTemplateTag(
+    val token: String,
+    val label: String,
+    val description: String,
+    val example: String
+)
+
+/**
  * Store-level automation and feature preferences persisted inside the existing `settings`
  * key-value table (same pattern as FeatureFlags) so no extra schema table is needed.
  */
@@ -287,23 +298,63 @@ data class AutomationSettings(
         totalBalance: Double,
         dueDateText: String,
         upiLink: String,
-        customerCompany: String = ""
+        customerCompany: String = "",
+        shopPhone: String = "",
+        customerCode: String = "",
+        customerPhone: String = "",
+        prevBalance: Double = -1.0,
+        paidNow: Double = -1.0,
+        dueDays: Int = -1,
+        creditLimit: Double = 0.0,
+        dateText: String = "",
+        timeText: String = "",
+        nowMs: Long = System.currentTimeMillis()
     ): String {
         val option = resolveCreditSmsPresetOption(presetId)
+        val safeTotalBal = totalBalance.coerceAtLeast(0.0)
+        val computedPrev = if (prevBalance >= 0.0) prevBalance else (safeTotalBal - creditAmount).coerceAtLeast(0.0)
+        val computedPaidNow = if (paidNow >= 0.0) paidNow else (billTotal - creditAmount).coerceAtLeast(0.0)
         val billFmt = com.example.core.util.NexusFormatters.formatMoney(currencySymbol, billTotal)
         val creditFmt = com.example.core.util.NexusFormatters.formatMoney(currencySymbol, creditAmount)
-        val balFmt = com.example.core.util.NexusFormatters.formatMoney(currencySymbol, totalBalance.coerceAtLeast(0.0))
+        val balFmt = com.example.core.util.NexusFormatters.formatMoney(currencySymbol, safeTotalBal)
+        val prevBalFmt = com.example.core.util.NexusFormatters.formatMoney(currencySymbol, computedPrev)
+        val paidNowFmt = com.example.core.util.NexusFormatters.formatMoney(currencySymbol, computedPaidNow)
+        val limitFmt = if (creditLimit > 0.0) {
+            com.example.core.util.NexusFormatters.formatMoney(currencySymbol, creditLimit)
+        } else {
+            "No limit"
+        }
+        val availCreditFmt = if (creditLimit > 0.0) {
+            com.example.core.util.NexusFormatters.formatMoney(currencySymbol, (creditLimit - safeTotalBal).coerceAtLeast(0.0))
+        } else {
+            "Unlimited"
+        }
+        val resolvedDate = dateText.ifBlank { com.example.core.util.NexusFormatters.formatDateFull(nowMs) }
+        val resolvedTime = timeText.ifBlank { com.example.core.util.NexusFormatters.formatTimeOnly(nowMs) }
+        val resolvedDueDays = if (dueDays >= 0) dueDays.toString() else khataDefaultDueDays.toString()
         val upiBlock = if (autoCreditSmsIncludeUpi && upiLink.isNotBlank()) " Pay UPI: $upiLink" else ""
+        val upiIdValue = if (autoCreditSmsIncludeUpi && hasValidUpi) upiVpa.trim() else ""
         return stripInternalTokens(option.template)
             .replace("{shop}", shopName.trim().ifBlank { "our store" })
+            .replace("{shop_phone}", shopPhone.trim())
             .replace("{customer}", customerName.trim().ifBlank { "Customer" })
+            .replace("{customer_code}", customerCode.trim())
+            .replace("{customer_phone}", customerPhone.trim())
             .replace("{company}", customerCompany.trim())
             .replace("{invoice}", invoiceNo.trim().ifBlank { "Khata Entry" })
             .replace("{bill_total}", billFmt)
+            .replace("{paid_now}", paidNowFmt)
             .replace("{credit_amount}", creditFmt)
             .replace("{amount}", creditFmt)
+            .replace("{prev_balance}", prevBalFmt)
             .replace("{balance}", balFmt)
             .replace("{due_date}", dueDateText.ifBlank { "soon" })
+            .replace("{due_days}", resolvedDueDays)
+            .replace("{credit_limit}", limitFmt)
+            .replace("{available_credit}", availCreditFmt)
+            .replace("{date}", resolvedDate)
+            .replace("{time}", resolvedTime)
+            .replace("{upi_id}", upiIdValue)
             .replace("{upi_link}", upiBlock)
             .replace(Regex("[ ]{2,}"), " ")
             .trim()
@@ -317,16 +368,48 @@ data class AutomationSettings(
         amountDue: Double,
         dueDateText: String,
         upiLink: String,
-        customerCompany: String = ""
+        customerCompany: String = "",
+        shopPhone: String = "",
+        customerCode: String = "",
+        customerPhone: String = "",
+        creditLimit: Double = 0.0,
+        overdueDays: Int = 0,
+        dateText: String = "",
+        timeText: String = "",
+        nowMs: Long = System.currentTimeMillis()
     ): String {
-        val formattedAmt = com.example.core.util.NexusFormatters.formatMoney(currencySymbol, amountDue)
+        val safeDue = amountDue.coerceAtLeast(0.0)
+        val formattedAmt = com.example.core.util.NexusFormatters.formatMoney(currencySymbol, safeDue)
+        val limitFmt = if (creditLimit > 0.0) {
+            com.example.core.util.NexusFormatters.formatMoney(currencySymbol, creditLimit)
+        } else {
+            "No limit"
+        }
+        val availCreditFmt = if (creditLimit > 0.0) {
+            com.example.core.util.NexusFormatters.formatMoney(currencySymbol, (creditLimit - safeDue).coerceAtLeast(0.0))
+        } else {
+            "Unlimited"
+        }
+        val resolvedDate = dateText.ifBlank { com.example.core.util.NexusFormatters.formatDateFull(nowMs) }
+        val resolvedTime = timeText.ifBlank { com.example.core.util.NexusFormatters.formatTimeOnly(nowMs) }
         val upiBlock = if (upiLink.isNotBlank()) "\nPay via UPI: $upiLink" else ""
+        val upiIdValue = if (hasValidUpi) upiVpa.trim() else ""
         return stripInternalTokens(templateFor(tone))
             .replace("{shop}", shopName.trim().ifBlank { "our store" })
+            .replace("{shop_phone}", shopPhone.trim())
             .replace("{customer}", customerName.trim().ifBlank { "Customer" })
+            .replace("{customer_code}", customerCode.trim())
+            .replace("{customer_phone}", customerPhone.trim())
             .replace("{company}", customerCompany.trim())
             .replace("{amount}", formattedAmt)
+            .replace("{balance}", formattedAmt)
             .replace("{due_date}", dueDateText.ifBlank { "at your earliest convenience" })
+            .replace("{overdue_days}", overdueDays.coerceAtLeast(0).toString())
+            .replace("{credit_limit}", limitFmt)
+            .replace("{available_credit}", availCreditFmt)
+            .replace("{date}", resolvedDate)
+            .replace("{time}", resolvedTime)
+            .replace("{upi_id}", upiIdValue)
             .replace("{upi_link}", upiBlock)
             .trim()
     }
@@ -338,21 +421,43 @@ data class AutomationSettings(
         amountPaid: Double,
         paymentMode: String,
         remainingBalance: Double,
-        customerCompany: String = ""
+        customerCompany: String = "",
+        shopPhone: String = "",
+        customerCode: String = "",
+        customerPhone: String = "",
+        prevBalance: Double = -1.0,
+        dateText: String = "",
+        timeText: String = "",
+        nowMs: Long = System.currentTimeMillis()
     ): String {
+        val safeRem = remainingBalance.coerceAtLeast(0.0)
+        val computedPrev = if (prevBalance >= 0.0) prevBalance else (safeRem + amountPaid).coerceAtLeast(0.0)
         val paidFmt = com.example.core.util.NexusFormatters.formatMoney(currencySymbol, amountPaid)
-        val remFmt = if (remainingBalance <= 0.01) {
+        val prevBalFmt = com.example.core.util.NexusFormatters.formatMoney(currencySymbol, computedPrev)
+        val isSettled = safeRem <= 0.01
+        val remFmt = if (isSettled) {
             "Settled (0.00)"
         } else {
-            com.example.core.util.NexusFormatters.formatMoney(currencySymbol, remainingBalance)
+            com.example.core.util.NexusFormatters.formatMoney(currencySymbol, safeRem)
         }
+        val statusText = if (isSettled) "Cleared" else "Pending"
+        val resolvedDate = dateText.ifBlank { com.example.core.util.NexusFormatters.formatDateFull(nowMs) }
+        val resolvedTime = timeText.ifBlank { com.example.core.util.NexusFormatters.formatTimeOnly(nowMs) }
         return stripInternalTokens(templateReceipt.ifBlank { DEFAULT_RECEIPT_TEMPLATE })
             .replace("{shop}", shopName.trim().ifBlank { "our store" })
+            .replace("{shop_phone}", shopPhone.trim())
             .replace("{customer}", customerName.trim().ifBlank { "Customer" })
+            .replace("{customer_code}", customerCode.trim())
+            .replace("{customer_phone}", customerPhone.trim())
             .replace("{company}", customerCompany.trim())
             .replace("{amount}", paidFmt)
             .replace("{mode}", paymentMode.ifBlank { "Payment" })
+            .replace("{prev_balance}", prevBalFmt)
             .replace("{remaining}", remFmt)
+            .replace("{balance_status}", statusText)
+            .replace("{date}", resolvedDate)
+            .replace("{time}", resolvedTime)
+            .replace("{upi_id}", if (hasValidUpi) upiVpa.trim() else "")
             .trim()
     }
 
@@ -463,6 +568,64 @@ data class AutomationSettings(
 
         const val DEFAULT_RECEIPT_TEMPLATE =
             "Thank you {customer}! {shop} received {amount} via {mode}. Remaining balance: {remaining}."
+
+        val CREDIT_SALE_TAGS: List<SmsTemplateTag> = listOf(
+            SmsTemplateTag("{customer}", "Customer Name", "Customer's full display name", "Rohan"),
+            SmsTemplateTag("{company}", "Company", "Customer's company or workplace (blank if empty)", "Apex Textiles"),
+            SmsTemplateTag("{customer_code}", "Customer ID", "Short Khata customer code", "CUST-104"),
+            SmsTemplateTag("{customer_phone}", "Customer Phone", "Customer's saved phone number", "9876500111"),
+            SmsTemplateTag("{shop}", "Shop Name", "Your store business name", "Nexus Mart"),
+            SmsTemplateTag("{shop_phone}", "Shop Phone", "Your store contact phone number", "+91 98765 43210"),
+            SmsTemplateTag("{invoice}", "Invoice No", "Receipt number or 'Khata Entry'", "INV-1042"),
+            SmsTemplateTag("{bill_total}", "Bill Total", "Total amount of the bill", "₹1,200.00"),
+            SmsTemplateTag("{paid_now}", "Paid Now", "Upfront cash/UPI/card paid on this bill", "₹400.00"),
+            SmsTemplateTag("{credit_amount}", "Credit Added", "Amount added to Khata balance", "₹800.00"),
+            SmsTemplateTag("{prev_balance}", "Previous Due", "Khata balance before this sale", "₹650.00"),
+            SmsTemplateTag("{balance}", "Updated Balance", "New total Khata balance due", "₹1,450.00"),
+            SmsTemplateTag("{due_date}", "Due Date", "Calculated payment due date", "15 Jan 2027"),
+            SmsTemplateTag("{due_days}", "Credit Days", "Customer's allowed credit period in days", "15"),
+            SmsTemplateTag("{credit_limit}", "Credit Limit", "Customer's max credit limit or 'No limit'", "₹15,000.00"),
+            SmsTemplateTag("{available_credit}", "Available Credit", "Remaining credit allowance", "₹13,550.00"),
+            SmsTemplateTag("{date}", "Date", "Date the sale was recorded", "28 Dec 2026"),
+            SmsTemplateTag("{time}", "Time", "Time the sale was recorded", "07:35 AM"),
+            SmsTemplateTag("{upi_id}", "UPI ID", "Short store UPI ID (compact, no link)", "myshop@okaxis"),
+            SmsTemplateTag("{upi_link}", "UPI Link", "Clickable UPI payment link (when enabled)", "Pay UPI: upi://pay?...")
+        )
+
+        val REMINDER_TAGS: List<SmsTemplateTag> = listOf(
+            SmsTemplateTag("{customer}", "Customer Name", "Customer's full display name", "Rohan"),
+            SmsTemplateTag("{company}", "Company", "Customer's company or workplace", "Apex Textiles"),
+            SmsTemplateTag("{customer_code}", "Customer ID", "Short Khata customer code", "CUST-104"),
+            SmsTemplateTag("{customer_phone}", "Customer Phone", "Customer's saved phone number", "9876500111"),
+            SmsTemplateTag("{shop}", "Shop Name", "Your store business name", "Nexus Mart"),
+            SmsTemplateTag("{shop_phone}", "Shop Phone", "Your store contact phone number", "+91 98765 43210"),
+            SmsTemplateTag("{amount}", "Amount Due", "Total unpaid Khata balance", "₹1,450.00"),
+            SmsTemplateTag("{due_date}", "Due Status", "Due date or overdue status label", "7d overdue"),
+            SmsTemplateTag("{overdue_days}", "Overdue Days", "Number of days the oldest due is open", "7"),
+            SmsTemplateTag("{credit_limit}", "Credit Limit", "Customer's max credit limit", "₹15,000.00"),
+            SmsTemplateTag("{available_credit}", "Available Credit", "Remaining credit allowance", "₹13,550.00"),
+            SmsTemplateTag("{date}", "Date", "Current message date", "28 Dec 2026"),
+            SmsTemplateTag("{time}", "Time", "Current message time", "07:35 AM"),
+            SmsTemplateTag("{upi_id}", "UPI ID", "Short store UPI ID (compact)", "myshop@okaxis"),
+            SmsTemplateTag("{upi_link}", "UPI Link", "Clickable UPI payment link", "Pay via UPI: upi://pay?...")
+        )
+
+        val RECEIPT_TAGS: List<SmsTemplateTag> = listOf(
+            SmsTemplateTag("{customer}", "Customer Name", "Customer's full display name", "Rohan"),
+            SmsTemplateTag("{company}", "Company", "Customer's company or workplace", "Apex Textiles"),
+            SmsTemplateTag("{customer_code}", "Customer ID", "Short Khata customer code", "CUST-104"),
+            SmsTemplateTag("{customer_phone}", "Customer Phone", "Customer's saved phone number", "9876500111"),
+            SmsTemplateTag("{shop}", "Shop Name", "Your store business name", "Nexus Mart"),
+            SmsTemplateTag("{shop_phone}", "Shop Phone", "Your store contact phone number", "+91 98765 43210"),
+            SmsTemplateTag("{amount}", "Amount Paid", "Payment amount just received", "₹500.00"),
+            SmsTemplateTag("{mode}", "Payment Mode", "Cash, UPI, Card, or Bank", "UPI"),
+            SmsTemplateTag("{prev_balance}", "Previous Due", "Balance before this payment", "₹1,450.00"),
+            SmsTemplateTag("{remaining}", "Remaining Due", "Updated balance or 'Settled (0.00)'", "₹950.00"),
+            SmsTemplateTag("{balance_status}", "Balance Status", "'Cleared' when paid off, else 'Pending'", "Pending"),
+            SmsTemplateTag("{date}", "Date", "Payment date", "28 Dec 2026"),
+            SmsTemplateTag("{time}", "Time", "Payment time", "07:35 AM"),
+            SmsTemplateTag("{upi_id}", "UPI ID", "Store UPI ID (if configured)", "myshop@okaxis")
+        )
 
         fun fromSettings(settings: List<BusinessSettingEntity>): AutomationSettings {
             val map = settings.associate { it.settingKey to it.settingValue }
