@@ -64,6 +64,7 @@ fun CreditSmsBatchDialog(
     filteredCustomers: List<CustomerEntity>,
     balances: Map<String, Double>,
     shopName: String,
+    shopPhone: String = "",
     currencySymbol: String,
     settings: AutomationSettings,
     onApplyBatch: (customerIds: List<String>, enabled: Boolean?, presetId: String?) -> Unit,
@@ -85,11 +86,12 @@ fun CreditSmsBatchDialog(
     }
     val enabledCount = remember(allCustomers) { allCustomers.count { it.autoCreditSmsEnabled } }
 
-    val previewText = remember(chosenPresetId, settings, shopName, currencySymbol) {
+    val previewText = remember(chosenPresetId, settings, shopName, shopPhone, currencySymbol) {
         val previewPresetId = chosenPresetId ?: settings.defaultCreditSmsPresetId
         settings.renderCreditPurchaseMessage(
             presetId = previewPresetId,
             shopName = shopName.ifBlank { "Nexus Mart" },
+            shopPhone = shopPhone,
             customerName = "Customer",
             customerCompany = "Apex Textiles",
             currencySymbol = currencySymbol,
