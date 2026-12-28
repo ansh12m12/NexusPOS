@@ -50,9 +50,10 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         ProductMetaEntity::class,
         ProductVariantEntity::class,
         PricingRuleEntity::class,
-        ProductUomConversionEntity::class
+        ProductUomConversionEntity::class,
+        RecordActivityEntity::class
     ],
-    version = 13,
+    version = 15,
     exportSchema = false
 )
 abstract class RetailCoreDatabase : RoomDatabase() {
@@ -104,6 +105,9 @@ abstract class RetailCoreDatabase : RoomDatabase() {
     // ERPNext-inspired lifecycle, UOM & pricing rules DAOs
     abstract fun pricingRuleDao(): PricingRuleDao
     abstract fun productUomDao(): ProductUomDao
+
+    // AureusERP-inspired Chatter & follow-up activity DAO
+    abstract fun recordActivityDao(): RecordActivityDao
 
     companion object {
         const val DATABASE_NAME = "retailcore_pos.db"
@@ -995,8 +999,40 @@ abstract class RetailCoreDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_13_14 = object : Migration(13, 14) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `products` ADD COLUMN `tags` TEXT NOT NULL DEFAULT ''")
+                db.execSQL("""
+                    CREATE TABLE IF NOT EXISTS `record_activities` (
+                        `id` TEXT NOT NULL,
+                        `org_id` TEXT NOT NULL,
+                        `branch_id` TEXT NOT NULL,
+                        `entity_type` TEXT NOT NULL,
+                        `entity_id` TEXT NOT NULL,
+                        `activity_type` TEXT NOT NULL,
+                        `summary` TEXT NOT NULL,
+                        `due_at_ms` INTEGER NOT NULL,
+                        `is_done` INTEGER NOT NULL,
+                        `completed_at_ms` INTEGER NOT NULL,
+                        `created_by_id` TEXT NOT NULL,
+                        `created_by_name` TEXT NOT NULL,
+                        `created_at_ms` INTEGER NOT NULL,
+                        PRIMARY KEY(`id`)
+                    )
+                """.trimIndent())
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_record_activities_org_id_entity_type_entity_id_created_at_ms` ON `record_activities` (`org_id`, `entity_type`, `entity_id`, `created_at_ms`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_record_activities_org_id_activity_type_is_done_due_at_ms` ON `record_activities` (`org_id`, `activity_type`, `is_done`, `due_at_ms`)")
+            }
+        }
+
+        val MIGRATION_14_15 = object : Migration(14, 15) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_product_variants_product_id` ON `product_variants` (`product_id`)")
+            }
+        }
+
         val ALL_MIGRATIONS: Array<Migration> = arrayOf(
-            MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13
+            MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15
         )
 
         fun build(context: Context): RetailCoreDatabase =

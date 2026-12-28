@@ -63,11 +63,17 @@ class Phase8RegressionAndMigrationTest {
         val helper = FrameworkSQLiteOpenHelperFactory().create(config)
         val sqlite = helper.writableDatabase
 
-        // Apply every explicit migration sequentially in order (v1 -> v13)
-        assertEquals(12, RetailCoreDatabase.ALL_MIGRATIONS.size)
+        // Apply every explicit migration sequentially in order (v1 -> v15)
+        assertEquals(14, RetailCoreDatabase.ALL_MIGRATIONS.size)
         for (migration in RetailCoreDatabase.ALL_MIGRATIONS) {
             migration.migrate(sqlite)
         }
+
+        val variantIndexes = mutableSetOf<String>()
+        sqlite.query("PRAGMA index_list(`product_variants`)").use { c ->
+            while (c.moveToNext()) variantIndexes.add(c.getString(1))
+        }
+        assertTrue(variantIndexes.contains("index_product_variants_product_id"))
 
         val customerCols = mutableSetOf<String>()
         sqlite.query("PRAGMA table_info(`customers`)").use { c ->
@@ -127,7 +133,9 @@ class Phase8RegressionAndMigrationTest {
             // Product Variants & Weight (v10)
             "product_variants",
             // ERPNext-inspired Pricing Rules & UOM Conversions (v13)
-            "pricing_rules", "product_uom_conversions"
+            "pricing_rules", "product_uom_conversions",
+            // AureusERP-inspired Chatter & Activity Timeline (v14)
+            "record_activities"
         )
         for (tbl in requiredTables) {
             assertTrue("Missing migrated table: $tbl", tbl in tableNames)
@@ -139,6 +147,7 @@ class Phase8RegressionAndMigrationTest {
         }
         assertTrue(productCols.contains("sell_by_weight"))
         assertTrue(productCols.contains("has_variants"))
+        assertTrue(productCols.contains("tags"))
 
         val saleCols = mutableSetOf<String>()
         sqlite.query("PRAGMA table_info(`sales`)").use { c ->

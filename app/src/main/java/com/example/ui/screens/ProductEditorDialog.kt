@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -68,7 +69,9 @@ import com.example.core.database.ProductEntity
 import com.example.core.database.ProductUomConversionEntity
 import com.example.core.database.ProductVariantEntity
 import com.example.core.database.SupplierEntity
+import com.example.core.domain.ProductTagHelper
 import com.example.core.domain.UomConversionHelper
+import com.example.core.domain.UomOption
 import com.example.core.datastore.AppPreferences
 import com.example.core.datastore.ProductFormDraft
 import com.example.core.hardware.BarcodeScannerDialog
@@ -121,6 +124,8 @@ fun ProductEditorDialog(
     var imageUri by remember { mutableStateOf(existing?.imageUri.orEmpty()) }
     var category by remember { mutableStateOf(existing?.categoryName ?: "General") }
     var brand by remember { mutableStateOf(existing?.brandName.orEmpty()) }
+    var tagsCsv by remember { mutableStateOf(existing?.tags.orEmpty()) }
+    var customTagInput by remember { mutableStateOf("") }
     var supplierId by remember { mutableStateOf(existing?.supplierId.orEmpty()) }
     var purchasePrice by remember { mutableStateOf(existing?.purchasePrice?.toString() ?: "") }
     var sellingPrice by remember { mutableStateOf(existing?.sellingPrice?.toString() ?: "") }
@@ -430,7 +435,8 @@ fun ProductEditorDialog(
                         variantSummary = variantSummary,
                         sellByWeight = sellByWeight || WeightUnitHelper.isWeightOrVolumeUnit(unit),
                         variants = variantDrafts,
-                        uoms = uomDrafts
+                        uoms = uomDrafts,
+                        tags = tagsCsv
                     )
                 )
             }
@@ -640,6 +646,53 @@ fun ProductEditorDialog(
                             label = { Text(sup.name) }
                         )
                     }
+                }
+            }
+            Text("Product Tags", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            val activeTags = remember(tagsCsv) { ProductTagHelper.parse(tagsCsv) }
+            val displayedTagChoices = remember(activeTags) {
+                (ProductTagHelper.PRESET_TAGS + activeTags).distinctBy { it.lowercase() }
+            }
+            Row(
+                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                displayedTagChoices.forEach { tag ->
+                    val isSelected = activeTags.any { it.equals(tag, ignoreCase = true) }
+                    FilterChip(
+                        selected = isSelected,
+                        onClick = { tagsCsv = ProductTagHelper.toggleTag(tagsCsv, tag) },
+                        label = { Text(tag) },
+                        modifier = Modifier.heightIn(min = 48.dp).testTag("product_tag_chip_${tag.lowercase().replace(" ", "_")}")
+                    )
+                }
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                NexusTextField(
+                    value = customTagInput,
+                    onValueChange = { customTagInput = it.take(24) },
+                    label = "Add Custom Tag",
+                    infoText = "Tags let you group items across categories for fast filtering and Pricing Rules.",
+                    infoExample = "Festive Offer",
+                    inputTestTag = "product_custom_tag_input",
+                    modifier = Modifier.weight(1f)
+                )
+                androidx.compose.material3.OutlinedButton(
+                    onClick = {
+                        val trimmed = customTagInput.trim()
+                        if (trimmed.isNotEmpty()) {
+                            tagsCsv = ProductTagHelper.toggleTag(tagsCsv, trimmed)
+                            customTagInput = ""
+                        }
+                    },
+                    enabled = customTagInput.isNotBlank(),
+                    modifier = Modifier.heightIn(min = 48.dp).testTag("product_custom_tag_add_button")
+                ) {
+                    Text("Add")
                 }
             }
         }
@@ -1176,7 +1229,8 @@ fun StockAdjustDialog(
     onAdjust: (refType: String, delta: Double, note: String) -> Unit,
     onDismiss: () -> Unit,
     variants: List<ProductVariantEntity> = emptyList(),
-    onAdjustVariant: ((variantId: String, variantName: String, refType: String, delta: Double, note: String) -> Unit)? = null
+    onAdjustVariant: ((variantId: String, variantName: String, refType: String, delta: Double, note: String) -> Unit)? = null,
+    uomOptions: List<UomOption> = emptyList()
 ) {
     val types = listOf(
         "ADJUSTMENT_IN" to "Stock In (+)",
@@ -1186,13 +1240,16 @@ fun StockAdjustDialog(
     )
     var selectedType by remember { mutableStateOf("ADJUSTMENT_IN") }
     var selectedVariant by remember(variants) { mutableStateOf(variants.firstOrNull()) }
+    var selectedUom by remember(uomOptions) { mutableStateOf(uomOptions.firstOrNull()) }
     var qtyText by remember { mutableStateOf("") }
     var note by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
 
-    val activeUnit = selectedVariant?.unit?.ifBlank { product.unit } ?: product.unit
+    val baseUnit = selectedVariant?.unit?.ifBlank { product.unit } ?: product.unit
+    val activeUnit = if (selectedVariant == null && selectedUom != null) selectedUom!!.uom else baseUnit
+    val activeFactor = if (selectedVariant == null && selectedUom != null) selectedUom!!.conversionFactor else 1.0
     val currentBal = selectedVariant?.stockQty ?: product.stockQty
-    val isWeighted = WeightUnitHelper.isWeightedProduct(activeUnit, product.sellByWeight)
+    val isWeighted = WeightUnitHelper.isWeightedProduct(baseUnit, product.sellByWeight)
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -1262,6 +1319,23 @@ fun StockAdjustDialog(
                         }
                     }
                 }
+                if (selectedVariant == null && uomOptions.size > 1) {
+                    Text("Unit of Entry", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Row(
+                        modifier = Modifier.horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        uomOptions.forEach { opt ->
+                            val isSelected = selectedUom?.uom.equals(opt.uom, true)
+                            FilterChip(
+                                selected = isSelected,
+                                onClick = { selectedUom = opt },
+                                label = { Text(WeightUnitHelper.shortUnitLabel(opt.uom).uppercase()) },
+                                modifier = Modifier.heightIn(min = 48.dp)
+                            )
+                        }
+                    }
+                }
                 NexusTextField(
                     value = qtyText,
                     onValueChange = { qtyText = it; error = null },
@@ -1271,6 +1345,14 @@ fun StockAdjustDialog(
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     modifier = Modifier.fillMaxWidth()
                 )
+                val parsedQty = qtyText.toDoubleOrNull()
+                if (parsedQty != null && parsedQty > 0.0 && kotlin.math.abs(activeFactor - 1.0) > 0.0001) {
+                    Text(
+                        text = UomConversionHelper.formatConversionHint(parsedQty, activeUnit, activeFactor, baseUnit),
+                        style = MaterialTheme.typography.labelSmall.merge(TabularNumberStyle),
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
                 NexusTextField(
                     value = note,
                     onValueChange = { note = it },
@@ -1291,12 +1373,17 @@ fun StockAdjustDialog(
                     if (qty == null || qty <= 0.0) {
                         error = "Enter a positive quantity."
                     } else {
-                        val signed = if (selectedType == "ADJUSTMENT_IN") qty else -qty
+                        val baseQty = UomConversionHelper.toStockQty(qty, activeFactor)
+                        val signed = if (selectedType == "ADJUSTMENT_IN") baseQty else -baseQty
+                        val uomSuffix = if (kotlin.math.abs(activeFactor - 1.0) > 0.0001) {
+                            "${WeightUnitHelper.formatQty(qty)} $activeUnit (×${WeightUnitHelper.formatQty(activeFactor)} $baseUnit)"
+                        } else ""
+                        val finalNote = listOf(note.trim(), uomSuffix).filter { it.isNotBlank() }.joinToString(" · ")
                         val sv = selectedVariant
                         if (sv != null && onAdjustVariant != null) {
-                            onAdjustVariant(sv.id, sv.variantName, selectedType, signed, note)
+                            onAdjustVariant(sv.id, sv.variantName, selectedType, signed, finalNote)
                         } else {
-                            onAdjust(selectedType, signed, note)
+                            onAdjust(selectedType, signed, finalNote)
                         }
                     }
                 }

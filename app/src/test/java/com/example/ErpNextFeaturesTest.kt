@@ -298,6 +298,29 @@ class ErpNextFeaturesTest {
             // Cancelling a PO after GRN must fail!
             val badCancel = invRepo.cancelPurchaseOrder(orgId, brId, ownerEntity, amendedPo.id, "Try cancel after GRN")
             assertTrue(badCancel.isFailure)
+
+            // 6. Inventory adjustStock Negative Stock Guard (current stock = 32 PCS)
+            val adjBlocked = invRepo.adjustStock(
+                orgId, brId, ownerEntity, prod.id, "ADJUSTMENT_OUT", -40.0, "Count variance",
+                negativeStockPolicy = NegativeStockPolicy.BLOCK
+            )
+            assertTrue(adjBlocked.exceptionOrNull() is NegativeStockBlockedException)
+
+            val adjWarn = invRepo.adjustStock(
+                orgId, brId, ownerEntity, prod.id, "DAMAGE", -40.0, "Flood damage",
+                negativeStockPolicy = NegativeStockPolicy.WARN,
+                confirmNegativeStock = false
+            )
+            assertTrue(adjWarn.exceptionOrNull() is NegativeStockWarningException)
+
+            val adjWarnConfirmed = invRepo.adjustStock(
+                orgId, brId, ownerEntity, prod.id, "ADJUSTMENT_OUT", -35.0, "Manual write-off",
+                negativeStockPolicy = NegativeStockPolicy.WARN,
+                confirmNegativeStock = true
+            ).getOrThrow()
+            assertEquals(-3.0, adjWarnConfirmed, 0.001)
+            val lastMv = db.stockMovementDao().sumMovementsForProduct(prod.id)
+            assertEquals(-3.0, lastMv, 0.001)
         } finally {
             db.close()
         }

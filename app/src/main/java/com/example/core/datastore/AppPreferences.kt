@@ -9,6 +9,7 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.example.core.config.DockFunctionId
+import com.example.core.config.SavedFilterPreset
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.map
@@ -85,6 +86,7 @@ class AppPreferences(private val context: Context) {
         fun productDraft(orgId: String) = stringPreferencesKey("product_draft_$orgId")
         fun customerDraft(orgId: String) = stringPreferencesKey("customer_draft_$orgId")
         fun activeOrgForOwner(ownerUid: String) = stringPreferencesKey("active_org_owner_$ownerUid")
+        fun filterPresets(orgId: String) = stringPreferencesKey("saved_filter_presets_$orgId")
     }
 
     val prefsFlow: Flow<UserPrefs> = context.dataStore.data.map { p ->
@@ -225,5 +227,34 @@ class AppPreferences(private val context: Context) {
     suspend fun clearCustomerDraft(orgId: String) {
         if (orgId.isBlank()) return
         context.dataStore.edit { it.remove(Keys.customerDraft(orgId)) }
+    }
+
+    fun observeFilterPresets(orgId: String, scope: String): Flow<List<SavedFilterPreset>> =
+        context.dataStore.data.map { prefs ->
+            if (orgId.isBlank()) emptyList()
+            else SavedFilterPreset.decodeList(prefs[Keys.filterPresets(orgId)])
+                .filter { it.scope.equals(scope, ignoreCase = true) }
+        }
+
+    suspend fun saveFilterPreset(orgId: String, preset: SavedFilterPreset) {
+        if (orgId.isBlank() || preset.name.isBlank()) return
+        context.dataStore.edit { prefs ->
+            val current = SavedFilterPreset.decodeList(prefs[Keys.filterPresets(orgId)]).toMutableList()
+            val idx = current.indexOfFirst {
+                it.id == preset.id || (it.scope.equals(preset.scope, true) && it.name.equals(preset.name.trim(), true))
+            }
+            val cleaned = preset.copy(name = preset.name.trim().take(24))
+            if (idx >= 0) current[idx] = cleaned else current.add(cleaned)
+            prefs[Keys.filterPresets(orgId)] = SavedFilterPreset.encodeList(current)
+        }
+    }
+
+    suspend fun deleteFilterPreset(orgId: String, presetId: String) {
+        if (orgId.isBlank() || presetId.isBlank()) return
+        context.dataStore.edit { prefs ->
+            val current = SavedFilterPreset.decodeList(prefs[Keys.filterPresets(orgId)])
+                .filterNot { it.id == presetId }
+            prefs[Keys.filterPresets(orgId)] = SavedFilterPreset.encodeList(current)
+        }
     }
 }

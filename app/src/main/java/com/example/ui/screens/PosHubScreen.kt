@@ -33,6 +33,7 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.FlashOn
+import androidx.compose.material.icons.rounded.Forum
 import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.LocalOffer
 import androidx.compose.material.icons.rounded.PauseCircleOutline
@@ -67,6 +68,8 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -85,6 +88,8 @@ import androidx.compose.ui.window.Dialog
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.core.config.AutomationSettings
 import com.example.core.config.FeatureFlags
+import com.example.core.config.SavedFilterPreset
+import com.example.core.data.ActivityRepository
 import com.example.core.data.CartLine
 import com.example.core.data.CartTotals
 import com.example.core.data.DiscountType
@@ -103,11 +108,14 @@ import com.example.core.database.LoyaltyConfigEntity
 import com.example.core.database.OrganisationEntity
 import com.example.core.database.ProductEntity
 import com.example.core.database.ProductVariantEntity
+import com.example.core.database.RecordActivityEntity
 import com.example.core.database.RestaurantTableEntity
 import com.example.core.database.SaleEntity
+import com.example.core.datastore.AppPreferences
 import com.example.core.domain.DocStatus
 import com.example.core.domain.PricingEvaluationResult
 import com.example.core.domain.StockShortfall
+import com.example.core.domain.StoreContext
 import com.example.core.domain.UomConversionHelper
 import com.example.core.domain.UomLookupIndex
 import com.example.core.domain.UomOption
@@ -126,6 +134,8 @@ import com.example.ui.components.NexusInlinePillStepper
 import com.example.ui.components.NexusTabTitle
 import com.example.ui.components.NexusTextField
 import com.example.ui.components.ProductCategoryGlyph
+import com.example.ui.components.RecordTimelineSheet
+import com.example.ui.components.SavedFilterPresetsBar
 import com.example.ui.components.confirmTick
 import com.example.ui.components.staggeredEntrance
 import com.example.ui.components.tapLight
@@ -134,6 +144,7 @@ import com.example.ui.theme.LocalNexusSemanticColors
 import com.example.ui.theme.MonoTabularStyle
 import com.example.ui.theme.TabularNumberStyle
 import com.example.ui.viewmodel.PosViewModel
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -153,6 +164,11 @@ fun PosHubScreen(
     onOpenTables: () -> Unit = {},
     onSendKot: (List<CartLine>) -> Unit = {},
     automationSettings: AutomationSettings = AutomationSettings(),
+    initialTab: Int = 0,
+    initialTabNonce: Int = 0,
+    initialDocFilter: String? = null,
+    activityRepo: ActivityRepository? = null,
+    prefs: AppPreferences? = null,
     onOpenSettings: (() -> Unit)? = null,
     onAutoCreditSms: (
         customer: CustomerEntity,
@@ -208,7 +224,46 @@ fun PosHubScreen(
     val branchCode = branch?.branchCode ?: "BR01"
     val stockPolicy = automationSettings.negativeStockPolicy
 
-    var selectedTab by remember { mutableIntStateOf(0) }
+    val storeContext = remember(org.id, branchId, branchCode, actor) {
+        StoreContext(orgId = org.id, branchId = branchId, branchCode = branchCode, actor = actor)
+    }
+
+    var selectedTab by remember { mutableIntStateOf(initialTab.coerceIn(0, 2)) }
+    var docFilterKey by remember { mutableStateOf(initialDocFilter?.takeIf { it.isNotBlank() } ?: "ALL") }
+    var activeDocPresetId by remember { mutableStateOf<String?>(null) }
+    var showDocFilterSheet by remember { mutableStateOf(false) }
+    var timelineSale by remember { mutableStateOf<SaleEntity?>(null) }
+    LaunchedEffect(initialTab, initialTabNonce, initialDocFilter) {
+        if (initialTabNonce > 0) {
+            selectedTab = initialTab.coerceIn(0, 2)
+            docFilterKey = initialDocFilter?.takeIf { it.isNotBlank() } ?: "ALL"
+            activeDocPresetId = null
+        }
+    }
+    val docPresetsFlow = remember(prefs, org.id) {
+        prefs?.observeFilterPresets(org.id, SavedFilterPreset.SCOPE_POS_DOCS) ?: flowOf(emptyList())
+    }
+    val docPresets by docPresetsFlow.collectAsStateWithLifecycle(initialValue = emptyList())
+    val filteredQuotesAndOrders by remember(quotesAndOrders, docFilterKey) {
+        derivedStateOf {
+            when (docFilterKey) {
+                "DRAFT" -> quotesAndOrders.filter { it.docstatus == DocStatus.DRAFT.code }
+                "SUBMITTED" -> quotesAndOrders.filter { it.docstatus == DocStatus.SUBMITTED.code }
+                "CANCELLED" -> quotesAndOrders.filter { it.docstatus == DocStatus.CANCELLED.code }
+                else -> quotesAndOrders
+            }
+        }
+    }
+    val filteredInvoices by remember(invoices, docFilterKey) {
+        derivedStateOf {
+            when (docFilterKey) {
+                "DRAFT" -> invoices.filter { it.docstatus == DocStatus.DRAFT.code }
+                "SUBMITTED" -> invoices.filter { it.docstatus == DocStatus.SUBMITTED.code }
+                "CANCELLED" -> invoices.filter { it.docstatus == DocStatus.CANCELLED.code }
+                else -> invoices
+            }
+        }
+    }
     var searchQuery by remember { mutableStateOf("") }
     var selectedCategory by remember { mutableStateOf("ALL") }
     var showScanner by remember { mutableStateOf(false) }
@@ -504,57 +559,192 @@ fun PosHubScreen(
                 }
             }
 
-            1 -> OrdersAndQuotesList(
-                docs = quotesAndOrders,
-                currencySymbol = currencySymbol,
-                canCancel = canReturn,
-                onView = { vm.openReceipt(it.id) },
-                onMarkDelivered = { doc ->
-                    vm.updateOrderStatus(branchId, actor, doc.id, "DELIVERED") { res ->
-                        res.onSuccess { onShowMessage("${doc.invoiceNo} marked delivered") }
-                            .onFailure { onShowMessage(it.message ?: "Update failed") }
+            1 -> Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                Column(modifier = Modifier.fillMaxSize()) {
+                    PosDocFilterStrip(
+                        selectedFilter = docFilterKey,
+                        matchingCount = filteredQuotesAndOrders.size,
+                        totalCount = quotesAndOrders.size,
+                        activePresetName = docPresets.firstOrNull { it.id == activeDocPresetId }?.name,
+                        onOpenFilters = { showDocFilterSheet = true },
+                        onClearFilter = {
+                            docFilterKey = "ALL"
+                            activeDocPresetId = null
+                        }
+                    )
+                    OrdersAndQuotesList(
+                        docs = filteredQuotesAndOrders,
+                        currencySymbol = currencySymbol,
+                        canCancel = canReturn,
+                        onView = { vm.openReceipt(it.id) },
+                        onMarkDelivered = { doc ->
+                            vm.updateOrderStatus(branchId, actor, doc.id, "DELIVERED") { res ->
+                                res.onSuccess { onShowMessage("${doc.invoiceNo} marked delivered") }
+                                    .onFailure { onShowMessage(it.message ?: "Update failed") }
+                            }
+                        },
+                        onConvert = { convertSource = it },
+                        onCancelDoc = { cancelTargetDoc = it },
+                        onAmendDoc = { doc ->
+                            vm.amendSaleDocument(branchId, actor, doc.id) { res ->
+                                res.onSuccess { onShowMessage("Amended ${doc.invoiceNo} → ${it.sale.invoiceNo} (Draft)") }
+                                    .onFailure { onShowMessage(it.message ?: "Amend failed") }
+                            }
+                        },
+                        onOpenTimeline = if (activityRepo != null) ({ timelineSale = it }) else null,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+                val quoteStatusOptions = remember(quotesAndOrders) {
+                    listOf(
+                        com.example.ui.components.MorphFilterOption("ALL", "All", quotesAndOrders.size),
+                        com.example.ui.components.MorphFilterOption("DRAFT", "Draft", quotesAndOrders.count { it.docstatus == DocStatus.DRAFT.code }),
+                        com.example.ui.components.MorphFilterOption("SUBMITTED", "Submitted", quotesAndOrders.count { it.docstatus == DocStatus.SUBMITTED.code }),
+                        com.example.ui.components.MorphFilterOption("CANCELLED", "Cancelled", quotesAndOrders.count { it.docstatus == DocStatus.CANCELLED.code })
+                    )
+                }
+                com.example.ui.components.MorphingFilterSheetOverlay(
+                    expanded = showDocFilterSheet,
+                    onDismiss = { showDocFilterSheet = false },
+                    title = "Filter Quotes & Orders",
+                    statusOptions = quoteStatusOptions,
+                    selectedStatus = docFilterKey,
+                    onSelectStatus = {
+                        docFilterKey = it
+                        activeDocPresetId = null
+                    },
+                    savedPresets = docPresets,
+                    activePresetId = activeDocPresetId,
+                    onApplyPreset = { preset ->
+                        docFilterKey = preset.filterKey.ifBlank { "ALL" }
+                        activeDocPresetId = preset.id
+                    },
+                    onSavePreset = if (prefs != null && org.id.isNotBlank()) ({ name ->
+                        val p = SavedFilterPreset(
+                            scope = SavedFilterPreset.SCOPE_POS_DOCS,
+                            name = name,
+                            filterKey = docFilterKey
+                        )
+                        scope.launch { prefs.saveFilterPreset(org.id, p) }
+                        activeDocPresetId = p.id
+                        onShowMessage("Saved view '$name'")
+                    }) else null,
+                    onDeletePreset = { preset ->
+                        scope.launch { prefs?.deleteFilterPreset(org.id, preset.id) }
+                        if (activeDocPresetId == preset.id) activeDocPresetId = null
+                    },
+                    matchingCount = filteredQuotesAndOrders.size,
+                    onResetAll = {
+                        docFilterKey = "ALL"
+                        activeDocPresetId = null
                     }
-                },
-                onConvert = { convertSource = it },
-                onCancelDoc = { cancelTargetDoc = it },
-                onAmendDoc = { doc ->
-                    vm.amendSaleDocument(branchId, actor, doc.id) { res ->
-                        res.onSuccess { onShowMessage("Amended ${doc.invoiceNo} → ${it.sale.invoiceNo} (Draft)") }
-                            .onFailure { onShowMessage(it.message ?: "Amend failed") }
-                    }
-                },
-                modifier = Modifier.weight(1f)
-            )
+                )
+            }
 
-            2 -> InvoicesHistoryList(
-                invoices = invoices,
-                cashierSummaries = cashierSummaries,
-                canReturn = canReturn,
-                currencySymbol = currencySymbol,
-                onViewReceipt = { vm.openReceipt(it.id) },
-                onRepeatInvoice = { inv ->
-                    vm.repeatInvoiceIntoCart(inv.id) { msg ->
-                        onShowMessage(msg)
-                        selectedTab = 0
+            2 -> Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                Column(modifier = Modifier.fillMaxSize()) {
+                    PosDocFilterStrip(
+                        selectedFilter = docFilterKey,
+                        matchingCount = filteredInvoices.size,
+                        totalCount = invoices.size,
+                        activePresetName = docPresets.firstOrNull { it.id == activeDocPresetId }?.name,
+                        onOpenFilters = { showDocFilterSheet = true },
+                        onClearFilter = {
+                            docFilterKey = "ALL"
+                            activeDocPresetId = null
+                        }
+                    )
+                    InvoicesHistoryList(
+                        invoices = filteredInvoices,
+                        cashierSummaries = cashierSummaries,
+                        canReturn = canReturn,
+                        currencySymbol = currencySymbol,
+                        onViewReceipt = { vm.openReceipt(it.id) },
+                        onRepeatInvoice = { inv ->
+                            vm.repeatInvoiceIntoCart(inv.id) { msg ->
+                                onShowMessage(msg)
+                                selectedTab = 0
+                            }
+                        },
+                        onOpenReturn = { inv ->
+                            scope.launch {
+                                returnDetail = vm.loadSaleDetail(inv.id)
+                            }
+                        },
+                        onCancelDoc = { cancelTargetDoc = it },
+                        onAmendDoc = { inv ->
+                            vm.amendSaleDocument(branchId, actor, inv.id) { res ->
+                                res.onSuccess {
+                                    onShowMessage("Amended ${inv.invoiceNo} → ${it.sale.invoiceNo} (Draft in Orders)")
+                                    selectedTab = 1
+                                }.onFailure { onShowMessage(it.message ?: "Amend failed") }
+                            }
+                        },
+                        onOpenTimeline = if (activityRepo != null) ({ timelineSale = it }) else null,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+                val invStatusOptions = remember(invoices) {
+                    listOf(
+                        com.example.ui.components.MorphFilterOption("ALL", "All", invoices.size),
+                        com.example.ui.components.MorphFilterOption("DRAFT", "Draft", invoices.count { it.docstatus == DocStatus.DRAFT.code }),
+                        com.example.ui.components.MorphFilterOption("SUBMITTED", "Submitted", invoices.count { it.docstatus == DocStatus.SUBMITTED.code }),
+                        com.example.ui.components.MorphFilterOption("CANCELLED", "Cancelled", invoices.count { it.docstatus == DocStatus.CANCELLED.code })
+                    )
+                }
+                com.example.ui.components.MorphingFilterSheetOverlay(
+                    expanded = showDocFilterSheet,
+                    onDismiss = { showDocFilterSheet = false },
+                    title = "Filter Invoices",
+                    statusOptions = invStatusOptions,
+                    selectedStatus = docFilterKey,
+                    onSelectStatus = {
+                        docFilterKey = it
+                        activeDocPresetId = null
+                    },
+                    savedPresets = docPresets,
+                    activePresetId = activeDocPresetId,
+                    onApplyPreset = { preset ->
+                        docFilterKey = preset.filterKey.ifBlank { "ALL" }
+                        activeDocPresetId = preset.id
+                    },
+                    onSavePreset = if (prefs != null && org.id.isNotBlank()) ({ name ->
+                        val p = SavedFilterPreset(
+                            scope = SavedFilterPreset.SCOPE_POS_DOCS,
+                            name = name,
+                            filterKey = docFilterKey
+                        )
+                        scope.launch { prefs.saveFilterPreset(org.id, p) }
+                        activeDocPresetId = p.id
+                        onShowMessage("Saved view '$name'")
+                    }) else null,
+                    onDeletePreset = { preset ->
+                        scope.launch { prefs?.deleteFilterPreset(org.id, preset.id) }
+                        if (activeDocPresetId == preset.id) activeDocPresetId = null
+                    },
+                    matchingCount = filteredInvoices.size,
+                    onResetAll = {
+                        docFilterKey = "ALL"
+                        activeDocPresetId = null
                     }
-                },
-                onOpenReturn = { inv ->
-                    scope.launch {
-                        returnDetail = vm.loadSaleDetail(inv.id)
-                    }
-                },
-                onCancelDoc = { cancelTargetDoc = it },
-                onAmendDoc = { inv ->
-                    vm.amendSaleDocument(branchId, actor, inv.id) { res ->
-                        res.onSuccess {
-                            onShowMessage("Amended ${inv.invoiceNo} → ${it.sale.invoiceNo} (Draft in Orders)")
-                            selectedTab = 1
-                        }.onFailure { onShowMessage(it.message ?: "Amend failed") }
-                    }
-                },
-                modifier = Modifier.weight(1f)
-            )
+                )
+            }
         }
+    }
+
+    if (timelineSale != null && activityRepo != null) {
+        val doc = timelineSale!!
+        RecordTimelineSheet(
+            title = doc.invoiceNo,
+            subtitle = "${doc.customerName} · ${doc.docType.replace("_", " ")}",
+            entityType = RecordActivityEntity.ENTITY_SALE,
+            entityId = doc.id,
+            storeContext = storeContext,
+            activityRepo = activityRepo,
+            scope = scope,
+            onDismiss = { timelineSale = null },
+            onShowMessage = onShowMessage
+        )
     }
 
     if (showCartModal) {
@@ -1241,6 +1431,7 @@ private fun CatalogPane(
                 items(
                     items = products,
                     key = { it.id },
+                    contentType = { "pos_product_grid" },
                     span = { p ->
                         if (p.id == expandedProductId && !variantsByProductId[p.id].isNullOrEmpty()) {
                             GridItemSpan(maxLineSpan)
@@ -1268,7 +1459,7 @@ private fun CatalogPane(
                 contentPadding = PaddingValues(bottom = bottomExtraPadding),
                 modifier = Modifier.weight(1f)
             ) {
-                items(products, key = { it.id }) { p ->
+                items(products, key = { it.id }, contentType = { "pos_product_list" }) { p ->
                     val variants = variantsByProductId[p.id].orEmpty()
                     PosProductListCard(
                         product = p,
@@ -1287,593 +1478,4 @@ private fun CatalogPane(
     }
 }
 
-@Composable
-private fun CartPanel(
-    cartTotals: CartTotals,
-    productsById: Map<String, ProductEntity> = emptyMap(),
-    uomIndex: UomLookupIndex = UomLookupIndex.EMPTY,
-    pricingEval: PricingEvaluationResult = PricingEvaluationResult.NONE,
-    selectedCustomer: CustomerEntity?,
-    customerPoints: CustomerPointsSummary? = null,
-    loyaltyConfig: LoyaltyConfigEntity? = null,
-    taxInclusive: Boolean,
-    invoiceDiscValue: Double,
-    currencySymbol: String,
-    onPickCustomer: () -> Unit,
-    onEditLine: (CartLine) -> Unit,
-    onSwitchLineUom: (CartLine, UomOption) -> Unit = { _, _ -> },
-    onOpenPromoBreakdown: () -> Unit = {},
-    onStepQty: (CartLine, Double) -> Unit,
-    onRemoveLine: (CartLine) -> Unit,
-    onOpenDiscount: () -> Unit,
-    onHold: () -> Unit,
-    onClear: () -> Unit,
-    onExpressCash: () -> Unit = {},
-    onExpressUpi: () -> Unit = {},
-    onCheckout: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val semantics = LocalNexusSemanticColors.current
-    Column(modifier = modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        // Customer selector chip
-        Surface(
-            onClick = onPickCustomer,
-            shape = RoundedCornerShape(14.dp),
-            color = MaterialTheme.colorScheme.secondaryContainer,
-            modifier = Modifier.fillMaxWidth().testTag("pos_customer_picker_button")
-        ) {
-            Row(
-                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Icon(Icons.Rounded.PersonAdd, contentDescription = "Select customer", tint = MaterialTheme.colorScheme.onSecondaryContainer)
-                val tierText = if (customerPoints != null && loyaltyConfig != null) {
-                    val tier = LoyaltyTierCalculator.evaluate(customerPoints.lifetimeEarned, loyaltyConfig)
-                    " · ${tier.tier.label} (${customerPoints.balance} pts)"
-                } else ""
-                Text(
-                    text = selectedCustomer?.let { "${it.name}$tierText" } ?: "Walk-in Customer (Tap to attach)",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.onSecondaryContainer,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f)
-                )
-            }
-        }
 
-        if (cartTotals.lines.isEmpty()) {
-            Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    Icon(
-                        Icons.Rounded.ShoppingCart,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f),
-                        modifier = Modifier.size(34.dp)
-                    )
-                    Text(
-                        "Tap products or scan barcode to build a bill.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            }
-        } else {
-            LazyColumn(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                items(cartTotals.lines, key = { it.source.lineKey }) { cl ->
-                    val line = cl.source
-                    val willOversell = line.maxAvailableStock - line.qty < 0.0
-                    val isWeighted = line.sellByWeight || WeightUnitHelper.isWeightOrVolumeUnit(line.unit)
-                    val unitShort = WeightUnitHelper.shortUnitLabel(line.unit)
-                    val qtyLabel = if (isWeighted) {
-                        WeightUnitHelper.friendlyWeightDisplay(line.qty, line.unit)
-                    } else {
-                        WeightUnitHelper.formatQty(line.qty)
-                    }
-                    Surface(
-                        onClick = { onEditLine(line) },
-                        shape = RoundedCornerShape(14.dp),
-                        color = if (willOversell) semantics.warning.copy(alpha = 0.06f) else MaterialTheme.colorScheme.surface,
-                        border = BorderStroke(
-                            1.dp,
-                            if (willOversell) semantics.warning.copy(alpha = 0.55f) else semantics.borderSubtle
-                        ),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    text = line.displayTitle,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    fontWeight = FontWeight.SemiBold,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.weight(1f)
-                                )
-                                Text(
-                                    text = fmtMoney(currencySymbol, cl.lineTotal),
-                                    style = MaterialTheme.typography.titleSmall.merge(MonoTabularStyle),
-                                    fontWeight = FontWeight.Bold
-                                )
-                            }
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    text = "${fmtMoney(currencySymbol, line.unitPrice)}/$unitShort" +
-                                        if (cl.totalDiscountAmount > 0.0) " · Disc -${fmtMoney(currencySymbol, cl.totalDiscountAmount)}" else "",
-                                    style = MaterialTheme.typography.labelSmall.merge(TabularNumberStyle),
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.weight(1f)
-                                )
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    IconButton(onClick = { onStepQty(line, -1.0) }) {
-                                        Icon(Icons.Rounded.Remove, contentDescription = "Decrease quantity", modifier = Modifier.size(18.dp))
-                                    }
-                                    Text(
-                                        text = qtyLabel,
-                                        style = MaterialTheme.typography.labelLarge.merge(MonoTabularStyle),
-                                        fontWeight = FontWeight.SemiBold
-                                    )
-                                    IconButton(onClick = { onStepQty(line, 1.0) }) {
-                                        Icon(Icons.Rounded.Add, contentDescription = "Increase quantity", modifier = Modifier.size(18.dp))
-                                    }
-                                    IconButton(onClick = { onRemoveLine(line) }) {
-                                        Icon(Icons.Rounded.DeleteOutline, contentDescription = "Remove item", tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(18.dp))
-                                    }
-                                }
-                            }
-                            val parentProduct = productsById[line.productId]
-                            val uomOptions = if (!line.isFreeItem && parentProduct != null && line.variantId.isBlank()) {
-                                uomIndex.optionsForProduct(
-                                    productId = parentProduct.id,
-                                    baseUnit = parentProduct.unit,
-                                    baseSellingPrice = parentProduct.sellingPrice,
-                                    basePurchasePrice = parentProduct.purchasePrice
-                                )
-                            } else emptyList()
-                            if (line.isFreeItem || line.appliedRuleTitle.isNotBlank() || uomOptions.size > 1) {
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .horizontalScroll(rememberScrollState())
-                                        .padding(top = 4.dp),
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    if (line.isFreeItem) {
-                                        Surface(
-                                            shape = RoundedCornerShape(50),
-                                            color = semantics.success.copy(alpha = 0.16f)
-                                        ) {
-                                            Text(
-                                                text = "FREE · ${line.appliedRuleTitle}",
-                                                style = MaterialTheme.typography.labelSmall,
-                                                fontWeight = FontWeight.Bold,
-                                                color = semantics.success,
-                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
-                                            )
-                                        }
-                                    } else if (line.appliedRuleTitle.isNotBlank()) {
-                                        Surface(
-                                            onClick = onOpenPromoBreakdown,
-                                            shape = RoundedCornerShape(50),
-                                            color = semantics.success.copy(alpha = 0.14f)
-                                        ) {
-                                            Text(
-                                                text = "Promo: ${line.appliedRuleTitle}",
-                                                style = MaterialTheme.typography.labelSmall,
-                                                fontWeight = FontWeight.SemiBold,
-                                                color = semantics.success,
-                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
-                                            )
-                                        }
-                                    }
-                                    if (uomOptions.size > 1) {
-                                        uomOptions.forEach { opt ->
-                                            val isCurrent = line.unit.equals(opt.uom, true)
-                                            Surface(
-                                                onClick = { if (!isCurrent) onSwitchLineUom(line, opt) },
-                                                shape = RoundedCornerShape(50),
-                                                color = if (isCurrent) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant,
-                                                border = if (isCurrent) BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)) else null,
-                                                modifier = Modifier.testTag("cart_uom_chip_${opt.uom.lowercase()}")
-                                            ) {
-                                                Text(
-                                                    text = WeightUnitHelper.shortUnitLabel(opt.uom).uppercase(),
-                                                    style = MaterialTheme.typography.labelSmall,
-                                                    fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Medium,
-                                                    color = if (isCurrent) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
-                                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                                                )
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                            if (kotlin.math.abs(line.conversionFactor - 1.0) > 0.0001) {
-                                Text(
-                                    text = UomConversionHelper.formatConversionHint(line.qty, line.unit, line.conversionFactor, line.baseUnit),
-                                    style = MaterialTheme.typography.labelSmall.merge(TabularNumberStyle),
-                                    color = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.padding(top = 2.dp)
-                                )
-                            }
-                            if (willOversell && !line.isFreeItem) {
-                                Text(
-                                    text = "Unrecorded stock · reconcile later",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = semantics.warning,
-                                    fontWeight = FontWeight.Medium
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        if (pricingEval.hasPromos) {
-            Surface(
-                onClick = onOpenPromoBreakdown,
-                shape = RoundedCornerShape(12.dp),
-                color = semantics.success.copy(alpha = 0.14f),
-                border = BorderStroke(1.dp, semantics.success.copy(alpha = 0.35f)),
-                modifier = Modifier.fillMaxWidth().testTag("cart_promo_summary_pill")
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Icon(
-                            Icons.Rounded.LocalOffer,
-                            contentDescription = "Applied promotions",
-                            tint = semantics.success,
-                            modifier = Modifier.size(16.dp)
-                        )
-                        Text(
-                            text = "Promo Applied: ${pricingEval.summaryLabel}",
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.SemiBold,
-                            color = semantics.success,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                    Text(
-                        text = "-${fmtMoney(currencySymbol, pricingEval.totalSavings)}",
-                        style = MaterialTheme.typography.labelMedium.merge(MonoTabularStyle),
-                        fontWeight = FontWeight.Bold,
-                        color = semantics.success
-                    )
-                }
-            }
-        }
-
-        HorizontalDivider()
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text("Subtotal", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Text(fmtMoney(currencySymbol, cartTotals.subtotal), style = MaterialTheme.typography.bodySmall.merge(MonoTabularStyle))
-        }
-        if (cartTotals.discountTotal > 0.0) {
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text("Discounts", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
-                Text("-${fmtMoney(currencySymbol, cartTotals.discountTotal)}", style = MaterialTheme.typography.bodySmall.merge(MonoTabularStyle), color = MaterialTheme.colorScheme.primary)
-            }
-        }
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text("Tax (${if (taxInclusive) "Incl." else "Excl."})", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Text(fmtMoney(currencySymbol, cartTotals.taxTotal), style = MaterialTheme.typography.bodySmall.merge(MonoTabularStyle))
-        }
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-            Text("Grand Total", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-            Text(
-                text = fmtMoney(currencySymbol, cartTotals.grandTotal),
-                style = MaterialTheme.typography.headlineSmall.merge(MonoTabularStyle),
-                color = MaterialTheme.colorScheme.primary,
-                fontWeight = FontWeight.Bold
-            )
-        }
-
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
-            OutlinedButton(onClick = onOpenDiscount, modifier = Modifier.weight(1f)) {
-                Icon(Icons.Rounded.LocalOffer, contentDescription = null, modifier = Modifier.size(16.dp))
-                Spacer(Modifier.width(4.dp))
-                Text(if (invoiceDiscValue > 0.0) "Disc*" else "Disc", maxLines = 1)
-            }
-            OutlinedButton(onClick = onHold, enabled = cartTotals.lines.isNotEmpty(), modifier = Modifier.weight(1f)) {
-                Text("Hold", maxLines = 1)
-            }
-            TextButton(onClick = onClear, enabled = cartTotals.lines.isNotEmpty()) {
-                Text("Clear", color = MaterialTheme.colorScheme.error)
-            }
-        }
-
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-            Surface(
-                onClick = onExpressCash,
-                enabled = cartTotals.lines.isNotEmpty(),
-                shape = RoundedCornerShape(14.dp),
-                color = if (cartTotals.lines.isNotEmpty()) semantics.success.copy(alpha = 0.14f) else MaterialTheme.colorScheme.surfaceVariant,
-                border = BorderStroke(
-                    1.dp,
-                    if (cartTotals.lines.isNotEmpty()) semantics.success.copy(alpha = 0.45f) else semantics.borderSubtle
-                ),
-                modifier = Modifier
-                    .weight(1f)
-                    .height(48.dp)
-                    .testTag("pos_panel_express_cash")
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxSize().padding(horizontal = 10.dp),
-                    horizontalArrangement = Arrangement.Center,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(
-                        Icons.Rounded.Payments,
-                        contentDescription = "Quick Cash Checkout",
-                        tint = if (cartTotals.lines.isNotEmpty()) semantics.success else MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Spacer(Modifier.width(6.dp))
-                    Text(
-                        text = "Quick Cash",
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.Bold,
-                        color = if (cartTotals.lines.isNotEmpty()) semantics.success else MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1
-                    )
-                }
-            }
-            Surface(
-                onClick = onExpressUpi,
-                enabled = cartTotals.lines.isNotEmpty(),
-                shape = RoundedCornerShape(14.dp),
-                color = if (cartTotals.lines.isNotEmpty()) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceVariant,
-                border = BorderStroke(
-                    1.dp,
-                    if (cartTotals.lines.isNotEmpty()) MaterialTheme.colorScheme.primary.copy(alpha = 0.35f) else semantics.borderSubtle
-                ),
-                modifier = Modifier
-                    .weight(1f)
-                    .height(48.dp)
-                    .testTag("pos_panel_express_upi")
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxSize().padding(horizontal = 10.dp),
-                    horizontalArrangement = Arrangement.Center,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(
-                        Icons.Rounded.QrCode2,
-                        contentDescription = "Quick UPI Checkout",
-                        tint = if (cartTotals.lines.isNotEmpty()) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Spacer(Modifier.width(6.dp))
-                    Text(
-                        text = "Quick UPI",
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.Bold,
-                        color = if (cartTotals.lines.isNotEmpty()) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1
-                    )
-                }
-            }
-        }
-
-        Button(
-            onClick = onCheckout,
-            enabled = cartTotals.lines.isNotEmpty(),
-            shape = RoundedCornerShape(14.dp),
-            modifier = Modifier.fillMaxWidth().height(50.dp).testTag("pos_checkout_button")
-        ) {
-            Text(
-                text = "Charge / Split ${fmtMoney(currencySymbol, cartTotals.grandTotal)}",
-                style = MaterialTheme.typography.labelLarge.merge(TabularNumberStyle),
-                fontWeight = FontWeight.Bold
-            )
-        }
-    }
-}
-
-@Composable
-private fun OrdersAndQuotesList(
-    docs: List<SaleEntity>,
-    currencySymbol: String,
-    canCancel: Boolean = true,
-    onView: (SaleEntity) -> Unit,
-    onMarkDelivered: (SaleEntity) -> Unit,
-    onConvert: (SaleEntity) -> Unit,
-    onCancelDoc: (SaleEntity) -> Unit = {},
-    onAmendDoc: (SaleEntity) -> Unit = {},
-    modifier: Modifier = Modifier
-) {
-    val fmt = remember { SimpleDateFormat("dd MMM, hh:mm a", Locale.getDefault()) }
-    if (docs.isEmpty()) {
-        Box(modifier = modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-            Text("No quotations or sales orders yet. Save one during checkout.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-        return
-    }
-    LazyColumn(
-        modifier = modifier.fillMaxWidth(),
-        contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
-    ) {
-        items(docs, key = { it.id }) { doc ->
-            val docState = DocStatus.fromCode(doc.docstatus)
-            Surface(
-                shape = MaterialTheme.shapes.medium,
-                color = MaterialTheme.colorScheme.surface,
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Text("${doc.invoiceNo} · ${doc.docType.replace("_", " ")}", style = MaterialTheme.typography.titleSmall)
-                            Text("${doc.customerName} · ${fmt.format(Date(doc.createdAtMs))}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            AmendedFromHint(doc.amendedFrom)
-                        }
-                        Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Text(fmtMoney(currencySymbol, doc.grandTotal), style = MaterialTheme.typography.titleMedium.merge(TabularNumberStyle), fontWeight = FontWeight.Bold)
-                            DocStatusBadge(docstatus = doc.docstatus)
-                        }
-                    }
-                    Row(
-                        modifier = Modifier.horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        TextButton(onClick = { onView(doc) }) { Text("View / PDF") }
-                        if (doc.docType == "SALES_ORDER" && doc.status == "OPEN" && docState != DocStatus.CANCELLED) {
-                            TextButton(onClick = { onMarkDelivered(doc) }) { Text("Mark Delivered") }
-                        }
-                        if (doc.status != "CONVERTED" && docState != DocStatus.CANCELLED) {
-                            Button(onClick = { onConvert(doc) }) { Text("Convert to Invoice") }
-                        }
-                        if (canCancel && docState == DocStatus.SUBMITTED && doc.status != "CONVERTED") {
-                            TextButton(onClick = { onCancelDoc(doc) }) {
-                                Text("Cancel", color = MaterialTheme.colorScheme.error)
-                            }
-                        }
-                        if (docState == DocStatus.CANCELLED) {
-                            OutlinedButton(onClick = { onAmendDoc(doc) }) {
-                                Text("Amend")
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun InvoicesHistoryList(
-    invoices: List<SaleEntity>,
-    cashierSummaries: List<CashierSalesSummary>,
-    canReturn: Boolean,
-    currencySymbol: String,
-    onViewReceipt: (SaleEntity) -> Unit,
-    onRepeatInvoice: (SaleEntity) -> Unit,
-    onOpenReturn: (SaleEntity) -> Unit,
-    onCancelDoc: (SaleEntity) -> Unit = {},
-    onAmendDoc: (SaleEntity) -> Unit = {},
-    modifier: Modifier = Modifier
-) {
-    val fmt = remember { SimpleDateFormat("dd MMM, hh:mm a", Locale.getDefault()) }
-    LazyColumn(
-        modifier = modifier.fillMaxWidth(),
-        contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
-    ) {
-        if (cashierSummaries.isNotEmpty()) {
-            item {
-                Surface(
-                    shape = MaterialTheme.shapes.medium,
-                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text("Today by Cashier", style = MaterialTheme.typography.titleSmall)
-                        cashierSummaries.forEach { cs ->
-                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                Text("${cs.cashierName} (${cs.billCount} bills)", style = MaterialTheme.typography.bodySmall)
-                                Text(fmtMoney(currencySymbol, cs.totalSales), style = MaterialTheme.typography.bodySmall.merge(TabularNumberStyle), fontWeight = FontWeight.SemiBold)
-                            }
-                        }
-                    }
-                }
-            }
-        }
-        if (invoices.isEmpty()) {
-            item {
-                Box(modifier = Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) {
-                    Text("No invoices yet. Complete a sale from the Billing tab.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-            }
-        } else {
-            items(invoices, key = { it.id }) { inv ->
-                val docState = DocStatus.fromCode(inv.docstatus)
-                Surface(
-                    shape = MaterialTheme.shapes.medium,
-                    color = MaterialTheme.colorScheme.surface,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                Text(inv.invoiceNo, style = MaterialTheme.typography.titleSmall)
-                                Text("${inv.customerName} · ${inv.cashierName} · ${fmt.format(Date(inv.createdAtMs))}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                Text(inv.paymentSummary, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                if (inv.appliedPricingRuleSummary.isNotBlank()) {
-                                    Text(
-                                        "Promo: ${inv.appliedPricingRuleSummary}",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = LocalNexusSemanticColors.current.success,
-                                        fontWeight = FontWeight.Medium
-                                    )
-                                }
-                                AmendedFromHint(inv.amendedFrom)
-                            }
-                            Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                Text(fmtMoney(currencySymbol, inv.grandTotal), style = MaterialTheme.typography.titleMedium.merge(TabularNumberStyle), fontWeight = FontWeight.Bold)
-                                DocStatusBadge(docstatus = inv.docstatus)
-                            }
-                        }
-                        Row(
-                            modifier = Modifier.horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            TextButton(onClick = { onViewReceipt(inv) }) {
-                                Icon(Icons.Rounded.ReceiptLong, contentDescription = null, modifier = Modifier.size(16.dp))
-                                Spacer(Modifier.width(4.dp))
-                                Text("Receipt")
-                            }
-                            TextButton(
-                                onClick = { onRepeatInvoice(inv) },
-                                modifier = Modifier.testTag("invoice_repeat_${inv.invoiceNo}")
-                            ) {
-                                Icon(Icons.Rounded.Replay, contentDescription = null, modifier = Modifier.size(16.dp))
-                                Spacer(Modifier.width(4.dp))
-                                Text("Repeat")
-                            }
-                            if (canReturn && docState == DocStatus.SUBMITTED && (inv.status == "COMPLETED" || inv.status == "PARTIAL_RETURN")) {
-                                TextButton(onClick = { onOpenReturn(inv) }) {
-                                    Icon(Icons.Rounded.Undo, contentDescription = null, tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(16.dp))
-                                    Spacer(Modifier.width(4.dp))
-                                    Text("Return", color = MaterialTheme.colorScheme.error)
-                                }
-                                TextButton(onClick = { onCancelDoc(inv) }) {
-                                    Text("Cancel", color = MaterialTheme.colorScheme.error)
-                                }
-                            }
-                            if (docState == DocStatus.CANCELLED) {
-                                OutlinedButton(onClick = { onAmendDoc(inv) }) {
-                                    Text("Amend")
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-}

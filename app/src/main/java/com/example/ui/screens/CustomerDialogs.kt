@@ -38,6 +38,7 @@ import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.Business
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Gavel
+import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Payments
 import androidx.compose.material.icons.rounded.Person
@@ -782,6 +783,7 @@ fun CustomerProfileLedgerDialog(
     shopName: String = "",
     automationSettings: AutomationSettings = AutomationSettings(),
     onUpdateCreditSmsPrefs: (autoSmsEnabled: Boolean, presetId: String) -> Unit = { _, _ -> },
+    onOpenTimeline: (() -> Unit)? = null,
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
@@ -907,6 +909,18 @@ fun CustomerProfileLedgerDialog(
                                         else -> semantics.success
                                     }
                                 )
+                            }
+                            if (onOpenTimeline != null) {
+                                IconButton(
+                                    onClick = onOpenTimeline,
+                                    modifier = Modifier.testTag("customer_chat_timeline_button")
+                                ) {
+                                    Icon(
+                                        androidx.compose.material.icons.Icons.Rounded.History,
+                                        contentDescription = "Notes & follow-ups",
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
                             }
                             IconButton(
                                 onClick = { showCreditSmsDialog = true },

@@ -122,7 +122,7 @@ fun NegativeStockBlockedDialog(
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Text(
-                    text = "Your store's Negative Stock Policy is set to Block. Adjust quantities or receive stock before completing this sale.",
+                    text = "Your store's Negative Stock Policy is set to Block. Adjust quantities or receive stock before completing this action.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )

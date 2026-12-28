@@ -159,6 +159,18 @@ fun CartLineEditDialog(
                         label = { Text("Percent %") }
                     )
                 }
+                if (discType == DiscountType.PERCENT) {
+                    val pctVal = (discText.toFloatOrNull() ?: 0f).coerceIn(0f, 50f)
+                    com.example.ui.components.FluidValueSlider(
+                        value = pctVal,
+                        onValueChange = { next ->
+                            discText = if (next <= 0f) "" else String.format(Locale.US, "%.0f", next)
+                        },
+                        valueRange = 0f..50f,
+                        step = 1f,
+                        labelFormatter = { "${it.toInt()}%" }
+                    )
+                }
                 NexusTextField(
                     value = discText,
                     onValueChange = { discText = it },
@@ -221,6 +233,18 @@ fun InvoiceDiscountDialog(
                         selected = discType == DiscountType.PERCENT,
                         onClick = { discType = DiscountType.PERCENT },
                         label = { Text("Percent %") }
+                    )
+                }
+                if (discType == DiscountType.PERCENT) {
+                    val pctVal = (discText.toFloatOrNull() ?: 0f).coerceIn(0f, 50f)
+                    com.example.ui.components.FluidValueSlider(
+                        value = pctVal,
+                        onValueChange = { next ->
+                            discText = if (next <= 0f) "" else String.format(Locale.US, "%.0f", next)
+                        },
+                        valueRange = 0f..50f,
+                        step = 1f,
+                        labelFormatter = { "${it.toInt()}%" }
                     )
                 }
                 NexusTextField(

@@ -111,6 +111,9 @@ interface CreditReminderDao {
     @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insert(reminder: CreditReminderEntity)
 
+    @Query("SELECT * FROM credit_reminders WHERE id = :reminderId LIMIT 1")
+    suspend fun getById(reminderId: String): CreditReminderEntity?
+
     @Query("UPDATE credit_reminders SET status = :status WHERE id = :reminderId")
     suspend fun updateStatus(reminderId: String, status: String)
 

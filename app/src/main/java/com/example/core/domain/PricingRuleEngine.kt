@@ -9,9 +9,10 @@ import com.example.core.database.PricingRuleEntity
 import com.example.core.database.ProductEntity
 
 enum class PricingRuleApplyOn(val label: String, val specificityRank: Int) {
-    ITEM("Item", 4),
-    CATEGORY("Category", 3),
-    BRAND("Brand", 2),
+    ITEM("Item", 5),
+    CATEGORY("Category", 4),
+    BRAND("Brand", 3),
+    TAG("Tag", 2),
     TRANSACTION("Whole Bill", 1);
 
     companion object {
@@ -116,6 +117,10 @@ class PricingRuleBucketIndex(rules: List<PricingRuleEntity>) {
         activeRules.filter { PricingRuleApplyOn.fromRaw(it.applyOn) == PricingRuleApplyOn.BRAND }
             .groupBy { it.targetRefId.trim().lowercase() }
 
+    val byTagLower: Map<String, List<PricingRuleEntity>> =
+        activeRules.filter { PricingRuleApplyOn.fromRaw(it.applyOn) == PricingRuleApplyOn.TAG }
+            .groupBy { it.targetRefId.trim().lowercase() }
+
     val transactionRules: List<PricingRuleEntity> =
         activeRules.filter { PricingRuleApplyOn.fromRaw(it.applyOn) == PricingRuleApplyOn.TRANSACTION }
 
@@ -169,6 +174,9 @@ object PricingRuleEngine {
                 if (catKey.isNotEmpty()) addAll(ruleIndex.byCategoryLower[catKey].orEmpty())
                 val brandKey = product?.brandName?.trim()?.lowercase().orEmpty()
                 if (brandKey.isNotEmpty()) addAll(ruleIndex.byBrandLower[brandKey].orEmpty())
+                ProductTagHelper.parse(product?.tags).forEach { tag ->
+                    addAll(ruleIndex.byTagLower[tag.lowercase()].orEmpty())
+                }
             }.distinctBy { it.id }
                 .sortedWith(
                     compareByDescending<PricingRuleEntity> { it.priority }

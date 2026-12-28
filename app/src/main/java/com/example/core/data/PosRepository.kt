@@ -308,7 +308,10 @@ object CartJsonCodec {
  * Offline-first atomic repository for Phase 4 POS billing, quotations, sales orders,
  * held bills, and Manager/Owner returns & voids.
  */
-class PosRepository(private val db: RetailCoreDatabase) {
+class PosRepository(
+    private val db: RetailCoreDatabase,
+    private val eventBus: com.example.core.domain.DomainEventBus? = null
+) {
 
     fun observeInvoices(orgId: String): Flow<List<SaleEntity>> =
         db.saleDao().observeInvoices(orgId)
@@ -377,7 +380,7 @@ class PosRepository(private val db: RetailCoreDatabase) {
             taxInclusive = taxInclusive
         )
 
-        db.withTransaction {
+        val result = db.withTransaction {
             completeSaleInTransaction(
                 orgId = orgId,
                 branchId = branchId,
@@ -402,6 +405,16 @@ class PosRepository(private val db: RetailCoreDatabase) {
                 amendmentSeq = amendmentSeq
             )
         }
+        val sale = result.detail.sale
+        eventBus?.emit(
+            com.example.core.domain.DomainEvent.SaleSubmitted(
+                orgId = orgId,
+                saleId = sale.id,
+                invoiceNo = sale.invoiceNo,
+                grandTotal = sale.grandTotal
+            )
+        )
+        result
     }
 
     private suspend fun completeSaleInTransaction(
@@ -812,8 +825,10 @@ class PosRepository(private val db: RetailCoreDatabase) {
         nowMs: Long = System.currentTimeMillis()
     ): Result<Unit> = runGuarded {
         DocumentLifecycleController.requirePermission(actor.role, Permission.PROCESS_RETURNS)
+        var cancelledNo = ""
         db.withTransaction {
             val sale = db.saleDao().getSaleById(saleId) ?: error("Document not found.")
+            cancelledNo = sale.invoiceNo
             if (sale.docType != "INVOICE") {
                 val downstream = db.saleDao().findSubmittedChildren(saleId).map { it.invoiceNo }
                 val outcome = DocumentLifecycleController.validateCancel(
@@ -837,6 +852,15 @@ class PosRepository(private val db: RetailCoreDatabase) {
                 db.saleDao().updateSaleLifecycle(saleId, "CANCELLED", DocStatus.CANCELLED.code, nowMs)
                 appendAudit(orgId, branchId, actor, "INVOICE_CANCELLED", "SALE", saleId, "Cancelled ${sale.invoiceNo}: ${reason.trim()}", nowMs)
             }
+        }
+        if (cancelledNo.isNotBlank()) {
+            eventBus?.emit(
+                com.example.core.domain.DomainEvent.SaleCancelled(
+                    orgId = orgId,
+                    saleId = saleId,
+                    invoiceNo = cancelledNo
+                )
+            )
         }
     }
 
@@ -918,15 +942,27 @@ class PosRepository(private val db: RetailCoreDatabase) {
         DocumentLifecycleController.requirePermission(actor.role, Permission.PROCESS_RETURNS)
         require(reason.trim().length >= 3) { "Provide a reason for the return/void." }
 
-        db.withTransaction {
+        val (invoiceNo, refundTotal) = db.withTransaction {
             val sale = db.saleDao().getSaleById(saleId) ?: error("Invoice not found.")
             require(sale.docType == "INVOICE") { "Only invoices can be returned or voided." }
             require(sale.status == "COMPLETED" || sale.status == "PARTIAL_RETURN") {
                 "This invoice is already ${sale.status.lowercase()}."
             }
             val items = db.saleDao().getItemsForSale(saleId)
-            returnOrVoidInTx(orgId, branchId, actor, sale, items, returnQtysByItemId, refundMethod, reason, nowMs)
+            val refunded = returnOrVoidInTx(orgId, branchId, actor, sale, items, returnQtysByItemId, refundMethod, reason, nowMs)
+            sale.invoiceNo to refunded
         }
+        eventBus?.emit(
+            com.example.core.domain.DomainEvent.SaleReturned(
+                orgId = orgId,
+                saleId = saleId,
+                invoiceNo = invoiceNo,
+                refundAmount = refundTotal,
+                refundMethod = refundMethod,
+                reason = reason.trim()
+            )
+        )
+        refundTotal
     }
 
     private suspend fun returnOrVoidInTx(

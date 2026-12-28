@@ -155,12 +155,6 @@ fun NexusPressCard(
 ) {
     val reducedMotion = rememberReducedMotion()
     val interaction = remember { MutableInteractionSource() }
-    val pressed by interaction.collectIsPressedAsState()
-    val scale by animateFloatAsState(
-        targetValue = if (!reducedMotion && pressed && enabled) 0.975f else 1f,
-        animationSpec = MotionSpec.snappySpring(),
-        label = "press_card_scale"
-    )
     Surface(
         onClick = onClick,
         enabled = enabled,
@@ -168,7 +162,7 @@ fun NexusPressCard(
         shape = shape,
         color = color,
         border = border,
-        modifier = modifier.scale(scale),
+        modifier = modifier.springPressScale(interaction, reducedMotion, pressedScale = 0.975f),
         content = content
     )
 }

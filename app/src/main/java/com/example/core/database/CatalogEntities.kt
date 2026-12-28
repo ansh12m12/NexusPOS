@@ -85,6 +85,7 @@ data class ProductEntity(
     @ColumnInfo(name = "variant_summary") val variantSummary: String = "",
     @ColumnInfo(name = "sell_by_weight") val sellByWeight: Boolean = false,
     @ColumnInfo(name = "has_variants") val hasVariants: Boolean = false,
+    @ColumnInfo(name = "tags") val tags: String = "",
     val status: String = "ACTIVE",
     @ColumnInfo(name = "created_at_ms") val createdAtMs: Long,
     @ColumnInfo(name = "updated_at_ms") val updatedAtMs: Long
@@ -101,6 +102,7 @@ data class ProductEntity(
         )
     ],
     indices = [
+        Index(value = ["product_id"]),
         Index(value = ["org_id", "product_id"]),
         Index(value = ["org_id", "barcode"]),
         Index(value = ["org_id", "sku"])

@@ -79,6 +79,16 @@ object MotionSpec {
         stiffness = Spring.StiffnessMedium
     )
 
+    fun <T> foldSpring() = spring<T>(
+        dampingRatio = 0.78f,
+        stiffness = Spring.StiffnessMediumLow
+    )
+
+    fun <T> fluidBubbleSpring() = spring<T>(
+        dampingRatio = 0.64f,
+        stiffness = Spring.StiffnessMedium
+    )
+
     val FastFadeMillis = 180
 }
 

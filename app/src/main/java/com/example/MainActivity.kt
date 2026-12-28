@@ -77,6 +77,8 @@ import com.example.ui.components.MotionSpec
 import com.example.ui.components.NexusNavDestination
 import com.example.ui.components.NexusNavigationBar
 import com.example.ui.components.NexusNavigationRail
+import com.example.core.domain.DocStatus
+import com.example.ui.components.OpenFollowUpsQueueSheet
 import com.example.ui.components.rememberReducedMotion
 import com.example.core.diagnostics.AppErrorLogger
 import com.example.core.hardware.SoundFeedback
@@ -489,6 +491,23 @@ private fun AuthenticatedRetailCoreShell(
     )
 
     val posInvoices by posVm.invoices.collectAsStateWithLifecycle()
+    val posQuotesAndOrders by posVm.quotesAndOrders.collectAsStateWithLifecycle()
+    val oversoldProducts by inventoryVm.oversoldProducts.collectAsStateWithLifecycle()
+    val allInventoryProducts by inventoryVm.products.collectAsStateWithLifecycle()
+    val reorderCount = remember(allInventoryProducts) {
+        allInventoryProducts.count { com.example.core.domain.SmartReorderHelper.isReorderCandidate(it) }
+    }
+    val allPurchaseOrders by inventoryVm.purchaseOrders.collectAsStateWithLifecycle()
+    val openFollowUpsCountFlow = remember(currentOrg.id) {
+        app.container.activityRepository.observeOpenFollowUpCount(currentOrg.id)
+    }
+    val openFollowUpsCount by openFollowUpsCountFlow.collectAsStateWithLifecycle(initialValue = 0)
+    val draftDocsCount = remember(posQuotesAndOrders) {
+        posQuotesAndOrders.count { it.docstatus == DocStatus.DRAFT.code }
+    }
+    val draftPosCount = remember(allPurchaseOrders) {
+        allPurchaseOrders.count { it.docstatus == DocStatus.DRAFT.code }
+    }
 
     val restaurantVm: RestaurantViewModel = viewModel(
         key = "rest_${vm.ownerUid}_${currentOrg.id}_$activeBranchId",
@@ -576,6 +595,14 @@ private fun AuthenticatedRetailCoreShell(
     var opsInitialTab by remember { mutableIntStateOf(0) }
     var stockInitialTab by remember { mutableIntStateOf(0) }
     var stockInitialTabNonce by remember { mutableIntStateOf(0) }
+    var stockInitialFilterMode by remember { mutableStateOf<String?>(null) }
+    var stockInitialFilterNonce by remember { mutableIntStateOf(0) }
+    var khataInitialFilterMode by remember { mutableStateOf<String?>(null) }
+    var khataInitialFilterNonce by remember { mutableIntStateOf(0) }
+    var posInitialTab by remember { mutableIntStateOf(0) }
+    var posInitialTabNonce by remember { mutableIntStateOf(0) }
+    var posInitialDocFilter by remember { mutableStateOf<String?>(null) }
+    var showFollowUpsSheet by remember { mutableStateOf(false) }
 
     var showBusinessSwitcher by remember { mutableStateOf(false) }
     var showAddBusinessScreen by remember { mutableStateOf(false) }
@@ -744,6 +771,37 @@ private fun AuthenticatedRetailCoreShell(
                                 isLocalOnly = vm.isLocalOnly,
                                 invoices = posInvoices,
                                 featureFlags = featureFlags,
+                                draftDocsCount = draftDocsCount,
+                                draftPosCount = draftPosCount,
+                                oversoldCount = oversoldProducts.size,
+                                openFollowUpsCount = openFollowUpsCount,
+                                reorderCount = reorderCount,
+                                onOpenDraftDocs = {
+                                    posInitialTab = 1
+                                    posInitialDocFilter = "DRAFT"
+                                    posInitialTabNonce++
+                                    currentTab = AppTab.POS
+                                },
+                                onOpenOverdueKhata = {
+                                    khataInitialFilterMode = "OVERDUE"
+                                    khataInitialFilterNonce++
+                                    currentTab = AppTab.CUSTOMERS
+                                },
+                                onOpenOversoldStock = {
+                                    stockInitialTab = 0
+                                    stockInitialTabNonce++
+                                    stockInitialFilterMode = "OVERSOLD"
+                                    stockInitialFilterNonce++
+                                    currentTab = AppTab.STOCK
+                                },
+                                onOpenFollowUps = { showFollowUpsSheet = true },
+                                onOpenReorderStock = {
+                                    stockInitialTab = 0
+                                    stockInitialTabNonce++
+                                    stockInitialFilterMode = "REORDER"
+                                    stockInitialFilterNonce++
+                                    currentTab = AppTab.STOCK
+                                },
                                 onNavigateHelp = { overlaySubScreen = MoreSubScreen.HELP }
                             )
                             AppTab.POS -> PosHubScreen(
@@ -792,6 +850,11 @@ private fun AuthenticatedRetailCoreShell(
                                     }
                                 },
                                 automationSettings = automationSettings,
+                                initialTab = posInitialTab,
+                                initialTabNonce = posInitialTabNonce,
+                                initialDocFilter = posInitialDocFilter,
+                                activityRepo = app.container.activityRepository,
+                                prefs = app.container.preferences,
                                 onOpenSettings = { overlaySubScreen = MoreSubScreen.SETTINGS },
                                 onAutoCreditSms = { customer, invoiceNo, billTotal, creditAmount, previousBalance ->
                                     scope.launch {
@@ -824,6 +887,10 @@ private fun AuthenticatedRetailCoreShell(
                                 org = currentOrg,
                                 branch = branch,
                                 actor = currentStaff,
+                                initialFilterMode = khataInitialFilterMode,
+                                initialFilterNonce = khataInitialFilterNonce,
+                                activityRepo = app.container.activityRepository,
+                                prefs = app.container.preferences,
                                 onShowMessage = { msg ->
                                     AppErrorLogger.logIfFailureMessage(msg, source = "CUSTOMERS")
                                     scope.launch { snackbarHostState.showSnackbar(msg) }
@@ -842,7 +909,12 @@ private fun AuthenticatedRetailCoreShell(
                                 },
                                 defaultCountryCode = automationSettings.defaultCountryCode,
                                 initialTab = stockInitialTab,
-                                initialTabNonce = stockInitialTabNonce
+                                initialTabNonce = stockInitialTabNonce,
+                                initialFilterMode = stockInitialFilterMode,
+                                initialFilterNonce = stockInitialFilterNonce,
+                                negativeStockPolicy = automationSettings.negativeStockPolicy,
+                                activityRepo = app.container.activityRepository,
+                                prefs = app.container.preferences
                             )
                             AppTab.MORE -> Box(Modifier.fillMaxSize())
                         }
@@ -913,6 +985,9 @@ private fun AuthenticatedRetailCoreShell(
                             initialTab = 2,
                             initialTabNonce = 1,
                             suppliersOnlyMode = true,
+                            negativeStockPolicy = automationSettings.negativeStockPolicy,
+                            activityRepo = app.container.activityRepository,
+                            prefs = app.container.preferences,
                             onBack = { overlaySubScreen = null },
                             onShowMessage = { msg ->
                                 AppErrorLogger.logIfFailureMessage(msg, source = "SUPPLIERS")
@@ -1108,6 +1183,18 @@ private fun AuthenticatedRetailCoreShell(
                 overlaySubScreen = MoreSubScreen.SETTINGS
             }
         )
+
+        if (showFollowUpsSheet) {
+            OpenFollowUpsQueueSheet(
+                orgId = currentOrg.id,
+                activityRepo = app.container.activityRepository,
+                scope = scope,
+                onDismiss = { showFollowUpsSheet = false },
+                onShowMessage = { msg ->
+                    scope.launch { snackbarHostState.showSnackbar(msg) }
+                }
+            )
+        }
 
         if (showAddBusinessScreen) {
             BackHandler { showAddBusinessScreen = false }

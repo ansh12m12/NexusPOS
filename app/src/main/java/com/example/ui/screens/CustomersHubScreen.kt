@@ -118,6 +118,10 @@ fun CustomersHubScreen(
     branch: BranchEntity?,
     actor: EmployeeEntity,
     automationSettings: AutomationSettings = AutomationSettings(),
+    initialFilterMode: String? = null,
+    initialFilterNonce: Int = 0,
+    activityRepo: com.example.core.data.ActivityRepository? = null,
+    prefs: com.example.core.datastore.AppPreferences? = null,
     onOpenSettings: () -> Unit = {},
     onShowMessage: (String) -> Unit
 ) {
@@ -166,6 +170,21 @@ fun CustomersHubScreen(
     var selectedTab by remember { mutableIntStateOf(0) }
     var searchQuery by remember { mutableStateOf("") }
     var filterMode by remember { mutableStateOf("ALL") }
+    var activePresetId by remember { mutableStateOf<String?>(null) }
+    var showFilterSheet by remember { mutableStateOf(false) }
+    var timelineCustomer by remember { mutableStateOf<CustomerEntity?>(null) }
+    LaunchedEffect(initialFilterMode, initialFilterNonce) {
+        if (initialFilterNonce > 0 && !initialFilterMode.isNullOrBlank()) {
+            selectedTab = 0
+            filterMode = initialFilterMode
+            activePresetId = null
+        }
+    }
+    val khataPresetsFlow = remember(prefs, org.id) {
+        prefs?.observeFilterPresets(org.id, com.example.core.config.SavedFilterPreset.SCOPE_KHATA)
+    }
+    val khataPresets by (khataPresetsFlow?.collectAsStateWithLifecycle(initialValue = emptyList())
+        ?: remember { mutableStateOf(emptyList()) })
 
     var showEditor by remember { mutableStateOf(false) }
     var editingCustomer by remember { mutableStateOf<CustomerEntity?>(null) }
@@ -441,13 +460,68 @@ fun CustomersHubScreen(
                             )
                         }
                         item {
+                            val activeFilterCount = (if (filterMode != "ALL") 1 else 0)
                             Row(
-                                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                listOf("ALL" to "All (${customers.size})", "DUE" to "With Due", "OVERDUE" to "Overdue", "VIP" to "VIP", "WHOLESALE" to "Wholesale", "REGULAR" to "Regular").forEach { (key, label) ->
-                                    FilterChip(selected = filterMode == key, onClick = { filterMode = key }, label = { Text(label) })
+                                com.example.ui.components.MorphingFilterTriggerButton(
+                                    activeCount = activeFilterCount,
+                                    onClick = { showFilterSheet = true }
+                                )
+                                if (filterMode != "ALL") {
+                                    FilterChip(
+                                        selected = true,
+                                        onClick = { filterMode = "ALL"; activePresetId = null },
+                                        label = { Text("$filterMode ×") }
+                                    )
                                 }
+                                Text(
+                                    text = "${filteredCustomers.size} shown",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                        if (prefs != null) {
+                            item {
+                                com.example.ui.components.SavedFilterPresetsBar(
+                                    presets = khataPresets,
+                                    activePresetId = activePresetId,
+                                    canSaveCurrent = filterMode != "ALL" || searchQuery.isNotBlank(),
+                                    onApplyPreset = { preset ->
+                                        if (activePresetId == preset.id) {
+                                            activePresetId = null
+                                            filterMode = "ALL"
+                                            searchQuery = ""
+                                        } else {
+                                            activePresetId = preset.id
+                                            filterMode = preset.filterKey
+                                            searchQuery = preset.query
+                                        }
+                                    },
+                                    onSavePreset = { name ->
+                                        val preset = com.example.core.config.SavedFilterPreset(
+                                            scope = com.example.core.config.SavedFilterPreset.SCOPE_KHATA,
+                                            name = name,
+                                            filterKey = filterMode,
+                                            query = searchQuery
+                                        )
+                                        scope.launch {
+                                            prefs.saveFilterPreset(org.id, preset)
+                                            activePresetId = preset.id
+                                            onShowMessage("Saved view '$name'")
+                                        }
+                                    },
+                                    onDeletePreset = { preset ->
+                                        scope.launch {
+                                            prefs.deleteFilterPreset(org.id, preset.id)
+                                            if (activePresetId == preset.id) activePresetId = null
+                                            onShowMessage("Removed view '${preset.name}'")
+                                        }
+                                    }
+                                )
                             }
                         }
 
@@ -692,6 +766,62 @@ fun CustomersHubScreen(
                 Icon(Icons.Rounded.Add, contentDescription = "Add customer")
             }
         }
+
+        if (selectedTab == 0) {
+            val statusOptions = remember(customers.size) {
+                listOf(
+                    com.example.ui.components.MorphFilterOption("ALL", "All", customers.size),
+                    com.example.ui.components.MorphFilterOption("DUE", "With Due"),
+                    com.example.ui.components.MorphFilterOption("OVERDUE", "Overdue"),
+                    com.example.ui.components.MorphFilterOption("VIP", "VIP"),
+                    com.example.ui.components.MorphFilterOption("WHOLESALE", "Wholesale"),
+                    com.example.ui.components.MorphFilterOption("REGULAR", "Regular")
+                )
+            }
+            com.example.ui.components.MorphingFilterSheetOverlay(
+                expanded = showFilterSheet,
+                onDismiss = { showFilterSheet = false },
+                title = "Filter Customers",
+                statusOptions = statusOptions,
+                selectedStatus = filterMode,
+                onSelectStatus = {
+                    filterMode = it
+                    activePresetId = null
+                },
+                savedPresets = khataPresets,
+                activePresetId = activePresetId,
+                onApplyPreset = { preset ->
+                    filterMode = preset.filterKey
+                    searchQuery = preset.query
+                    activePresetId = preset.id
+                },
+                onSavePreset = if (prefs != null) ({ name ->
+                    val preset = com.example.core.config.SavedFilterPreset(
+                        scope = com.example.core.config.SavedFilterPreset.SCOPE_KHATA,
+                        name = name,
+                        filterKey = filterMode,
+                        query = searchQuery
+                    )
+                    scope.launch {
+                        prefs.saveFilterPreset(org.id, preset)
+                        activePresetId = preset.id
+                        onShowMessage("Saved view '$name'")
+                    }
+                }) else null,
+                onDeletePreset = { preset ->
+                    scope.launch {
+                        prefs?.deleteFilterPreset(org.id, preset.id)
+                        if (activePresetId == preset.id) activePresetId = null
+                    }
+                },
+                matchingCount = filteredCustomers.size,
+                onResetAll = {
+                    filterMode = "ALL"
+                    searchQuery = ""
+                    activePresetId = null
+                }
+            )
+        }
     }
 
     if (showEditor) {
@@ -760,8 +890,25 @@ fun CustomersHubScreen(
             onUpdateCreditSmsPrefs = { enabled, presetId ->
                 vm.updateCustomerCreditSmsPrefs(branchId, actor, freshCust.id, enabled, presetId)
             },
+            onOpenTimeline = if (activityRepo != null) { { timelineCustomer = freshCust } } else null,
             onDismiss = { profileCustomer = null }
         )
+    }
+
+    if (activityRepo != null) {
+        timelineCustomer?.let { cust ->
+            com.example.ui.components.RecordTimelineSheet(
+                title = "Notes · ${cust.name}",
+                subtitle = listOf(cust.customerCode, cust.phone).filter { it.isNotBlank() }.joinToString(" · "),
+                entityType = com.example.core.database.RecordActivityEntity.ENTITY_CUSTOMER,
+                entityId = cust.id,
+                storeContext = com.example.core.domain.StoreContext.from(org.id, branch, actor),
+                activityRepo = activityRepo,
+                scope = scope,
+                onDismiss = { timelineCustomer = null },
+                onShowMessage = onShowMessage
+            )
+        }
     }
 
     manualEntryTarget?.let { (cust, initialIsDebit) ->

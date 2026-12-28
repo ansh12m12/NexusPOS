@@ -101,6 +101,7 @@ fun PricingRulesScreen(
     val products by vm.products.collectAsStateWithLifecycle()
     val categories by vm.categories.collectAsStateWithLifecycle()
     val brands by vm.brands.collectAsStateWithLifecycle()
+    val tags by vm.tags.collectAsStateWithLifecycle()
     val message by vm.message.collectAsStateWithLifecycle()
 
     LaunchedEffect(message) {
@@ -193,7 +194,7 @@ fun PricingRulesScreen(
                             .horizontalScroll(rememberScrollState()),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        listOf("ALL" to "All (${rules.size})", "ITEM" to "Item", "CATEGORY" to "Category", "BRAND" to "Brand", "TRANSACTION" to "Whole Bill")
+                        listOf("ALL" to "All (${rules.size})", "ITEM" to "Item", "CATEGORY" to "Category", "BRAND" to "Brand", "TAG" to "Tag", "TRANSACTION" to "Whole Bill")
                             .forEach { (code, label) ->
                                 FilterChip(
                                     selected = filterScope == code,
@@ -311,6 +312,7 @@ fun PricingRulesScreen(
             products = products,
             categories = categories,
             brands = brands,
+            tags = tags,
             currencySymbol = currencySymbol,
             onSave = { input ->
                 vm.saveRule(branchId, actor, input) {
@@ -540,6 +542,7 @@ private fun PricingRuleEditorDialog(
     products: List<ProductEntity>,
     categories: List<String>,
     brands: List<String>,
+    tags: List<String>,
     currencySymbol: String,
     onSave: (PricingRuleInput) -> Unit,
     onDismiss: () -> Unit
@@ -716,6 +719,22 @@ private fun PricingRuleEditorDialog(
                                     modifier = Modifier.heightIn(min = 48.dp)
                                 )
                             }
+                        }
+                    }
+                }
+                PricingRuleApplyOn.TAG -> {
+                    Text("Target Tag", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    val tagOptions = remember(tags) {
+                        (tags + com.example.core.domain.ProductTagHelper.PRESET_TAGS).distinctBy { it.lowercase() }
+                    }
+                    Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        tagOptions.forEach { tag ->
+                            FilterChip(
+                                selected = targetRefId.equals(tag, true),
+                                onClick = { targetRefId = tag; targetDisplayName = tag; error = null },
+                                label = { Text(tag) },
+                                modifier = Modifier.heightIn(min = 48.dp)
+                            )
                         }
                     }
                 }

@@ -43,15 +43,15 @@ class AppContainer(context: Context) {
     }
 
     val inventoryRepository: InventoryRepository by lazy {
-        InventoryRepository(db = database)
+        InventoryRepository(db = database, eventBus = domainEventBus)
     }
 
     val customerRepository: CustomerRepository by lazy {
-        CustomerRepository(db = database)
+        CustomerRepository(db = database, eventBus = domainEventBus)
     }
 
     val posRepository: PosRepository by lazy {
-        PosRepository(db = database)
+        PosRepository(db = database, eventBus = domainEventBus)
     }
 
     val loyaltyRepository: LoyaltyRepository by lazy {
@@ -72,5 +72,21 @@ class AppContainer(context: Context) {
 
     val pricingRulesRepository: com.example.core.data.PricingRulesRepository by lazy {
         com.example.core.data.PricingRulesRepository(db = database)
+    }
+
+    val domainEventBus: com.example.core.domain.DomainEventBus by lazy {
+        com.example.core.domain.DomainEventBus()
+    }
+
+    val timelineSubscriber: com.example.core.data.DomainEventTimelineSubscriber by lazy {
+        com.example.core.data.DomainEventTimelineSubscriber(db = database, eventBus = domainEventBus).also {
+            it.start()
+        }
+    }
+
+    val activityRepository: com.example.core.data.ActivityRepository by lazy {
+        // Ensure auto-timeline subscriber starts whenever activity timeline features are accessed.
+        timelineSubscriber
+        com.example.core.data.ActivityRepository(db = database, eventBus = domainEventBus)
     }
 }

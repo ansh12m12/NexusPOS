@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -100,6 +101,19 @@ import com.example.ui.components.NexusTagTone
 import com.example.ui.components.ProductCategoryGlyph
 import com.example.ui.components.SectionHeader
 import com.example.ui.components.SwipeActionRow
+import com.example.core.config.NegativeStockPolicy
+import com.example.core.config.SavedFilterPreset
+import com.example.core.data.ActivityRepository
+import com.example.core.datastore.AppPreferences
+import com.example.core.domain.ProductTagHelper
+import com.example.core.domain.StockShortfall
+import com.example.core.domain.StoreContext
+import com.example.core.database.PurchaseOrderEntity
+import com.example.core.database.RecordActivityEntity
+import com.example.ui.components.NegativeStockBlockedDialog
+import com.example.ui.components.NegativeStockConfirmDialog
+import com.example.ui.components.RecordTimelineSheet
+import com.example.ui.components.SavedFilterPresetsBar
 import com.example.ui.components.rememberReducedMotion
 import com.example.ui.components.staggeredEntrance
 import com.example.ui.theme.LocalNexusSemanticColors
@@ -124,7 +138,12 @@ fun StockHubScreen(
     defaultCountryCode: String = "91",
     initialTab: Int = 0,
     initialTabNonce: Int = 0,
+    initialFilterMode: String? = null,
+    initialFilterNonce: Int = 0,
     suppliersOnlyMode: Boolean = false,
+    negativeStockPolicy: NegativeStockPolicy = NegativeStockPolicy.WARN,
+    activityRepo: ActivityRepository? = null,
+    prefs: AppPreferences? = null,
     onBack: (() -> Unit)? = null,
     onShowMessage: (String) -> Unit
 ) {
@@ -181,6 +200,40 @@ fun StockHubScreen(
     }
     var searchQuery by remember { mutableStateOf("") }
     var filterMode by remember { mutableStateOf("ALL") }
+    var tagFilter by remember { mutableStateOf("") }
+    var activePresetId by remember { mutableStateOf<String?>(null) }
+    var timelinePo by remember { mutableStateOf<PurchaseOrderEntity?>(null) }
+    var showFilterSheet by remember { mutableStateOf(false) }
+    var showPoFilterSheet by remember { mutableStateOf(false) }
+    var poStatusFilter by remember { mutableStateOf("ALL") }
+    var activePoPresetId by remember { mutableStateOf<String?>(null) }
+    var showReorderSupplierPicker by remember { mutableStateOf(false) }
+    LaunchedEffect(initialFilterMode, initialFilterNonce) {
+        if (initialFilterNonce > 0 && !initialFilterMode.isNullOrBlank()) {
+            filterMode = initialFilterMode
+            tagFilter = ""
+            activePresetId = null
+        }
+    }
+    val stockPresetsFlow = remember(prefs, org.id) {
+        prefs?.observeFilterPresets(org.id, SavedFilterPreset.SCOPE_STOCK)
+    }
+    val stockPresets by (stockPresetsFlow?.collectAsStateWithLifecycle(initialValue = emptyList())
+        ?: remember { mutableStateOf(emptyList()) })
+    val poPresetsFlow = remember(prefs, org.id) {
+        prefs?.observeFilterPresets(org.id, SavedFilterPreset.SCOPE_PURCHASE_ORDERS)
+    }
+    val poPresets by (poPresetsFlow?.collectAsStateWithLifecycle(initialValue = emptyList())
+        ?: remember { mutableStateOf(emptyList()) })
+    val filteredPurchaseOrders = remember(purchaseOrders, poStatusFilter) {
+        when (poStatusFilter) {
+            "DRAFT" -> purchaseOrders.filter { it.docstatus == com.example.core.domain.DocStatus.DRAFT.code }
+            "OPEN" -> purchaseOrders.filter { it.docstatus == com.example.core.domain.DocStatus.SUBMITTED.code && (it.status == "ORDERED" || it.status == "PARTIAL") }
+            "RECEIVED" -> purchaseOrders.filter { it.status == "RECEIVED" }
+            "CANCELLED" -> purchaseOrders.filter { it.docstatus == com.example.core.domain.DocStatus.CANCELLED.code || it.status == "CANCELLED" }
+            else -> purchaseOrders
+        }
+    }
     var showSearchScanner by remember { mutableStateOf(false) }
     var editingProduct by remember { mutableStateOf<ProductEntity?>(null) }
     var showProductEditor by remember { mutableStateOf(false) }
@@ -189,6 +242,9 @@ fun StockHubScreen(
     var archiveTarget by remember { mutableStateOf<ProductEntity?>(null) }
     var showRestockSheet by remember { mutableStateOf(false) }
     var restockSupplierId by remember { mutableStateOf<String?>(null) }
+    var blockedShortfalls by remember { mutableStateOf<List<StockShortfall>>(emptyList()) }
+    var warnShortfalls by remember { mutableStateOf<List<StockShortfall>>(emptyList()) }
+    var pendingAdjustRetry by remember { mutableStateOf<(() -> Unit)?>(null) }
 
     val expiringIds by remember(expiringProducts) {
         derivedStateOf { expiringProducts.map { it.id }.toSet() }
@@ -196,24 +252,35 @@ fun StockHubScreen(
     val categories by remember(products) {
         derivedStateOf { products.map { it.categoryName }.filter { it.isNotBlank() }.distinct().sorted() }
     }
+    val availableTags by remember(products) {
+        derivedStateOf { ProductTagHelper.collectAllUnique(products.map { it.tags }) }
+    }
+    val reorderCandidates by remember(products) {
+        derivedStateOf { products.filter { com.example.core.domain.SmartReorderHelper.isReorderCandidate(it) } }
+    }
 
-    val filteredProducts by remember(products, searchQuery, filterMode, expiringIds) {
+    val filteredProducts by remember(products, searchQuery, filterMode, tagFilter, expiringIds, uomIndex) {
         derivedStateOf {
             val q = searchQuery.trim().lowercase()
+            val uomBarcodeMatchId = if (q.isNotEmpty()) uomIndex.findByBarcode(q)?.productId else null
             products.filter { p ->
                 val matchesQuery = q.isEmpty() ||
                     p.name.lowercase().contains(q) ||
                     p.sku.lowercase().contains(q) ||
                     p.barcode.lowercase().contains(q) ||
-                    p.categoryName.lowercase().contains(q)
+                    p.categoryName.lowercase().contains(q) ||
+                    p.tags.lowercase().contains(q) ||
+                    p.id == uomBarcodeMatchId
+                val matchesTag = tagFilter.isBlank() || ProductTagHelper.matchesTag(p.tags, tagFilter)
                 val matchesFilter = when (filterMode) {
                     "ALL" -> true
+                    "REORDER" -> com.example.core.domain.SmartReorderHelper.isReorderCandidate(p)
                     "OVERSOLD" -> p.stockQty < 0.0
                     "LOW" -> p.stockQty <= p.minStock
                     "EXPIRING" -> p.id in expiringIds
                     else -> p.categoryName == filterMode
                 }
-                matchesQuery && matchesFilter
+                matchesQuery && matchesFilter && matchesTag
             }
         }
     }
@@ -463,42 +530,94 @@ fun StockHubScreen(
                         }
 
                         item {
+                            val activeFilterCount = (if (filterMode != "ALL") 1 else 0) + (if (tagFilter.isNotBlank()) 1 else 0)
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .horizontalScroll(rememberScrollState()),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
-                                FilterChip(
-                                    selected = filterMode == "ALL",
-                                    onClick = { filterMode = "ALL" },
-                                    label = { Text("All (${products.size})") }
+                                com.example.ui.components.MorphingFilterTriggerButton(
+                                    activeCount = activeFilterCount,
+                                    onClick = { showFilterSheet = true }
                                 )
-                                if (oversoldProducts.isNotEmpty()) {
+                                if (filterMode != "ALL") {
                                     FilterChip(
-                                        selected = filterMode == "OVERSOLD",
-                                        onClick = { filterMode = "OVERSOLD" },
+                                        selected = true,
+                                        onClick = { filterMode = "ALL"; activePresetId = null },
+                                        label = { Text("$filterMode ×") },
+                                        modifier = Modifier.heightIn(min = 48.dp)
+                                    )
+                                }
+                                if (tagFilter.isNotBlank()) {
+                                    FilterChip(
+                                        selected = true,
+                                        onClick = { tagFilter = ""; activePresetId = null },
+                                        label = { Text("#$tagFilter ×") },
+                                        modifier = Modifier.heightIn(min = 48.dp)
+                                    )
+                                }
+                                if (canEdit && reorderCandidates.isNotEmpty() && suppliers.isNotEmpty()) {
+                                    OutlinedButton(
+                                        onClick = { showReorderSupplierPicker = true },
+                                        modifier = Modifier.heightIn(min = 48.dp).testTag("stock_smart_reorder_po_button")
+                                    ) {
+                                        Text("Draft PO (${reorderCandidates.size})")
+                                    }
+                                }
+                                if (oversoldProducts.isNotEmpty() && filterMode != "OVERSOLD") {
+                                    FilterChip(
+                                        selected = false,
+                                        onClick = { filterMode = "OVERSOLD"; activePresetId = null },
                                         label = { Text("Oversold (${oversoldProducts.size})") },
-                                        modifier = Modifier.testTag("stock_filter_oversold_chip")
+                                        modifier = Modifier.heightIn(min = 48.dp).testTag("stock_filter_oversold_chip")
                                     )
                                 }
-                                FilterChip(
-                                    selected = filterMode == "LOW",
-                                    onClick = { filterMode = "LOW" },
-                                    label = { Text("Low (${valuation.lowStockCount + valuation.outOfStockCount})") }
+                            }
+                        }
+
+                        if (prefs != null) {
+                            item {
+                                SavedFilterPresetsBar(
+                                    presets = stockPresets,
+                                    activePresetId = activePresetId,
+                                    canSaveCurrent = filterMode != "ALL" || searchQuery.isNotBlank() || tagFilter.isNotBlank(),
+                                    onApplyPreset = { preset ->
+                                        if (activePresetId == preset.id) {
+                                            activePresetId = null
+                                            filterMode = "ALL"
+                                            searchQuery = ""
+                                            tagFilter = ""
+                                        } else {
+                                            activePresetId = preset.id
+                                            filterMode = preset.filterKey
+                                            searchQuery = preset.query
+                                            tagFilter = preset.tagFilter
+                                        }
+                                    },
+                                    onSavePreset = { name ->
+                                        val preset = SavedFilterPreset(
+                                            scope = SavedFilterPreset.SCOPE_STOCK,
+                                            name = name,
+                                            filterKey = filterMode,
+                                            query = searchQuery,
+                                            tagFilter = tagFilter
+                                        )
+                                        scope.launch {
+                                            prefs.saveFilterPreset(org.id, preset)
+                                            activePresetId = preset.id
+                                            onShowMessage("Saved view '$name'")
+                                        }
+                                    },
+                                    onDeletePreset = { preset ->
+                                        scope.launch {
+                                            prefs.deleteFilterPreset(org.id, preset.id)
+                                            if (activePresetId == preset.id) activePresetId = null
+                                            onShowMessage("Removed view '${preset.name}'")
+                                        }
+                                    }
                                 )
-                                FilterChip(
-                                    selected = filterMode == "EXPIRING",
-                                    onClick = { filterMode = "EXPIRING" },
-                                    label = { Text("Expiring (${expiringProducts.size})") }
-                                )
-                                categories.forEach { cat ->
-                                    FilterChip(
-                                        selected = filterMode == cat,
-                                        onClick = { filterMode = cat },
-                                        label = { Text(cat) }
-                                    )
-                                }
                             }
                         }
 
@@ -769,13 +888,28 @@ fun StockHubScreen(
                         contentPadding = PaddingValues(16.dp)
                     ) {
                         item {
+                            val poFilterLabel = when (poStatusFilter) {
+                                "DRAFT" -> "Draft"
+                                "OPEN" -> "Open / Ordered"
+                                "RECEIVED" -> "Received"
+                                "CANCELLED" -> "Cancelled"
+                                else -> "All"
+                            }
                             PurchaseOrdersSection(
-                                orders = purchaseOrders,
+                                orders = filteredPurchaseOrders,
                                 suppliers = suppliers,
                                 products = products,
                                 uomIndex = uomIndex,
                                 currencySymbol = currencySymbol,
                                 canEdit = canEdit,
+                                statusFilterLabel = poPresets.firstOrNull { it.id == activePoPresetId }?.name ?: poFilterLabel,
+                                activeFilterCount = if (poStatusFilter != "ALL") 1 else 0,
+                                totalOrderCount = purchaseOrders.size,
+                                onOpenFilters = { showPoFilterSheet = true },
+                                onClearFilter = {
+                                    poStatusFilter = "ALL"
+                                    activePoPresetId = null
+                                },
                                 onCreatePo = { sup, lines, notes ->
                                     vm.createPurchaseOrder(branchId, branchCode, actor, sup, lines, notes)
                                 },
@@ -794,7 +928,8 @@ fun StockHubScreen(
                                 },
                                 onAmendPo = { po ->
                                     vm.amendPurchaseOrder(branchId, actor, po)
-                                }
+                                },
+                                onOpenTimeline = if (activityRepo != null) { { po -> timelinePo = po } } else null
                             )
                         }
                     }
@@ -818,6 +953,191 @@ fun StockHubScreen(
                 Icon(Icons.Rounded.Add, contentDescription = "Add product")
             }
         }
+
+        if (selectedTab == 0) {
+            val stockStatusOptions = remember(
+                products.size,
+                reorderCandidates.size,
+                oversoldProducts.size,
+                valuation.lowStockCount,
+                valuation.outOfStockCount,
+                expiringProducts.size,
+                categories
+            ) {
+                buildList {
+                    add(com.example.ui.components.MorphFilterOption("ALL", "All", products.size))
+                    add(com.example.ui.components.MorphFilterOption("REORDER", "Reorder Soon", reorderCandidates.size))
+                    if (oversoldProducts.isNotEmpty()) {
+                        add(com.example.ui.components.MorphFilterOption("OVERSOLD", "Oversold", oversoldProducts.size))
+                    }
+                    add(com.example.ui.components.MorphFilterOption("LOW", "Low Stock", valuation.lowStockCount + valuation.outOfStockCount))
+                    add(com.example.ui.components.MorphFilterOption("EXPIRING", "Expiring", expiringProducts.size))
+                    categories.forEach { cat ->
+                        add(com.example.ui.components.MorphFilterOption(cat, cat))
+                    }
+                }
+            }
+            com.example.ui.components.MorphingFilterSheetOverlay(
+                expanded = showFilterSheet,
+                onDismiss = { showFilterSheet = false },
+                title = "Filter Stock",
+                statusOptions = stockStatusOptions,
+                selectedStatus = filterMode,
+                onSelectStatus = {
+                    filterMode = it
+                    activePresetId = null
+                },
+                tagOptions = availableTags,
+                selectedTag = tagFilter,
+                onSelectTag = {
+                    tagFilter = it
+                    activePresetId = null
+                },
+                savedPresets = stockPresets,
+                activePresetId = activePresetId,
+                onApplyPreset = { preset ->
+                    filterMode = preset.filterKey
+                    searchQuery = preset.query
+                    tagFilter = preset.tagFilter
+                    activePresetId = preset.id
+                },
+                onSavePreset = if (prefs != null) ({ name ->
+                    val preset = SavedFilterPreset(
+                        scope = SavedFilterPreset.SCOPE_STOCK,
+                        name = name,
+                        filterKey = filterMode,
+                        query = searchQuery,
+                        tagFilter = tagFilter
+                    )
+                    scope.launch {
+                        prefs.saveFilterPreset(org.id, preset)
+                        activePresetId = preset.id
+                        onShowMessage("Saved view '$name'")
+                    }
+                }) else null,
+                onDeletePreset = { preset ->
+                    scope.launch {
+                        prefs?.deleteFilterPreset(org.id, preset.id)
+                        if (activePresetId == preset.id) activePresetId = null
+                    }
+                },
+                matchingCount = filteredProducts.size,
+                onResetAll = {
+                    filterMode = "ALL"
+                    tagFilter = ""
+                    searchQuery = ""
+                    activePresetId = null
+                }
+            )
+        }
+
+        if (selectedTab == 3) {
+            val poStatusOptions = remember(purchaseOrders) {
+                listOf(
+                    com.example.ui.components.MorphFilterOption("ALL", "All", purchaseOrders.size),
+                    com.example.ui.components.MorphFilterOption("DRAFT", "Draft", purchaseOrders.count { it.docstatus == com.example.core.domain.DocStatus.DRAFT.code }),
+                    com.example.ui.components.MorphFilterOption("OPEN", "Open / Ordered", purchaseOrders.count { it.docstatus == com.example.core.domain.DocStatus.SUBMITTED.code && (it.status == "ORDERED" || it.status == "PARTIAL") }),
+                    com.example.ui.components.MorphFilterOption("RECEIVED", "Received", purchaseOrders.count { it.status == "RECEIVED" }),
+                    com.example.ui.components.MorphFilterOption("CANCELLED", "Cancelled", purchaseOrders.count { it.docstatus == com.example.core.domain.DocStatus.CANCELLED.code || it.status == "CANCELLED" })
+                )
+            }
+            com.example.ui.components.MorphingFilterSheetOverlay(
+                expanded = showPoFilterSheet,
+                onDismiss = { showPoFilterSheet = false },
+                title = "Filter Purchase Orders",
+                statusOptions = poStatusOptions,
+                selectedStatus = poStatusFilter,
+                onSelectStatus = {
+                    poStatusFilter = it
+                    activePoPresetId = null
+                },
+                savedPresets = poPresets,
+                activePresetId = activePoPresetId,
+                onApplyPreset = { preset ->
+                    poStatusFilter = preset.filterKey.ifBlank { "ALL" }
+                    activePoPresetId = preset.id
+                },
+                onSavePreset = if (prefs != null) ({ name ->
+                    val preset = SavedFilterPreset(
+                        scope = SavedFilterPreset.SCOPE_PURCHASE_ORDERS,
+                        name = name,
+                        filterKey = poStatusFilter
+                    )
+                    scope.launch {
+                        prefs.saveFilterPreset(org.id, preset)
+                        activePoPresetId = preset.id
+                        onShowMessage("Saved view '$name'")
+                    }
+                }) else null,
+                onDeletePreset = { preset ->
+                    scope.launch {
+                        prefs?.deleteFilterPreset(org.id, preset.id)
+                        if (activePoPresetId == preset.id) activePoPresetId = null
+                    }
+                },
+                matchingCount = filteredPurchaseOrders.size,
+                onResetAll = {
+                    poStatusFilter = "ALL"
+                    activePoPresetId = null
+                }
+            )
+        }
+    }
+
+    if (showReorderSupplierPicker) {
+        val draftLines = remember(reorderCandidates) {
+            com.example.core.domain.SmartReorderHelper.buildReorderPoLines(reorderCandidates)
+        }
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { showReorderSupplierPicker = false },
+            title = { Text("Create Smart Reorder Draft PO") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "${draftLines.size} low/tagged SKU(s) will be added with suggested restock quantities. Pick a supplier:",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    suppliers.forEach { sup ->
+                        Surface(
+                            onClick = {
+                                showReorderSupplierPicker = false
+                                vm.createPurchaseOrder(
+                                    branchId = branchId,
+                                    branchCode = branchCode,
+                                    actor = actor,
+                                    supplier = sup,
+                                    lines = draftLines,
+                                    notes = "Smart Reorder Draft (${draftLines.size} items)"
+                                ) {
+                                    selectedTab = 3
+                                    onShowMessage("Draft PO created for ${sup.name}")
+                                }
+                            },
+                            shape = RoundedCornerShape(12.dp),
+                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(sup.name, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+                                Text("Select", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {},
+            dismissButton = {
+                TextButton(onClick = { showReorderSupplierPicker = false }, modifier = Modifier.heightIn(min = 48.dp)) {
+                    Text("Cancel")
+                }
+            }
+        )
     }
 
     if (showProductEditor) {
@@ -845,20 +1165,105 @@ fun StockHubScreen(
     }
 
     adjustingProduct?.let { product ->
+        val prodUoms = remember(uomIndex, product.id, product.unit, product.sellingPrice, product.purchasePrice) {
+            uomIndex.optionsForProduct(product.id, product.unit, product.sellingPrice, product.purchasePrice)
+        }
         StockAdjustDialog(
             product = product,
             variants = variantsByProductId[product.id].orEmpty(),
+            uomOptions = prodUoms,
             onAdjust = { refType, delta, note ->
-                vm.adjustStock(branchId, actor, product, refType, delta, note) {
+                vm.adjustStock(
+                    branchId = branchId,
+                    actor = actor,
+                    product = product,
+                    refType = refType,
+                    qtyDelta = delta,
+                    note = note,
+                    negativeStockPolicy = negativeStockPolicy,
+                    onBlocked = { blockedShortfalls = it },
+                    onWarn = { shortfalls ->
+                        warnShortfalls = shortfalls
+                        pendingAdjustRetry = {
+                            vm.adjustStock(
+                                branchId = branchId,
+                                actor = actor,
+                                product = product,
+                                refType = refType,
+                                qtyDelta = delta,
+                                note = note,
+                                negativeStockPolicy = negativeStockPolicy,
+                                confirmNegativeStock = true,
+                                onBlocked = { blockedShortfalls = it }
+                            ) {
+                                adjustingProduct = null
+                            }
+                        }
+                    }
+                ) {
                     adjustingProduct = null
                 }
             },
             onAdjustVariant = { variantId, variantName, refType, delta, note ->
-                vm.adjustStock(branchId, actor, product, refType, delta, note, variantId = variantId, variantName = variantName) {
+                vm.adjustStock(
+                    branchId = branchId,
+                    actor = actor,
+                    product = product,
+                    refType = refType,
+                    qtyDelta = delta,
+                    note = note,
+                    variantId = variantId,
+                    variantName = variantName,
+                    negativeStockPolicy = negativeStockPolicy,
+                    onBlocked = { blockedShortfalls = it },
+                    onWarn = { shortfalls ->
+                        warnShortfalls = shortfalls
+                        pendingAdjustRetry = {
+                            vm.adjustStock(
+                                branchId = branchId,
+                                actor = actor,
+                                product = product,
+                                refType = refType,
+                                qtyDelta = delta,
+                                note = note,
+                                variantId = variantId,
+                                variantName = variantName,
+                                negativeStockPolicy = negativeStockPolicy,
+                                confirmNegativeStock = true,
+                                onBlocked = { blockedShortfalls = it }
+                            ) {
+                                adjustingProduct = null
+                            }
+                        }
+                    }
+                ) {
                     adjustingProduct = null
                 }
             },
             onDismiss = { adjustingProduct = null }
+        )
+    }
+
+    if (blockedShortfalls.isNotEmpty()) {
+        NegativeStockBlockedDialog(
+            shortfalls = blockedShortfalls,
+            onDismiss = { blockedShortfalls = emptyList() }
+        )
+    }
+
+    if (warnShortfalls.isNotEmpty()) {
+        NegativeStockConfirmDialog(
+            shortfalls = warnShortfalls,
+            onProceedAnyway = {
+                val retry = pendingAdjustRetry
+                warnShortfalls = emptyList()
+                pendingAdjustRetry = null
+                retry?.invoke()
+            },
+            onGoBack = {
+                warnShortfalls = emptyList()
+                pendingAdjustRetry = null
+            }
         )
     }
 
@@ -921,6 +1326,22 @@ fun StockHubScreen(
                 restockSupplierId = null
             }
         )
+    }
+
+    if (activityRepo != null) {
+        timelinePo?.let { po ->
+            RecordTimelineSheet(
+                title = "PO Notes · ${po.poNumber}",
+                subtitle = po.supplierName,
+                entityType = RecordActivityEntity.ENTITY_PURCHASE_ORDER,
+                entityId = po.id,
+                storeContext = StoreContext.from(org.id, branch, actor),
+                activityRepo = activityRepo,
+                scope = scope,
+                onDismiss = { timelinePo = null },
+                onShowMessage = onShowMessage
+            )
+        }
     }
 }
 
@@ -1063,6 +1484,36 @@ private fun ProductCard(
                 }
 
                 NexusStatusTag(label = tagLabel, tone = tagTone)
+            }
+
+            val parsedTags = remember(product.tags) { ProductTagHelper.parse(product.tags) }
+            if (parsedTags.isNotEmpty()) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    parsedTags.take(3).forEach { tg ->
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.65f)
+                        ) {
+                            Text(
+                                text = "#$tg",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                            )
+                        }
+                    }
+                    if (parsedTags.size > 3) {
+                        Text(
+                            text = "+${parsedTags.size - 3}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
             }
 
             Row(

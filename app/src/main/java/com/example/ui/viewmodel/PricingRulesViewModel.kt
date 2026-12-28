@@ -42,6 +42,10 @@ class PricingRulesViewModel(
         .map { list -> list.map { it.brandName }.filter { it.isNotBlank() }.distinct().sorted() }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
+    val tags: StateFlow<List<String>> = products
+        .map { list -> com.example.core.domain.ProductTagHelper.collectAllUnique(list.map { it.tags }) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
     private val _message = MutableStateFlow<String?>(null)
     val message: StateFlow<String?> = _message.asStateFlow()
 

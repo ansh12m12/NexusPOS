@@ -14,8 +14,13 @@ import com.example.core.database.PurchaseOrderEntity
 import com.example.core.database.PurchaseOrderItemEntity
 import com.example.core.database.RetailCoreDatabase
 import com.example.core.database.StockMovementEntity
+import com.example.core.config.NegativeStockPolicy
 import com.example.core.domain.DocStatus
 import com.example.core.domain.DocumentLifecycleController
+import com.example.core.domain.NegativeStockCheckResult
+import com.example.core.domain.NegativeStockGuard
+import com.example.core.domain.ProductTagHelper
+import com.example.core.domain.StockDemandItem
 import com.example.core.domain.UomConversionHelper
 import com.example.core.database.SupplierBalanceSummary
 import com.example.core.database.SupplierEntity
@@ -75,7 +80,8 @@ data class ProductInput(
     val variantSummary: String,
     val sellByWeight: Boolean = false,
     val variants: List<ProductVariantDraft> = emptyList(),
-    val uoms: List<ProductUomDraft> = emptyList()
+    val uoms: List<ProductUomDraft> = emptyList(),
+    val tags: String = ""
 )
 
 data class SupplierInput(
@@ -106,7 +112,10 @@ data class PoLineDraft(
  * Offline-first repository enforcing strict append-only stock_movements and supplier_ledger invariants.
  * Every stock mutation runs inside a single SQLite transaction alongside its ledger entry and audit record.
  */
-class InventoryRepository(private val db: RetailCoreDatabase) {
+class InventoryRepository(
+    private val db: RetailCoreDatabase,
+    private val eventBus: com.example.core.domain.DomainEventBus? = null
+) {
 
     fun observeProducts(orgId: String): Flow<List<ProductEntity>> =
         db.productDao().observeActive(orgId)
@@ -251,6 +260,7 @@ class InventoryRepository(private val db: RetailCoreDatabase) {
                     variantSummary = computedVariantSummary,
                     sellByWeight = effectiveSellByWeight,
                     hasVariants = validVariants.isNotEmpty(),
+                    tags = ProductTagHelper.encode(ProductTagHelper.parse(input.tags)),
                     status = "ACTIVE",
                     createdAtMs = now,
                     updatedAtMs = now
@@ -312,6 +322,7 @@ class InventoryRepository(private val db: RetailCoreDatabase) {
                     variantSummary = computedVariantSummary,
                     sellByWeight = effectiveSellByWeight,
                     hasVariants = validVariants.isNotEmpty(),
+                    tags = ProductTagHelper.encode(ProductTagHelper.parse(input.tags)),
                     updatedAtMs = now
                 )
                 db.productDao().update(updated)
@@ -489,7 +500,9 @@ class InventoryRepository(private val db: RetailCoreDatabase) {
         note: String,
         batchNumber: String = "",
         idempotencyKey: String = "adj_${productId}_${UUID.randomUUID().toString().take(10)}",
-        variantId: String = ""
+        variantId: String = "",
+        negativeStockPolicy: NegativeStockPolicy = NegativeStockPolicy.ALLOW,
+        confirmNegativeStock: Boolean = false
     ): Result<Double> = runGuarded {
         requirePermission(actor, Permission.EDIT_CATALOG_AND_STOCK)
         require(qtyDelta != 0.0) { "Adjustment quantity cannot be zero." }
@@ -499,9 +512,35 @@ class InventoryRepository(private val db: RetailCoreDatabase) {
             if (variantId.isNotBlank()) {
                 val variant = db.productVariantDao().getById(variantId) ?: error("Variant not found.")
                 val isLossWriteOff = qtyDelta < 0.0 && (refType == "DAMAGE" || refType == "EXPIRED")
+                var oversoldFlag = false
+                if (qtyDelta < 0.0 && (!isLossWriteOff || negativeStockPolicy != NegativeStockPolicy.ALLOW)) {
+                    val guard = NegativeStockGuard.evaluate(
+                        policy = negativeStockPolicy,
+                        demands = listOf(
+                            StockDemandItem(
+                                productId = productId,
+                                variantId = variant.id,
+                                displayName = "${product.name} (${variant.variantName})",
+                                baseUnit = variant.unit.ifBlank { product.unit },
+                                availableBaseQty = variant.stockQty,
+                                requestedBaseQty = -qtyDelta
+                            )
+                        )
+                    )
+                    when (guard) {
+                        is NegativeStockCheckResult.Block -> throw NegativeStockBlockedException(guard.shortfalls)
+                        is NegativeStockCheckResult.RequireConfirm -> if (!confirmNegativeStock) {
+                            throw NegativeStockWarningException(guard.shortfalls)
+                        } else {
+                            oversoldFlag = true
+                        }
+                        is NegativeStockCheckResult.AllowWithOversoldNote -> oversoldFlag = true
+                        NegativeStockCheckResult.Clear -> Unit
+                    }
+                }
                 val effectiveDelta: Double
                 val newVariantQty: Double
-                if (isLossWriteOff) {
+                if (isLossWriteOff && negativeStockPolicy == NegativeStockPolicy.ALLOW) {
                     require(variant.stockQty > 0.0) { "No available stock to record $refType." }
                     effectiveDelta = maxOf(qtyDelta, -variant.stockQty)
                     newVariantQty = maxOf(0.0, WeightUnitHelper.round3(variant.stockQty + effectiveDelta))
@@ -512,6 +551,8 @@ class InventoryRepository(private val db: RetailCoreDatabase) {
                 db.productVariantDao().updateStockQty(variant.id, newVariantQty, now)
                 val newParentQty = db.productVariantDao().sumActiveStock(productId)
                 db.productDao().updateStockQty(productId, newParentQty, now)
+                val baseNote = note.trim().ifBlank { "${refType.replace("_", " ")} (${variant.variantName})" }
+                val finalNote = if (oversoldFlag && !baseNote.contains("oversold", ignoreCase = true)) "$baseNote [oversold]" else baseNote
                 db.stockMovementDao().append(
                     StockMovementEntity(
                         id = "mv_${UUID.randomUUID().toString().replace("-", "").take(14)}",
@@ -528,7 +569,7 @@ class InventoryRepository(private val db: RetailCoreDatabase) {
                         qtyDelta = effectiveDelta,
                         balanceAfter = newVariantQty,
                         unitCost = variant.purchasePrice,
-                        note = note.trim().ifBlank { "${refType.replace("_", " ")} (${variant.variantName})" },
+                        note = finalNote,
                         employeeId = actor.id,
                         employeeName = actor.displayName,
                         createdAtMs = now
@@ -541,9 +582,34 @@ class InventoryRepository(private val db: RetailCoreDatabase) {
                 newVariantQty
             } else {
                 val isLossWriteOff = qtyDelta < 0.0 && (refType == "DAMAGE" || refType == "EXPIRED")
+                var oversoldFlag = false
+                if (qtyDelta < 0.0 && (!isLossWriteOff || negativeStockPolicy != NegativeStockPolicy.ALLOW)) {
+                    val guard = NegativeStockGuard.evaluate(
+                        policy = negativeStockPolicy,
+                        demands = listOf(
+                            StockDemandItem(
+                                productId = productId,
+                                displayName = product.name,
+                                baseUnit = product.unit,
+                                availableBaseQty = product.stockQty,
+                                requestedBaseQty = -qtyDelta
+                            )
+                        )
+                    )
+                    when (guard) {
+                        is NegativeStockCheckResult.Block -> throw NegativeStockBlockedException(guard.shortfalls)
+                        is NegativeStockCheckResult.RequireConfirm -> if (!confirmNegativeStock) {
+                            throw NegativeStockWarningException(guard.shortfalls)
+                        } else {
+                            oversoldFlag = true
+                        }
+                        is NegativeStockCheckResult.AllowWithOversoldNote -> oversoldFlag = true
+                        NegativeStockCheckResult.Clear -> Unit
+                    }
+                }
                 val effectiveDelta: Double
                 val newQty: Double
-                if (isLossWriteOff) {
+                if (isLossWriteOff && negativeStockPolicy == NegativeStockPolicy.ALLOW) {
                     require(product.stockQty > 0.0) { "No available stock to record $refType." }
                     effectiveDelta = maxOf(qtyDelta, -product.stockQty)
                     newQty = maxOf(0.0, WeightUnitHelper.round3(product.stockQty + effectiveDelta))
@@ -552,6 +618,8 @@ class InventoryRepository(private val db: RetailCoreDatabase) {
                     newQty = WeightUnitHelper.round3(product.stockQty + effectiveDelta)
                 }
                 db.productDao().updateStockQty(productId, newQty, now)
+                val baseNote = note.trim().ifBlank { refType.replace("_", " ") }
+                val finalNote = if (oversoldFlag && !baseNote.contains("oversold", ignoreCase = true)) "$baseNote [oversold]" else baseNote
                 db.stockMovementDao().append(
                     StockMovementEntity(
                         id = "mv_${UUID.randomUUID().toString().replace("-", "").take(14)}",
@@ -566,7 +634,7 @@ class InventoryRepository(private val db: RetailCoreDatabase) {
                         qtyDelta = effectiveDelta,
                         balanceAfter = newQty,
                         unitCost = product.purchasePrice,
-                        note = note.trim().ifBlank { refType.replace("_", " ") },
+                        note = finalNote,
                         employeeId = actor.id,
                         employeeName = actor.displayName,
                         createdAtMs = now
@@ -888,8 +956,10 @@ class InventoryRepository(private val db: RetailCoreDatabase) {
     ): Result<Unit> = runGuarded {
         DocumentLifecycleController.requirePermission(actor.role, Permission.EDIT_CATALOG_AND_STOCK)
         val now = System.currentTimeMillis()
+        var receivedPoNo = ""
         db.withTransaction {
             val po = db.purchaseOrderDao().getById(poId) ?: error("Purchase order not found.")
+            receivedPoNo = po.poNumber
             check(po.status == "ORDERED" || po.status == "PARTIAL") { "PO is already ${po.status}." }
             val items = db.purchaseOrderDao().getItems(poId)
             val productsById = if (items.isNotEmpty()) {
@@ -955,6 +1025,15 @@ class InventoryRepository(private val db: RetailCoreDatabase) {
                 )
             }
             appendAudit(orgId, branchId, actor, "GRN_RECEIVED", "PURCHASE_ORDER", poId, "Received ${po.poNumber} (invoice $invoiceTotal)", now)
+        }
+        if (receivedPoNo.isNotBlank()) {
+            eventBus?.emit(
+                com.example.core.domain.DomainEvent.PoReceived(
+                    orgId = orgId,
+                    poId = poId,
+                    poNumber = receivedPoNo
+                )
+            )
         }
     }
 

@@ -16,6 +16,10 @@ import com.example.core.database.PurchaseOrderItemEntity
 import com.example.core.database.StockMovementEntity
 import com.example.core.database.SupplierEntity
 import com.example.core.database.SupplierLedgerEntity
+import com.example.core.config.NegativeStockPolicy
+import com.example.core.data.NegativeStockBlockedException
+import com.example.core.data.NegativeStockWarningException
+import com.example.core.domain.StockShortfall
 import com.example.core.domain.UomLookupIndex
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -116,16 +120,37 @@ class InventoryViewModel(
         note: String,
         variantId: String = "",
         variantName: String = "",
+        negativeStockPolicy: NegativeStockPolicy = NegativeStockPolicy.WARN,
+        confirmNegativeStock: Boolean = false,
+        onBlocked: (List<StockShortfall>) -> Unit = {},
+        onWarn: (List<StockShortfall>) -> Unit = {},
         onDone: () -> Unit = {}
     ) {
         viewModelScope.launch {
-            repo.adjustStock(orgId, branchId, actor, product.id, refType, qtyDelta, note, variantId = variantId)
+            repo.adjustStock(
+                orgId = orgId,
+                branchId = branchId,
+                actor = actor,
+                productId = product.id,
+                refType = refType,
+                qtyDelta = qtyDelta,
+                note = note,
+                variantId = variantId,
+                negativeStockPolicy = negativeStockPolicy,
+                confirmNegativeStock = confirmNegativeStock
+            )
                 .onSuccess { newBal ->
                     val label = if (variantName.isNotBlank()) "${product.name} ($variantName)" else product.name
                     _message.value = "Updated $label balance to ${WeightUnitHelper.formatQtyWithUnit(newBal, product.unit)}"
                     onDone()
                 }
-                .onFailure { _message.value = it.message ?: "Adjustment failed" }
+                .onFailure { err ->
+                    when (err) {
+                        is NegativeStockBlockedException -> onBlocked(err.shortfalls)
+                        is NegativeStockWarningException -> onWarn(err.shortfalls)
+                        else -> _message.value = err.message ?: "Adjustment failed"
+                    }
+                }
         }
     }
 

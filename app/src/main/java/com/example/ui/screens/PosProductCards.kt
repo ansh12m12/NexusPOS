@@ -7,6 +7,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -29,6 +30,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -38,8 +40,12 @@ import androidx.compose.ui.unit.dp
 import com.example.core.data.WeightUnitHelper
 import com.example.core.database.ProductEntity
 import com.example.core.database.ProductVariantEntity
+import com.example.ui.components.AnimatedCountBadge
+import com.example.ui.components.MotionSpec
 import com.example.ui.components.NexusInlinePillStepper
 import com.example.ui.components.ProductCategoryGlyph
+import com.example.ui.components.rememberReducedMotion
+import com.example.ui.components.springPressScale
 import com.example.ui.theme.LocalNexusSemanticColors
 import com.example.ui.theme.MonoTabularStyle
 import com.example.ui.theme.TabularNumberStyle
@@ -69,8 +75,12 @@ fun PosProductGridCard(
         else -> WeightUnitHelper.formatQtyWithUnit(product.stockQty, product.unit)
     }
 
+    val reducedMotion = rememberReducedMotion()
+    val interaction = remember { MutableInteractionSource() }
+
     Surface(
         onClick = onTapParent,
+        interactionSource = interaction,
         shape = RoundedCornerShape(18.dp),
         color = when {
             isExpanded -> MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.22f)
@@ -87,7 +97,8 @@ fun PosProductGridCard(
         ),
         modifier = modifier
             .fillMaxWidth()
-            .animateContentSize()
+            .springPressScale(interaction, reducedMotion, pressedScale = 0.965f)
+            .animateContentSize(animationSpec = MotionSpec.foldSpring())
             .testTag("pos_product_${product.sku}")
     ) {
         Column(
@@ -109,7 +120,7 @@ fun PosProductGridCard(
                             shape = RoundedCornerShape(50),
                             color = MaterialTheme.colorScheme.primary
                         ) {
-                            Text(
+                            AnimatedCountBadge(
                                 text = WeightUnitHelper.friendlyWeightDisplay(qtyInCart, product.unit),
                                 style = MaterialTheme.typography.labelSmall.merge(MonoTabularStyle),
                                 fontWeight = FontWeight.Bold,
@@ -242,8 +253,12 @@ fun PosProductListCard(
         if (product.categoryName.isNotBlank()) append(" · ${product.categoryName}")
     }
 
+    val reducedMotion = rememberReducedMotion()
+    val interaction = remember { MutableInteractionSource() }
+
     Surface(
         onClick = onTapParent,
+        interactionSource = interaction,
         shape = RoundedCornerShape(16.dp),
         color = if (isExpanded) MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.2f) else MaterialTheme.colorScheme.surface,
         border = BorderStroke(
@@ -252,7 +267,8 @@ fun PosProductListCard(
         ),
         modifier = modifier
             .fillMaxWidth()
-            .animateContentSize()
+            .springPressScale(interaction, reducedMotion, pressedScale = 0.98f)
+            .animateContentSize(animationSpec = MotionSpec.foldSpring())
             .testTag("pos_product_${product.sku}")
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {

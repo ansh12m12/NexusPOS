@@ -8,6 +8,8 @@ import com.example.core.database.CreditReminderEntity
 import com.example.core.database.CustomerBalanceSummary
 import com.example.core.database.CustomerEntity
 import com.example.core.database.RetailCoreDatabase
+import com.example.core.domain.DomainEvent
+import com.example.core.domain.DomainEventBus
 import com.example.core.security.EmployeeRole
 import com.example.core.security.Permission
 import com.example.core.security.RbacPolicy
@@ -156,7 +158,10 @@ object CreditAgeingCalculator {
  * Offline-first repository for Phase 3 (CRM & Append-Only Credit Ledger).
  * Balances are strictly computed as SUM(debit - credit); existing rows are never edited or deleted.
  */
-class CustomerRepository(private val db: RetailCoreDatabase) {
+class CustomerRepository(
+    private val db: RetailCoreDatabase,
+    private val eventBus: DomainEventBus? = null
+) {
 
     fun observeCustomers(orgId: String): Flow<List<CustomerEntity>> =
         db.customerDao().observeActive(orgId)
@@ -450,7 +455,7 @@ class CustomerRepository(private val db: RetailCoreDatabase) {
     ): Result<Double> = runGuarded {
         requirePermission(actor.role, Permission.CREDIT_SALE_AND_COLLECT)
         require(amount > 0.0) { "Payment amount must be greater than zero." }
-        db.withTransaction {
+        val newBalance = db.withTransaction {
             val customer = db.customerDao().getById(customerId) ?: error("Customer not found.")
             val entryType = if (isAdvance) "ADVANCE" else "PAYMENT"
             db.creditLedgerDao().append(
@@ -482,6 +487,17 @@ class CustomerRepository(private val db: RetailCoreDatabase) {
             )
             newBal
         }
+        eventBus?.emit(
+            DomainEvent.CustomerPaymentRecorded(
+                orgId = orgId,
+                customerId = customerId,
+                amount = amount,
+                paymentMode = paymentMode,
+                isAdvance = isAdvance,
+                newBalance = newBalance
+            )
+        )
+        newBalance
     }
 
     /**
@@ -807,11 +823,36 @@ class CustomerRepository(private val db: RetailCoreDatabase) {
             createdAtMs = now
         )
         db.creditReminderDao().insert(reminder)
+        if (status == "SENT" || status == "DELIVERED" || status == "SHARED") {
+            eventBus?.emit(
+                DomainEvent.ReminderSent(
+                    orgId = orgId,
+                    customerId = customer.id,
+                    customerName = customer.name,
+                    amountDue = amountDue,
+                    channel = channel
+                )
+            )
+        }
         reminder
     }
 
     suspend fun updateReminderStatus(reminderId: String, status: String) {
+        val prev = if (status == "SENT" || status == "DELIVERED" || status == "SHARED") {
+            db.creditReminderDao().getById(reminderId)
+        } else null
         db.creditReminderDao().updateStatus(reminderId, status)
+        if (prev != null && prev.status != status) {
+            eventBus?.emit(
+                DomainEvent.ReminderSent(
+                    orgId = prev.orgId,
+                    customerId = prev.customerId,
+                    customerName = prev.customerName,
+                    amountDue = prev.amountDue,
+                    channel = prev.channel
+                )
+            )
+        }
     }
 
     suspend fun updateReminderStatusDetailed(
@@ -820,7 +861,21 @@ class CustomerRepository(private val db: RetailCoreDatabase) {
         errorDetail: String = "",
         sentAtMs: Long = if (status == "SENT" || status == "DELIVERED" || status == "SHARED") System.currentTimeMillis() else 0L
     ) {
+        val prev = if (status == "SENT" || status == "DELIVERED" || status == "SHARED") {
+            db.creditReminderDao().getById(reminderId)
+        } else null
         db.creditReminderDao().updateStatusDetailed(reminderId, status, errorDetail, sentAtMs)
+        if (prev != null && prev.status != status) {
+            eventBus?.emit(
+                DomainEvent.ReminderSent(
+                    orgId = prev.orgId,
+                    customerId = prev.customerId,
+                    customerName = prev.customerName,
+                    amountDue = prev.amountDue,
+                    channel = prev.channel
+                )
+            )
+        }
     }
 
     suspend fun exportCustomersCsv(orgId: String): String {

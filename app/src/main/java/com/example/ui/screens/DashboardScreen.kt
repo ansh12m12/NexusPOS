@@ -3,6 +3,7 @@ package com.example.ui.screens
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -27,6 +28,8 @@ import androidx.compose.material.icons.rounded.Assessment
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.CloudSync
 import androidx.compose.material.icons.rounded.DashboardCustomize
+import androidx.compose.material.icons.rounded.Description
+import androidx.compose.material.icons.rounded.Event
 import androidx.compose.material.icons.rounded.Group
 import androidx.compose.material.icons.rounded.HelpOutline
 import androidx.compose.material.icons.rounded.History
@@ -75,8 +78,11 @@ import com.example.core.database.TodaySalesSummary
 import com.example.core.security.EmployeeRole
 import com.example.core.security.Permission
 import com.example.core.security.RbacPolicy
+import com.example.ui.components.AnimatedCountBadge
 import com.example.ui.components.AnimatedTabularNumber
 import com.example.ui.components.ChartRange
+import com.example.ui.components.CircularMenuAction
+import com.example.ui.components.CircularQuickMenu
 import com.example.ui.components.InteractiveRevenueChartCard
 import com.example.ui.components.KpiMetricCard
 import com.example.ui.components.MiniSparkline
@@ -85,6 +91,7 @@ import com.example.ui.components.SectionHeader
 import com.example.ui.components.SyncStatusPill
 import com.example.ui.components.aggregateRevenueBuckets
 import com.example.ui.components.rememberReducedMotion
+import com.example.ui.components.springPressScale
 import com.example.ui.components.staggeredEntrance
 import com.example.ui.theme.TabularNumberStyle
 import java.text.SimpleDateFormat
@@ -134,6 +141,16 @@ fun DashboardScreen(
     isLocalOnly: Boolean = false,
     invoices: List<SaleEntity> = emptyList(),
     featureFlags: FeatureFlags = FeatureFlags(),
+    draftDocsCount: Int = 0,
+    draftPosCount: Int = 0,
+    oversoldCount: Int = 0,
+    openFollowUpsCount: Int = 0,
+    reorderCount: Int = 0,
+    onOpenDraftDocs: (() -> Unit)? = null,
+    onOpenOverdueKhata: (() -> Unit)? = null,
+    onOpenOversoldStock: (() -> Unit)? = null,
+    onOpenFollowUps: (() -> Unit)? = null,
+    onOpenReorderStock: (() -> Unit)? = null,
     onNavigateHelp: () -> Unit = {}
 ) {
     val role = EmployeeRole.fromRaw(employee.role)
@@ -431,6 +448,27 @@ fun DashboardScreen(
                 }
             }
 
+            // AureusERP-inspired Actionable Overview Queue Cards
+            if (draftDocsCount + draftPosCount + overdueCustomerCount + oversoldCount + openFollowUpsCount + reorderCount > 0 ||
+                onOpenFollowUps != null
+            ) {
+                item {
+                    ActionQueuesSection(
+                        draftDocsTotal = draftDocsCount + draftPosCount,
+                        draftDocsSubtitle = if (draftPosCount > 0) "$draftDocsCount sales · $draftPosCount PO" else "Quotes & orders waiting",
+                        overdueKhataCount = overdueCustomerCount,
+                        oversoldCount = oversoldCount,
+                        openFollowUpsCount = openFollowUpsCount,
+                        reorderCount = reorderCount,
+                        onOpenDraftDocs = onOpenDraftDocs ?: onNavigatePos,
+                        onOpenOverdueKhata = onOpenOverdueKhata ?: onNavigateCustomers,
+                        onOpenOversoldStock = onOpenOversoldStock ?: onNavigateStock,
+                        onOpenFollowUps = onOpenFollowUps,
+                        onOpenReorderStock = onOpenReorderStock
+                    )
+                }
+            }
+
             // Interactive D/W/M/Y Revenue Chart
             if ("sales" !in hiddenWidgets) {
                 item {
@@ -612,6 +650,24 @@ fun DashboardScreen(
 
             item { Spacer(Modifier.height(16.dp)) }
         }
+
+        // Ramotion-inspired radial quick-action menu FAB
+        val radialActions = remember(onNavigatePos, onNavigateStock, onNavigateCustomers, onOpenFollowUps, featureFlags.creditLedger) {
+            buildList {
+                add(CircularMenuAction("pos", "POS", Icons.Rounded.PointOfSale, onNavigatePos))
+                add(CircularMenuAction("stock", "Stock", Icons.Rounded.Inventory2, onNavigateStock))
+                if (featureFlags.creditLedger) {
+                    add(CircularMenuAction("khata", "Khata", Icons.Rounded.AccountBalanceWallet, onNavigateCustomers))
+                }
+                if (onOpenFollowUps != null) {
+                    add(CircularMenuAction("followups", "Follow-up", Icons.Rounded.Event, onOpenFollowUps))
+                }
+            }
+        }
+        CircularQuickMenu(
+            actions = radialActions,
+            modifier = Modifier.fillMaxSize()
+        )
     }
 
     if (showCustomize) {
@@ -649,12 +705,17 @@ private fun QuickActionTile(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val reducedMotion = rememberReducedMotion()
+    val interaction = remember { MutableInteractionSource() }
     Surface(
         onClick = onClick,
+        interactionSource = interaction,
         shape = MaterialTheme.shapes.medium,
         color = MaterialTheme.colorScheme.surface,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-        modifier = modifier.height(74.dp)
+        modifier = modifier
+            .height(74.dp)
+            .springPressScale(interaction, reducedMotion, pressedScale = 0.95f)
     ) {
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
@@ -732,3 +793,146 @@ fun AuditRowCard(entry: AuditLogEntity, formattedTime: String) {
         }
     }
 }
+
+@Composable
+private fun ActionQueuesSection(
+    draftDocsTotal: Int,
+    draftDocsSubtitle: String,
+    overdueKhataCount: Int,
+    oversoldCount: Int,
+    openFollowUpsCount: Int,
+    reorderCount: Int = 0,
+    onOpenDraftDocs: () -> Unit,
+    onOpenOverdueKhata: () -> Unit,
+    onOpenOversoldStock: () -> Unit,
+    onOpenFollowUps: (() -> Unit)?,
+    onOpenReorderStock: (() -> Unit)? = null
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        SectionHeader("Action Queues")
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+            ActionQueueCard(
+                label = "Drafts to Submit",
+                count = draftDocsTotal,
+                subtitle = if (draftDocsTotal > 0) draftDocsSubtitle else "All submitted",
+                icon = Icons.Rounded.Description,
+                urgent = draftDocsTotal > 0,
+                onClick = onOpenDraftDocs,
+                modifier = Modifier.weight(1f).testTag("action_queue_drafts")
+            )
+            ActionQueueCard(
+                label = "Overdue Khata",
+                count = overdueKhataCount,
+                subtitle = if (overdueKhataCount > 0) "Tap to filter due" else "No overdue dues",
+                icon = Icons.Rounded.AccountBalanceWallet,
+                urgent = overdueKhataCount > 0,
+                onClick = onOpenOverdueKhata,
+                modifier = Modifier.weight(1f).testTag("action_queue_overdue_khata")
+            )
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+            ActionQueueCard(
+                label = "Oversold SKUs",
+                count = oversoldCount,
+                subtitle = if (oversoldCount > 0) "Negative stock" else "Stock reconciled",
+                icon = Icons.Rounded.WarningAmber,
+                urgent = oversoldCount > 0,
+                onClick = onOpenOversoldStock,
+                modifier = Modifier.weight(1f).testTag("action_queue_oversold")
+            )
+            ActionQueueCard(
+                label = "Follow-ups",
+                count = openFollowUpsCount,
+                subtitle = if (openFollowUpsCount > 0) "Tap to mark done" else "Tap to view queue",
+                icon = Icons.Rounded.Event,
+                urgent = openFollowUpsCount > 0,
+                onClick = onOpenFollowUps ?: {},
+                enabled = onOpenFollowUps != null,
+                modifier = Modifier.weight(1f).testTag("action_queue_followups")
+            )
+        }
+        if (reorderCount > 0 && onOpenReorderStock != null) {
+            ActionQueueCard(
+                label = "Smart Reorder Ready",
+                count = reorderCount,
+                subtitle = "Low or #reorder items — tap to draft PO",
+                icon = Icons.Rounded.Inventory2,
+                urgent = true,
+                onClick = onOpenReorderStock,
+                modifier = Modifier.fillMaxWidth().testTag("action_queue_reorder")
+            )
+        }
+    }
+}
+
+@Composable
+private fun ActionQueueCard(
+    label: String,
+    count: Int,
+    subtitle: String,
+    icon: ImageVector,
+    urgent: Boolean,
+    onClick: () -> Unit,
+    enabled: Boolean = true,
+    modifier: Modifier = Modifier
+) {
+    val reducedMotion = rememberReducedMotion()
+    val interaction = remember { MutableInteractionSource() }
+    val accent = if (urgent) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
+    val bg = if (urgent) {
+        MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.42f)
+    } else {
+        MaterialTheme.colorScheme.surface
+    }
+    Surface(
+        onClick = onClick,
+        enabled = enabled,
+        interactionSource = interaction,
+        shape = RoundedCornerShape(14.dp),
+        color = bg,
+        border = BorderStroke(
+            1.dp,
+            if (urgent) MaterialTheme.colorScheme.error.copy(alpha = 0.35f) else MaterialTheme.colorScheme.outlineVariant
+        ),
+        modifier = modifier.springPressScale(interaction, reducedMotion, pressedScale = 0.96f)
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Surface(
+                shape = RoundedCornerShape(10.dp),
+                color = accent.copy(alpha = 0.14f)
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = label,
+                    tint = accent,
+                    modifier = Modifier.padding(7.dp).size(18.dp)
+                )
+            }
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                AnimatedCountBadge(
+                    text = count.toString(),
+                    style = MaterialTheme.typography.titleMedium.merge(TabularNumberStyle),
+                    fontWeight = FontWeight.Bold,
+                    color = if (urgent) accent else MaterialTheme.colorScheme.onSurface
+                )
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1
+                )
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1
+                )
+            }
+        }
+    }
+}
+
