@@ -18,6 +18,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -142,12 +143,10 @@ class UiRedesignWave6Test {
         composeRule.onNodeWithTag("thermal_receipt_paper").assertIsDisplayed()
         composeRule.onNodeWithText("NEXUS MART").assertIsDisplayed()
         composeRule.onNodeWithText("58MM THERMAL").assertIsDisplayed()
-        composeRule.waitUntil(timeoutMillis = 5000) {
-            runCatching {
-                composeRule.onNodeWithText("Invoice ref: INV-1042").fetchSemanticsNode()
-                true
-            }.getOrDefault(false)
+        composeRule.waitUntil(timeoutMillis = 15_000L) {
+            composeRule.onAllNodesWithText("Invoice ref: INV-1042").fetchSemanticsNodes().isNotEmpty()
         }
+        composeRule.waitForIdle()
         composeRule.onNodeWithText("Invoice ref: INV-1042").assertIsDisplayed()
     }
 

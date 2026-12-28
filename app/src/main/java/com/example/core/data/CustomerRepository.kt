@@ -22,6 +22,8 @@ data class CustomerInput(
     val existingId: String? = null,
     val customerCode: String = "",
     val name: String,
+    val companyName: String = "",
+    val identityTitle: String = "",
     val phone: String = "",
     val email: String = "",
     val address: String = "",
@@ -261,6 +263,8 @@ class CustomerRepository(
                     orgId = orgId,
                     customerCode = code,
                     name = cleanName,
+                    companyName = input.companyName.trim().take(120),
+                    identityTitle = input.identityTitle.trim().take(80),
                     phone = cleanPhone,
                     email = input.email.trim(),
                     address = input.address.trim(),
@@ -325,6 +329,8 @@ class CustomerRepository(
                 val updated = existing.copy(
                     customerCode = finalCode,
                     name = cleanName,
+                    companyName = input.companyName.trim().take(120),
+                    identityTitle = input.identityTitle.trim().take(80),
                     phone = cleanPhone,
                     email = input.email.trim(),
                     address = input.address.trim(),
@@ -898,14 +904,15 @@ class CustomerRepository(
     suspend fun exportCustomersCsv(orgId: String): String {
         val customers = db.customerDao().getAllActive(orgId)
         val sb = StringBuilder()
-        sb.appendLine("name,customerCode,phone,email,segment,creditLimit,discountPercent,dueDays,gstin,address,overdueChargeEnabled,autoCreditSmsEnabled,creditSmsPresetId")
+        sb.appendLine("name,customerCode,phone,email,segment,creditLimit,discountPercent,dueDays,gstin,address,overdueChargeEnabled,autoCreditSmsEnabled,creditSmsPresetId,companyName,identityTitle")
         customers.forEach { c ->
             sb.appendLine(
                 listOf(
                     csvEsc(c.name), csvEsc(c.customerCode), csvEsc(c.phone),
                     csvEsc(c.email), csvEsc(c.segment), c.creditLimit,
                     c.defaultDiscountPercent, c.defaultDueDays, csvEsc(c.gstin),
-                    csvEsc(c.address), c.overdueChargeEnabled, c.autoCreditSmsEnabled, csvEsc(c.creditSmsPresetId)
+                    csvEsc(c.address), c.overdueChargeEnabled, c.autoCreditSmsEnabled,
+                    csvEsc(c.creditSmsPresetId), csvEsc(c.companyName), csvEsc(c.identityTitle)
                 ).joinToString(",")
             )
         }
@@ -957,7 +964,9 @@ class CustomerRepository(
                 address = cols.getOrNull(9).orEmpty().trim(),
                 overdueChargeEnabled = cols.getOrNull(10)?.toBooleanStrictOrNull() ?: true,
                 autoCreditSmsEnabled = cols.getOrNull(11)?.toBooleanStrictOrNull() ?: true,
-                creditSmsPresetId = cols.getOrNull(12).orEmpty().trim()
+                creditSmsPresetId = cols.getOrNull(12).orEmpty().trim(),
+                companyName = cols.getOrNull(13).orEmpty().trim().take(120),
+                identityTitle = cols.getOrNull(14).orEmpty().trim().take(80)
             )
             if (saveCustomer(orgId, branchId, actor, input).isSuccess) {
                 imported++

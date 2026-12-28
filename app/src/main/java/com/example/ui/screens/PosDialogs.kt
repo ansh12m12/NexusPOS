@@ -251,7 +251,11 @@ fun CustomerPickerDialog(
     val filtered = remember(customers, query) {
         if (query.isBlank()) customers
         else customers.filter {
-            it.name.contains(query, true) || it.phone.contains(query, true) || it.customerCode.contains(query, true)
+            it.name.contains(query, true) ||
+                it.phone.contains(query, true) ||
+                it.customerCode.contains(query, true) ||
+                it.companyName.contains(query, true) ||
+                it.identityTitle.contains(query, true)
         }
     }
 
@@ -263,9 +267,9 @@ fun CustomerPickerDialog(
                 NexusTextField(
                     value = query,
                     onValueChange = { query = it },
-                    label = "Search name, phone, or code",
+                    label = "Search name, company, title, or phone",
                     infoTitle = "Find Customer",
-                    infoText = "Quickly attach a customer to earn loyalty points, apply their default discount, or bill on Credit (Khata).",
+                    infoText = "Quickly attach a customer by name, company, internal identity title, code, or phone.",
                     infoExample = "Priya or 98765",
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -293,9 +297,17 @@ fun CustomerPickerDialog(
                                     size = 36.dp
                                 )
                                 Column(modifier = Modifier.weight(1f)) {
-                                    Text(c.name, style = MaterialTheme.typography.titleSmall)
                                     Text(
-                                        "${c.customerCode} · ${c.phone.ifBlank { "No phone" }}",
+                                        text = if (c.identityTitle.isNotBlank()) "${c.name} (${c.identityTitle})" else c.name,
+                                        style = MaterialTheme.typography.titleSmall
+                                    )
+                                    val subParts = listOfNotNull(
+                                        c.companyName.takeIf { it.isNotBlank() },
+                                        c.customerCode,
+                                        c.phone.ifBlank { "No phone" }
+                                    )
+                                    Text(
+                                        subParts.joinToString(" · "),
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )

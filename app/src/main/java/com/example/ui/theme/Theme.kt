@@ -13,6 +13,7 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.unit.dp
 import com.example.core.datastore.ThemePalette
 
@@ -65,11 +66,11 @@ private val CeramicDarkSemantic = NexusSemanticColors(
     warningContainer = CeramicDarkWarningContainer,
     onWarningContainer = CeramicDarkOnWarningContainer,
     borderSubtle = CeramicDarkBorder,
-    cardElevated = Color(0xFF232327),
+    cardElevated = Color(0xFF383029),
     inputResting = CeramicDarkInputRest,
     inputFocused = CeramicDarkCard,
     dockBackground = CeramicDarkDockBg,
-    dockActivePill = Color(0xFF2B2B30)
+    dockActivePill = Color(0xFF4A3F35)
 )
 
 private val IndigoLightSemantic = NexusSemanticColors(
@@ -99,11 +100,11 @@ private val IndigoDarkSemantic = NexusSemanticColors(
     warningContainer = IndigoDarkWarningContainer,
     onWarningContainer = IndigoDarkOnWarningContainer,
     borderSubtle = IndigoDarkBorder,
-    cardElevated = Color(0xFF20202F),
-    inputResting = Color(0xFF212130),
+    cardElevated = Color(0xFF262456),
+    inputResting = Color(0xFF2A275C),
     inputFocused = IndigoDarkCard,
-    dockBackground = Color(0xFF171722),
-    dockActivePill = Color(0xFF2B2B3D)
+    dockBackground = Color(0xFF1B193E),
+    dockActivePill = Color(0xFF383576)
 )
 
 private val EmeraldLightSemantic = NexusSemanticColors(
@@ -133,11 +134,11 @@ private val EmeraldDarkSemantic = NexusSemanticColors(
     warningContainer = DarkAmberTertiaryContainer,
     onWarningContainer = DarkAmberOnTertiaryContainer,
     borderSubtle = DarkOutlineVariant,
-    cardElevated = Color(0xFF1B2521),
-    inputResting = Color(0xFF1C2622),
+    cardElevated = Color(0xFF1A4035),
+    inputResting = Color(0xFF1D463A),
     inputFocused = DarkSurface,
-    dockBackground = Color(0xFF141C19),
-    dockActivePill = Color(0xFF24312C)
+    dockBackground = Color(0xFF112E25),
+    dockActivePill = Color(0xFF245748)
 )
 
 private val OceanLightSemantic = NexusSemanticColors(
@@ -167,11 +168,11 @@ private val OceanDarkSemantic = NexusSemanticColors(
     warningContainer = DarkAmberTertiaryContainer,
     onWarningContainer = DarkAmberOnTertiaryContainer,
     borderSubtle = OceanDarkBorder,
-    cardElevated = Color(0xFF192636),
+    cardElevated = Color(0xFF1B3B61),
     inputResting = OceanDarkInputRest,
     inputFocused = OceanDarkCard,
     dockBackground = OceanDarkDockBg,
-    dockActivePill = Color(0xFF223348)
+    dockActivePill = Color(0xFF264E7E)
 )
 
 private val TerraLightSemantic = NexusSemanticColors(
@@ -201,11 +202,11 @@ private val TerraDarkSemantic = NexusSemanticColors(
     warningContainer = CeramicDarkWarningContainer,
     onWarningContainer = CeramicDarkOnWarningContainer,
     borderSubtle = TerraDarkBorder,
-    cardElevated = Color(0xFF29201B),
+    cardElevated = Color(0xFF44271C),
     inputResting = TerraDarkInputRest,
     inputFocused = TerraDarkCard,
     dockBackground = TerraDarkDockBg,
-    dockActivePill = Color(0xFF382C25)
+    dockActivePill = Color(0xFF5B3525)
 )
 
 private val GoldLightSemantic = NexusSemanticColors(
@@ -235,11 +236,11 @@ private val GoldDarkSemantic = NexusSemanticColors(
     warningContainer = CeramicDarkWarningContainer,
     onWarningContainer = CeramicDarkOnWarningContainer,
     borderSubtle = GoldDarkBorder,
-    cardElevated = Color(0xFF252019),
+    cardElevated = Color(0xFF3B2F1C),
     inputResting = GoldDarkInputRest,
     inputFocused = GoldDarkCard,
     dockBackground = GoldDarkDockBg,
-    dockActivePill = Color(0xFF352E24)
+    dockActivePill = Color(0xFF524226)
 )
 
 private val RoseLightSemantic = NexusSemanticColors(
@@ -269,11 +270,11 @@ private val RoseDarkSemantic = NexusSemanticColors(
     warningContainer = CeramicDarkWarningContainer,
     onWarningContainer = CeramicDarkOnWarningContainer,
     borderSubtle = RoseDarkBorder,
-    cardElevated = Color(0xFF2B1D25),
+    cardElevated = Color(0xFF432133),
     inputResting = RoseDarkInputRest,
     inputFocused = RoseDarkCard,
     dockBackground = RoseDarkDockBg,
-    dockActivePill = Color(0xFF3B2833)
+    dockActivePill = Color(0xFF592D44)
 )
 
 private val MatchaLightSemantic = NexusSemanticColors(
@@ -303,11 +304,11 @@ private val MatchaDarkSemantic = NexusSemanticColors(
     warningContainer = DarkAmberTertiaryContainer,
     onWarningContainer = DarkAmberOnTertiaryContainer,
     borderSubtle = MatchaDarkBorder,
-    cardElevated = Color(0xFF222A1D),
+    cardElevated = Color(0xFF2A3B20),
     inputResting = MatchaDarkInputRest,
     inputFocused = MatchaDarkCard,
     dockBackground = MatchaDarkDockBg,
-    dockActivePill = Color(0xFF303C28)
+    dockActivePill = Color(0xFF3B532C)
 )
 
 private val PlumLightSemantic = NexusSemanticColors(
@@ -337,11 +338,11 @@ private val PlumDarkSemantic = NexusSemanticColors(
     warningContainer = DarkAmberTertiaryContainer,
     onWarningContainer = DarkAmberOnTertiaryContainer,
     borderSubtle = PlumDarkBorder,
-    cardElevated = Color(0xFF241D33),
+    cardElevated = Color(0xFF332357),
     inputResting = PlumDarkInputRest,
     inputFocused = PlumDarkCard,
     dockBackground = PlumDarkDockBg,
-    dockActivePill = Color(0xFF332948)
+    dockActivePill = Color(0xFF483178)
 )
 
 val LocalNexusSemanticColors = staticCompositionLocalOf { CeramicLightSemantic }
@@ -891,9 +892,9 @@ fun colorSchemeFor(
     if (!darkTheme || !oledDark) return base
     return base.copy(
         background = Color.Black,
-        surface = Color(0xFF0A0A0C),
-        surfaceVariant = Color(0xFF141418),
-        outlineVariant = Color(0xFF23232A)
+        surface = lerp(base.surface, Color.Black, 0.50f),
+        surfaceVariant = lerp(base.surfaceVariant, Color.Black, 0.45f),
+        outlineVariant = lerp(base.outlineVariant, Color.Black, 0.42f)
     )
 }
 
@@ -915,12 +916,12 @@ fun semanticColorsFor(
     }
     if (!darkTheme || !oledDark) return base
     return base.copy(
-        borderSubtle = Color(0xFF23232A),
-        cardElevated = Color(0xFF121216),
-        inputResting = Color(0xFF131317),
-        inputFocused = Color(0xFF0C0C10),
-        dockBackground = Color(0xFF0F0F12),
-        dockActivePill = Color(0xFF1F1F25)
+        borderSubtle = lerp(base.borderSubtle, Color.Black, 0.42f),
+        cardElevated = lerp(base.cardElevated, Color.Black, 0.48f),
+        inputResting = lerp(base.inputResting, Color.Black, 0.48f),
+        inputFocused = lerp(base.inputFocused, Color.Black, 0.52f),
+        dockBackground = lerp(base.dockBackground, Color.Black, 0.55f),
+        dockActivePill = lerp(base.dockActivePill, Color.Black, 0.40f)
     )
 }
 

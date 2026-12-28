@@ -911,6 +911,9 @@ private fun AuthenticatedRetailCoreShell(
                                 onOpenSettings = { overlaySubScreen = MoreSubScreen.SETTINGS },
                                 onAutoCreditSms = { customer, invoiceNo, billTotal, creditAmount, previousBalance ->
                                     scope.launch {
+                                        val authoritativeBalance = runCatching {
+                                            customerVm.getCustomerBalance(customer.id)
+                                        }.getOrElse { previousBalance + creditAmount }
                                         com.example.core.automation.CreditSmsDispatcher.maybeDispatchAfterCreditPurchase(
                                             context = context,
                                             org = currentOrg,
@@ -919,7 +922,7 @@ private fun AuthenticatedRetailCoreShell(
                                             invoiceNo = invoiceNo,
                                             billTotal = billTotal,
                                             creditAmount = creditAmount,
-                                            newTotalBalance = previousBalance + creditAmount,
+                                            newTotalBalance = authoritativeBalance,
                                             isManualKhataEntry = false,
                                             onLogReminder = { c, amt, msg, ch, upi, st, err ->
                                                 customerVm.recordReminderEntry(c, amt, msg, ch, upi, st, err)?.id

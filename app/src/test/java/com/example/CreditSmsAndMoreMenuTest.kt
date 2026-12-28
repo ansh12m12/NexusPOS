@@ -5,6 +5,7 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextReplacement
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.example.core.config.AutomationSettings
@@ -19,6 +20,7 @@ import com.example.core.datastore.CustomerFormDraft
 import com.example.ui.screens.CreditSmsBatchDialog
 import com.example.ui.screens.CustomerCreditSmsDialog
 import com.example.ui.screens.MoreSideDrawerOverlay
+import com.example.ui.screens.SmsPresetEditorSheet
 import com.example.ui.theme.RetailCoreTheme
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -273,5 +275,110 @@ class CreditSmsAndMoreMenuTest {
         assertEquals(listOf("c1"), batchIds)
         assertEquals(false, batchEnabled)
         assertEquals("hinglish", batchPreset)
+    }
+
+    @Test
+    fun customerCompanyAndIdentityTitle_persistAndNeverLeakIntoSms() = runBlocking {
+        // Auto credit sale balance SMS is enabled by default
+        assertTrue(AutomationSettings().autoCreditSmsEnabled)
+        assertTrue(AutomationSettings.fromSettings(emptyList()).autoCreditSmsEnabled)
+
+        val saved = repo.saveCustomer(
+            orgId, branchId, owner,
+            CustomerInput(
+                name = "Rohan Desai",
+                companyName = "Apex Textiles",
+                identityTitle = "Blue Bike Main Rd",
+                phone = "9876500111"
+            )
+        ).getOrThrow()
+        assertEquals("Apex Textiles", saved.companyName)
+        assertEquals("Blue Bike Main Rd", saved.identityTitle)
+
+        // Draft round-trip
+        val draft = CustomerFormDraft(companyName = "Apex Textiles", identityTitle = "Blue Bike Main Rd")
+        assertTrue(draft.hasContent())
+        val decoded = CustomerFormDraft.fromJson(draft.toJson())
+        assertEquals("Apex Textiles", decoded?.companyName)
+        assertEquals("Blue Bike Main Rd", decoded?.identityTitle)
+
+        // Custom preset CRUD & strict stripping of internal identity tokens
+        val withCustom = AutomationSettings()
+            .addOrUpdateCustomPreset(
+                id = null,
+                label = "VIP Monthly",
+                template = "Hi {customer} ({company}) {identity_title}{identity}, bal: {balance}"
+            )
+        val created = withCustom.customCreditSmsPresets.single()
+        assertEquals("VIP Monthly", created.label)
+        assertFalse(created.template.contains("identity", ignoreCase = true))
+
+        val rendered = withCustom.renderCreditPurchaseMessage(
+            presetId = created.id,
+            shopName = "Metro Mart",
+            customerName = saved.name,
+            customerCompany = saved.companyName,
+            currencySymbol = "₹",
+            invoiceNo = "INV-1",
+            billTotal = 1000.0,
+            creditAmount = 600.0,
+            totalBalance = 1400.0,
+            dueDateText = "15 Jan 2027",
+            upiLink = ""
+        )
+        assertTrue(rendered.contains("Apex Textiles"))
+        assertFalse(rendered.contains("Blue Bike"))
+        assertFalse(rendered.contains("identity", ignoreCase = true))
+
+        // Delete custom preset resets default fallback
+        val defaulted = withCustom.copy(defaultCreditSmsPresetId = created.id)
+        val afterDelete = defaulted.deleteCustomPreset(created.id)
+        assertTrue(afterDelete.customCreditSmsPresets.isEmpty())
+        assertEquals(CreditSmsPreset.STANDARD.id, afterDelete.defaultCreditSmsPresetId)
+    }
+
+    @Test
+    fun automationSettings_individualMessagingServiceTogglesRoundTrip() {
+        val original = AutomationSettings(
+            autoCreditSmsEnabled = false,
+            smsRemindersEnabled = false,
+            smsPaymentReceiptEnabled = true,
+            whatsappServiceEnabled = false,
+            smsManualComposerEnabled = false,
+            shareSheetServiceEnabled = false
+        )
+        val restored = AutomationSettings.fromSettings(original.toSettingEntries(orgId))
+        assertFalse(restored.autoCreditSmsEnabled)
+        assertFalse(restored.smsRemindersEnabled)
+        assertTrue(restored.smsPaymentReceiptEnabled)
+        assertFalse(restored.whatsappServiceEnabled)
+        assertFalse(restored.smsManualComposerEnabled)
+        assertFalse(restored.shareSheetServiceEnabled)
+    }
+
+    @Test
+    fun smsPresetEditorSheet_createsCustomPresetAndSaves() {
+        var savedSettings: AutomationSettings? = null
+        composeRule.setContent {
+            RetailCoreTheme(darkTheme = false) {
+                SmsPresetEditorSheet(
+                    businessName = "Metro Mart",
+                    currencyCode = "INR",
+                    currencySymbol = "₹",
+                    current = AutomationSettings(),
+                    onSave = { savedSettings = it },
+                    onDismiss = {}
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("sms_editor_new_preset_button").performScrollTo().performClick()
+        composeRule.onNodeWithTag("sms_editor_new_name_input").performScrollTo().performTextReplacement("Wholesale Net30")
+        composeRule.onNodeWithTag("sms_editor_create_preset_confirm").performScrollTo().performClick()
+        composeRule.onNodeWithTag("sms_preset_editor_save_all_button").performClick()
+
+        val result = savedSettings
+        assertTrue(result != null)
+        assertTrue(result!!.customCreditSmsPresets.any { it.label == "Wholesale Net30" })
     }
 }

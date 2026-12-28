@@ -91,6 +91,7 @@ fun CreditSmsBatchDialog(
             presetId = previewPresetId,
             shopName = shopName.ifBlank { "Nexus Mart" },
             customerName = "Customer",
+            customerCompany = "Apex Textiles",
             currencySymbol = currencySymbol,
             invoiceNo = "INV-1042",
             billTotal = 900.0,
@@ -227,7 +228,7 @@ fun CreditSmsBatchDialog(
                         onClick = { chosenPresetId = "" },
                         label = { Text("Store Default") }
                     )
-                    CreditSmsPreset.entries.forEach { preset ->
+                    settings.allCreditSmsPresetOptions().forEach { preset ->
                         FilterChip(
                             selected = chosenPresetId == preset.id,
                             onClick = { chosenPresetId = preset.id },
@@ -296,12 +297,13 @@ fun CustomerCreditSmsDialog(
         mutableStateOf(customer.creditSmsPresetId)
     }
 
-    val effectivePreset = settings.resolveCreditSmsPreset(presetId)
-    val previewText = remember(presetId, settings, shopName, currencySymbol, customer.name) {
+    val effectivePreset = settings.resolveCreditSmsPresetOption(presetId)
+    val previewText = remember(presetId, settings, shopName, currencySymbol, customer.name, customer.companyName) {
         settings.renderCreditPurchaseMessage(
             presetId = presetId,
             shopName = shopName.ifBlank { "Nexus Mart" },
             customerName = customer.name,
+            customerCompany = customer.companyName,
             currencySymbol = currencySymbol,
             invoiceNo = "INV-1042",
             billTotal = 900.0,
@@ -329,10 +331,10 @@ fun CustomerCreditSmsDialog(
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
-                        Text("Auto-send on credit purchase", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                        Text("Auto-send balance SMS after credit sale", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
                         Text(
                             if (settings.autoCreditSmsEnabled) {
-                                "Will send automatically after POS/Khata credit sales."
+                                "Sends the updated balance by SMS after POS or Khata credit sales."
                             } else {
                                 "Note: global Auto-SMS is off in Settings."
                             },
@@ -361,10 +363,10 @@ fun CustomerCreditSmsDialog(
                     FilterChip(
                         selected = presetId.isBlank(),
                         onClick = { presetId = "" },
-                        label = { Text("Default (${settings.defaultCreditSmsPreset.label})") },
+                        label = { Text("Default (${settings.resolveCreditSmsPresetLabel(settings.defaultCreditSmsPresetId)})") },
                         modifier = Modifier.testTag("profile_sms_preset_default")
                     )
-                    CreditSmsPreset.entries.forEach { preset ->
+                    settings.allCreditSmsPresetOptions().forEach { preset ->
                         FilterChip(
                             selected = presetId.equals(preset.id, ignoreCase = true),
                             onClick = { presetId = preset.id },

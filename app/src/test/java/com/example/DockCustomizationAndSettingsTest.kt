@@ -117,12 +117,13 @@ class DockCustomizationAndSettingsTest {
         }
 
         composeRule.waitForIdle()
-        // Expand collapsible automation section on Store tab
+        // Expand collapsible automation section on Rules tab
+        composeRule.onNodeWithTag("settings_tab_rules").performClick()
         composeRule.onNodeWithTag("settings_toggle_automation_section").performScrollTo().performClick()
 
-        // Switch to Dock tab
-        composeRule.onNodeWithTag("settings_tab_dock").performClick()
-        composeRule.onNodeWithTag("dock_live_preview").assertIsDisplayed()
+        // Switch to Look tab (Dock customization is now merged into Look)
+        composeRule.onNodeWithTag("settings_tab_appearance").performClick()
+        composeRule.onNodeWithTag("dock_live_preview").performScrollTo().assertIsDisplayed()
 
         // Reorder POS left (swap with Home)
         composeRule.onNodeWithTag("dock_move_up_pos").performScrollTo().performClick()

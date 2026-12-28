@@ -1,7 +1,10 @@
 package com.example.core.config
 
 import com.example.core.database.BusinessSettingEntity
+import org.json.JSONArray
+import org.json.JSONObject
 import java.util.Locale
+import java.util.UUID
 
 enum class OverdueChargeMode(val label: String) {
     FLAT("Flat Fee"),
@@ -88,6 +91,26 @@ enum class CreditSmsPreset(
 }
 
 /**
+ * User-created custom SMS preset stored inside the existing `settings` KV table as JSON.
+ */
+data class CustomSmsPreset(
+    val id: String,
+    val label: String,
+    val template: String
+)
+
+/**
+ * Unified view of built-in and user-created credit SMS presets for pickers and editors.
+ */
+data class SmsPresetOption(
+    val id: String,
+    val label: String,
+    val description: String,
+    val template: String,
+    val isBuiltIn: Boolean
+)
+
+/**
  * Store-level automation and feature preferences persisted inside the existing `settings`
  * key-value table (same pattern as FeatureFlags) so no extra schema table is needed.
  */
@@ -107,8 +130,8 @@ data class AutomationSettings(
     val templateFirm: String = DEFAULT_FIRM_TEMPLATE,
     val templateOverdue: String = DEFAULT_OVERDUE_TEMPLATE,
     val templateReceipt: String = DEFAULT_RECEIPT_TEMPLATE,
-    // Auto-SMS after credit purchase settings
-    val autoCreditSmsEnabled: Boolean = false,
+    // Auto-SMS after credit purchase settings (enabled by default; disable globally or per customer)
+    val autoCreditSmsEnabled: Boolean = true,
     val autoCreditSmsOnPartial: Boolean = true,
     val autoCreditSmsManualKhata: Boolean = true,
     val autoCreditSmsIncludeUpi: Boolean = true,
@@ -119,6 +142,13 @@ data class AutomationSettings(
     val templateCreditFormal: String = CreditSmsPreset.FORMAL.defaultTemplate,
     val templateCreditHinglish: String = CreditSmsPreset.HINGLISH.defaultTemplate,
     val templateCreditCustom: String = CreditSmsPreset.CUSTOM.defaultTemplate,
+    val customCreditSmsPresetsJson: String = "[]",
+    // Individual messaging service toggles
+    val smsRemindersEnabled: Boolean = true,
+    val smsPaymentReceiptEnabled: Boolean = true,
+    val whatsappServiceEnabled: Boolean = true,
+    val smsManualComposerEnabled: Boolean = true,
+    val shareSheetServiceEnabled: Boolean = true,
     // Practical per-feature settings
     val receiptFooterNote: String = "",
     val posDefaultTaxInclusive: Boolean = false,
@@ -158,8 +188,76 @@ data class AutomationSettings(
         }
     }
 
+    val customCreditSmsPresets: List<CustomSmsPreset>
+        get() = decodeCustomPresets(customCreditSmsPresetsJson)
+
+    fun allCreditSmsPresetOptions(): List<SmsPresetOption> {
+        val builtIns = CreditSmsPreset.entries.map { preset ->
+            SmsPresetOption(
+                id = preset.id,
+                label = preset.label,
+                description = preset.description,
+                template = creditPresetTemplateFor(preset),
+                isBuiltIn = true
+            )
+        }
+        val customs = customCreditSmsPresets.map { cp ->
+            SmsPresetOption(
+                id = cp.id,
+                label = cp.label,
+                description = "Custom preset",
+                template = cp.template,
+                isBuiltIn = false
+            )
+        }
+        return builtIns + customs
+    }
+
+    fun resolveCreditSmsPresetOption(customerPresetId: String?): SmsPresetOption {
+        val all = allCreditSmsPresetOptions()
+        val clean = customerPresetId?.trim().orEmpty()
+        if (clean.isNotEmpty()) {
+            all.firstOrNull { it.id.equals(clean, ignoreCase = true) }?.let { return it }
+        }
+        return all.firstOrNull { it.id.equals(defaultCreditSmsPresetId, ignoreCase = true) }
+            ?: all.first()
+    }
+
+    fun resolveCreditSmsPresetLabel(customerPresetId: String?): String =
+        resolveCreditSmsPresetOption(customerPresetId).label
+
     fun resolveCreditSmsPreset(customerPresetId: String?): CreditSmsPreset =
         CreditSmsPreset.findExact(customerPresetId) ?: defaultCreditSmsPreset
+
+    fun addOrUpdateCustomPreset(id: String?, label: String, template: String): AutomationSettings {
+        val cleanLabel = label.trim().take(40)
+        val cleanTemplate = stripInternalTokens(template.trim()).take(640)
+        if (cleanLabel.isEmpty() || cleanTemplate.isEmpty()) return this
+        val current = customCreditSmsPresets.toMutableList()
+        val existingIdx = if (!id.isNullOrBlank()) {
+            current.indexOfFirst { it.id.equals(id, ignoreCase = true) }
+        } else -1
+        if (existingIdx >= 0) {
+            current[existingIdx] = current[existingIdx].copy(label = cleanLabel, template = cleanTemplate)
+        } else if (current.size < MAX_CUSTOM_PRESETS) {
+            val newId = "user_${UUID.randomUUID().toString().replace("-", "").take(8)}"
+            current.add(CustomSmsPreset(id = newId, label = cleanLabel, template = cleanTemplate))
+        }
+        return copy(customCreditSmsPresetsJson = encodeCustomPresets(current))
+    }
+
+    fun deleteCustomPreset(id: String): AutomationSettings {
+        val remaining = customCreditSmsPresets.filterNot { it.id.equals(id, ignoreCase = true) }
+        val nextDefault = if (defaultCreditSmsPresetId.equals(id, ignoreCase = true)) {
+            CreditSmsPreset.STANDARD.id
+        } else {
+            defaultCreditSmsPresetId
+        }
+        return copy(
+            customCreditSmsPresetsJson = encodeCustomPresets(remaining),
+            defaultCreditSmsPresetId = nextDefault
+        )
+    }
 
     fun shouldAutoSendCreditSms(
         creditAmount: Double,
@@ -188,16 +286,18 @@ data class AutomationSettings(
         creditAmount: Double,
         totalBalance: Double,
         dueDateText: String,
-        upiLink: String
+        upiLink: String,
+        customerCompany: String = ""
     ): String {
-        val preset = resolveCreditSmsPreset(presetId)
+        val option = resolveCreditSmsPresetOption(presetId)
         val billFmt = com.example.core.util.NexusFormatters.formatMoney(currencySymbol, billTotal)
         val creditFmt = com.example.core.util.NexusFormatters.formatMoney(currencySymbol, creditAmount)
         val balFmt = com.example.core.util.NexusFormatters.formatMoney(currencySymbol, totalBalance.coerceAtLeast(0.0))
         val upiBlock = if (autoCreditSmsIncludeUpi && upiLink.isNotBlank()) " Pay UPI: $upiLink" else ""
-        return creditPresetTemplateFor(preset)
+        return stripInternalTokens(option.template)
             .replace("{shop}", shopName.trim().ifBlank { "our store" })
             .replace("{customer}", customerName.trim().ifBlank { "Customer" })
+            .replace("{company}", customerCompany.trim())
             .replace("{invoice}", invoiceNo.trim().ifBlank { "Khata Entry" })
             .replace("{bill_total}", billFmt)
             .replace("{credit_amount}", creditFmt)
@@ -205,7 +305,7 @@ data class AutomationSettings(
             .replace("{balance}", balFmt)
             .replace("{due_date}", dueDateText.ifBlank { "soon" })
             .replace("{upi_link}", upiBlock)
-            .replace("  ", " ")
+            .replace(Regex("[ ]{2,}"), " ")
             .trim()
     }
 
@@ -216,13 +316,15 @@ data class AutomationSettings(
         currencySymbol: String,
         amountDue: Double,
         dueDateText: String,
-        upiLink: String
+        upiLink: String,
+        customerCompany: String = ""
     ): String {
         val formattedAmt = com.example.core.util.NexusFormatters.formatMoney(currencySymbol, amountDue)
         val upiBlock = if (upiLink.isNotBlank()) "\nPay via UPI: $upiLink" else ""
-        return templateFor(tone)
+        return stripInternalTokens(templateFor(tone))
             .replace("{shop}", shopName.trim().ifBlank { "our store" })
             .replace("{customer}", customerName.trim().ifBlank { "Customer" })
+            .replace("{company}", customerCompany.trim())
             .replace("{amount}", formattedAmt)
             .replace("{due_date}", dueDateText.ifBlank { "at your earliest convenience" })
             .replace("{upi_link}", upiBlock)
@@ -235,7 +337,8 @@ data class AutomationSettings(
         currencySymbol: String,
         amountPaid: Double,
         paymentMode: String,
-        remainingBalance: Double
+        remainingBalance: Double,
+        customerCompany: String = ""
     ): String {
         val paidFmt = com.example.core.util.NexusFormatters.formatMoney(currencySymbol, amountPaid)
         val remFmt = if (remainingBalance <= 0.01) {
@@ -243,9 +346,10 @@ data class AutomationSettings(
         } else {
             com.example.core.util.NexusFormatters.formatMoney(currencySymbol, remainingBalance)
         }
-        return templateReceipt.ifBlank { DEFAULT_RECEIPT_TEMPLATE }
+        return stripInternalTokens(templateReceipt.ifBlank { DEFAULT_RECEIPT_TEMPLATE })
             .replace("{shop}", shopName.trim().ifBlank { "our store" })
             .replace("{customer}", customerName.trim().ifBlank { "Customer" })
+            .replace("{company}", customerCompany.trim())
             .replace("{amount}", paidFmt)
             .replace("{mode}", paymentMode.ifBlank { "Payment" })
             .replace("{remaining}", remFmt)
@@ -280,6 +384,13 @@ data class AutomationSettings(
         entry(orgId, KEY_TPL_CREDIT_FORMAL, templateCreditFormal.trim().ifBlank { CreditSmsPreset.FORMAL.defaultTemplate }, nowMs),
         entry(orgId, KEY_TPL_CREDIT_HINGLISH, templateCreditHinglish.trim().ifBlank { CreditSmsPreset.HINGLISH.defaultTemplate }, nowMs),
         entry(orgId, KEY_TPL_CREDIT_CUSTOM, templateCreditCustom.trim().ifBlank { CreditSmsPreset.CUSTOM.defaultTemplate }, nowMs),
+        entry(orgId, KEY_CUSTOM_CREDIT_SMS_PRESETS_JSON, customCreditSmsPresetsJson.ifBlank { "[]" }, nowMs),
+        // Individual messaging service toggles
+        entry(orgId, KEY_SMS_REMINDERS_ENABLED, smsRemindersEnabled.toString(), nowMs),
+        entry(orgId, KEY_SMS_PAYMENT_RECEIPT_ENABLED, smsPaymentReceiptEnabled.toString(), nowMs),
+        entry(orgId, KEY_WHATSAPP_SERVICE_ENABLED, whatsappServiceEnabled.toString(), nowMs),
+        entry(orgId, KEY_SMS_MANUAL_COMPOSER_ENABLED, smsManualComposerEnabled.toString(), nowMs),
+        entry(orgId, KEY_SHARE_SHEET_SERVICE_ENABLED, shareSheetServiceEnabled.toString(), nowMs),
         // Per-feature store defaults
         entry(orgId, KEY_RECEIPT_FOOTER_NOTE, receiptFooterNote.trim().take(160), nowMs),
         entry(orgId, KEY_POS_DEFAULT_TAX_INCLUSIVE, posDefaultTaxInclusive.toString(), nowMs),
@@ -324,6 +435,15 @@ data class AutomationSettings(
         const val KEY_TPL_CREDIT_FORMAL = "auto_tpl_credit_formal"
         const val KEY_TPL_CREDIT_HINGLISH = "auto_tpl_credit_hinglish"
         const val KEY_TPL_CREDIT_CUSTOM = "auto_tpl_credit_custom"
+        const val KEY_CUSTOM_CREDIT_SMS_PRESETS_JSON = "auto_custom_credit_sms_presets_json"
+
+        const val KEY_SMS_REMINDERS_ENABLED = "msg_sms_reminders_enabled"
+        const val KEY_SMS_PAYMENT_RECEIPT_ENABLED = "msg_sms_payment_receipt_enabled"
+        const val KEY_WHATSAPP_SERVICE_ENABLED = "msg_whatsapp_service_enabled"
+        const val KEY_SMS_MANUAL_COMPOSER_ENABLED = "msg_sms_manual_composer_enabled"
+        const val KEY_SHARE_SHEET_SERVICE_ENABLED = "msg_share_sheet_service_enabled"
+
+        const val MAX_CUSTOM_PRESETS = 25
 
         const val KEY_RECEIPT_FOOTER_NOTE = "feature_receipt_footer_note"
         const val KEY_POS_DEFAULT_TAX_INCLUSIVE = "feature_pos_default_tax_inclusive"
@@ -362,17 +482,23 @@ data class AutomationSettings(
                 templateFirm = map[KEY_TPL_FIRM].orEmpty().ifBlank { DEFAULT_FIRM_TEMPLATE },
                 templateOverdue = map[KEY_TPL_OVERDUE].orEmpty().ifBlank { DEFAULT_OVERDUE_TEMPLATE },
                 templateReceipt = map[KEY_TPL_RECEIPT].orEmpty().ifBlank { DEFAULT_RECEIPT_TEMPLATE },
-                autoCreditSmsEnabled = map[KEY_AUTO_CREDIT_SMS_ENABLED]?.toBooleanStrictOrNull() ?: false,
+                autoCreditSmsEnabled = map[KEY_AUTO_CREDIT_SMS_ENABLED]?.toBooleanStrictOrNull() ?: true,
                 autoCreditSmsOnPartial = map[KEY_AUTO_CREDIT_SMS_PARTIAL]?.toBooleanStrictOrNull() ?: true,
                 autoCreditSmsManualKhata = map[KEY_AUTO_CREDIT_SMS_MANUAL]?.toBooleanStrictOrNull() ?: true,
                 autoCreditSmsIncludeUpi = map[KEY_AUTO_CREDIT_SMS_UPI]?.toBooleanStrictOrNull() ?: true,
                 autoCreditSmsMinAmount = map[KEY_AUTO_CREDIT_SMS_MIN_AMT]?.toDoubleOrNull()?.takeIf { it.isFinite() }?.coerceAtLeast(0.0) ?: 0.0,
-                defaultCreditSmsPresetId = CreditSmsPreset.fromId(map[KEY_DEFAULT_CREDIT_SMS_PRESET]).id,
+                defaultCreditSmsPresetId = map[KEY_DEFAULT_CREDIT_SMS_PRESET].orEmpty().ifBlank { CreditSmsPreset.STANDARD.id },
                 templateCreditStandard = map[KEY_TPL_CREDIT_STANDARD].orEmpty().ifBlank { CreditSmsPreset.STANDARD.defaultTemplate },
                 templateCreditFriendly = map[KEY_TPL_CREDIT_FRIENDLY].orEmpty().ifBlank { CreditSmsPreset.FRIENDLY.defaultTemplate },
                 templateCreditFormal = map[KEY_TPL_CREDIT_FORMAL].orEmpty().ifBlank { CreditSmsPreset.FORMAL.defaultTemplate },
                 templateCreditHinglish = map[KEY_TPL_CREDIT_HINGLISH].orEmpty().ifBlank { CreditSmsPreset.HINGLISH.defaultTemplate },
                 templateCreditCustom = map[KEY_TPL_CREDIT_CUSTOM].orEmpty().ifBlank { CreditSmsPreset.CUSTOM.defaultTemplate },
+                customCreditSmsPresetsJson = map[KEY_CUSTOM_CREDIT_SMS_PRESETS_JSON].orEmpty().ifBlank { "[]" },
+                smsRemindersEnabled = map[KEY_SMS_REMINDERS_ENABLED]?.toBooleanStrictOrNull() ?: true,
+                smsPaymentReceiptEnabled = map[KEY_SMS_PAYMENT_RECEIPT_ENABLED]?.toBooleanStrictOrNull() ?: true,
+                whatsappServiceEnabled = map[KEY_WHATSAPP_SERVICE_ENABLED]?.toBooleanStrictOrNull() ?: true,
+                smsManualComposerEnabled = map[KEY_SMS_MANUAL_COMPOSER_ENABLED]?.toBooleanStrictOrNull() ?: true,
+                shareSheetServiceEnabled = map[KEY_SHARE_SHEET_SERVICE_ENABLED]?.toBooleanStrictOrNull() ?: true,
                 receiptFooterNote = map[KEY_RECEIPT_FOOTER_NOTE].orEmpty(),
                 posDefaultTaxInclusive = map[KEY_POS_DEFAULT_TAX_INCLUSIVE]?.toBooleanStrictOrNull() ?: false,
                 posLowStockThreshold = map[KEY_POS_LOW_STOCK_THRESHOLD]?.toIntOrNull()?.coerceIn(0, 9999) ?: 5,
@@ -380,6 +506,44 @@ data class AutomationSettings(
                 restaurantDefaultGuests = map[KEY_RESTAURANT_DEFAULT_GUESTS]?.toIntOrNull()?.coerceIn(1, 50) ?: 2,
                 negativeStockPolicy = NegativeStockPolicy.fromRaw(map[KEY_NEGATIVE_STOCK_POLICY])
             )
+        }
+
+        /**
+         * Defensively removes any internal-only identity title placeholder so it can never be sent in SMS/messages.
+         */
+        fun stripInternalTokens(template: String): String =
+            template
+                .replace(Regex("\\{identity_title\\}|\\{identity\\}", RegexOption.IGNORE_CASE), "")
+
+        fun decodeCustomPresets(rawJson: String?): List<CustomSmsPreset> {
+            if (rawJson.isNullOrBlank()) return emptyList()
+            return runCatching {
+                val arr = JSONArray(rawJson)
+                buildList {
+                    for (i in 0 until minOf(arr.length(), MAX_CUSTOM_PRESETS)) {
+                        val obj = arr.optJSONObject(i) ?: continue
+                        val id = obj.optString("id").trim()
+                        val label = obj.optString("label").trim()
+                        val template = obj.optString("template").trim()
+                        if (id.isNotEmpty() && label.isNotEmpty() && template.isNotEmpty()) {
+                            add(CustomSmsPreset(id = id, label = label, template = stripInternalTokens(template)))
+                        }
+                    }
+                }
+            }.getOrDefault(emptyList())
+        }
+
+        fun encodeCustomPresets(presets: List<CustomSmsPreset>): String {
+            val arr = JSONArray()
+            presets.take(MAX_CUSTOM_PRESETS).forEach { preset ->
+                arr.put(
+                    JSONObject()
+                        .put("id", preset.id)
+                        .put("label", preset.label.take(40))
+                        .put("template", stripInternalTokens(preset.template).take(640))
+                )
+            }
+            return arr.toString()
         }
     }
 }

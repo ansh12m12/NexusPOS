@@ -38,6 +38,9 @@ import com.example.ui.viewmodel.InventoryViewModel
 import com.example.ui.viewmodel.LoyaltyViewModel
 import com.example.ui.viewmodel.OperationsViewModel
 import com.example.ui.viewmodel.PosViewModel
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.cancel
 import org.junit.After
 import org.junit.Before
 import org.junit.Rule
@@ -55,6 +58,7 @@ class TabCrashReproTest {
     val composeRule = createComposeRule()
 
     private lateinit var db: RetailCoreDatabase
+    private val activeViewModels = mutableListOf<ViewModel>()
     private val org = OrganisationEntity(
         id = "org_1",
         ownerUid = "local_device_owner",
@@ -96,6 +100,8 @@ class TabCrashReproTest {
 
     @After
     fun tearDown() {
+        activeViewModels.forEach { it.viewModelScope.cancel() }
+        activeViewModels.clear()
         db.close()
     }
 
@@ -110,7 +116,7 @@ class TabCrashReproTest {
 
     @Test
     fun stockHubAndAllSubTabsRenderWithLocalizedContextWrapper() {
-        val invVm = InventoryViewModel(InventoryRepository(db), org.id)
+        val invVm = InventoryViewModel(InventoryRepository(db), org.id).also(activeViewModels::add)
         composeRule.setContent {
             val localized = wrapLocalized(LocalContext.current, "en")
             CompositionLocalProvider(
@@ -136,7 +142,7 @@ class TabCrashReproTest {
 
     @Test
     fun customersHubAndAllSubTabsRenderWithLocalizedContextWrapper() {
-        val custVm = CustomerViewModel(CustomerRepository(db), org.id)
+        val custVm = CustomerViewModel(CustomerRepository(db), org.id).also(activeViewModels::add)
         composeRule.setContent {
             val localized = wrapLocalized(LocalContext.current, "hi")
             CompositionLocalProvider(
@@ -165,7 +171,7 @@ class TabCrashReproTest {
             invRepo = InventoryRepository(db),
             custRepo = CustomerRepository(db),
             orgId = org.id
-        )
+        ).also(activeViewModels::add)
         composeRule.setContent {
             val localized = wrapLocalized(LocalContext.current, "gu")
             CompositionLocalProvider(
@@ -192,7 +198,7 @@ class TabCrashReproTest {
             loyaltyRepo = LoyaltyRepository(db),
             custRepo = CustomerRepository(db),
             orgId = org.id
-        )
+        ).also(activeViewModels::add)
         composeRule.setContent {
             val localized = wrapLocalized(LocalContext.current, "en")
             CompositionLocalProvider(
@@ -221,7 +227,7 @@ class TabCrashReproTest {
             repo = FinanceRepository(db),
             orgId = org.id,
             branchId = branch.id
-        )
+        ).also(activeViewModels::add)
         composeRule.setContent {
             val localized = wrapLocalized(LocalContext.current, "en")
             CompositionLocalProvider(
@@ -251,7 +257,7 @@ class TabCrashReproTest {
             opsRepo = OperationsRepository(db, AppPreferences(ctx)),
             invRepo = InventoryRepository(db),
             orgId = org.id
-        )
+        ).also(activeViewModels::add)
         composeRule.setContent {
             val localized = wrapLocalized(LocalContext.current, "en")
             CompositionLocalProvider(

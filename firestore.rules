@@ -215,6 +215,8 @@ service cloud.firestore {
       return data.orgId is string && data.orgId == orgId &&
              data.customerCode is string && data.customerCode.size() >= 1 && data.customerCode.size() <= 40 &&
              data.name is string && data.name.size() >= 1 && data.name.size() <= 120 &&
+             isOptionalString(data, 'companyName', 120) &&
+             isOptionalString(data, 'identityTitle', 80) &&
              isOptionalString(data, 'phone', 32) &&
              isOptionalString(data, 'email', 120) &&
              isOptionalString(data, 'address', 300) &&

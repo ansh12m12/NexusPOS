@@ -103,6 +103,8 @@ data class ProductFormDraft(
 data class CustomerFormDraft(
     val customerCode: String = "",
     val name: String = "",
+    val companyName: String = "",
+    val identityTitle: String = "",
     val phone: String = "",
     val email: String = "",
     val address: String = "",
@@ -123,6 +125,8 @@ data class CustomerFormDraft(
     fun hasContent(): Boolean =
         customerCode.isNotBlank() ||
             name.isNotBlank() ||
+            companyName.isNotBlank() ||
+            identityTitle.isNotBlank() ||
             phone.isNotBlank() ||
             email.isNotBlank() ||
             address.isNotBlank() ||
@@ -142,6 +146,8 @@ data class CustomerFormDraft(
     fun toJson(): String = JSONObject().apply {
         put("customerCode", customerCode)
         put("name", name)
+        put("companyName", companyName)
+        put("identityTitle", identityTitle)
         put("phone", phone)
         put("email", email)
         put("address", address)
@@ -168,6 +174,8 @@ data class CustomerFormDraft(
                 CustomerFormDraft(
                     customerCode = obj.optString("customerCode", ""),
                     name = obj.optString("name", ""),
+                    companyName = obj.optString("companyName", ""),
+                    identityTitle = obj.optString("identityTitle", ""),
                     phone = obj.optString("phone", ""),
                     email = obj.optString("email", ""),
                     address = obj.optString("address", ""),

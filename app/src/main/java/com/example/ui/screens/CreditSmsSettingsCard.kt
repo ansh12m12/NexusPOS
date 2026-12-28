@@ -19,6 +19,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.EditNote
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Save
 import androidx.compose.material.icons.rounded.Sms
@@ -82,23 +83,32 @@ fun CreditSmsSettingsCard(
     var onPartial by remember(current) { mutableStateOf(current.autoCreditSmsOnPartial) }
     var onManualKhata by remember(current) { mutableStateOf(current.autoCreditSmsManualKhata) }
     var includeUpi by remember(current) { mutableStateOf(current.autoCreditSmsIncludeUpi) }
+    var smsRemindersEnabled by remember(current) { mutableStateOf(current.smsRemindersEnabled) }
+    var smsPaymentReceiptEnabled by remember(current) { mutableStateOf(current.smsPaymentReceiptEnabled) }
+    var whatsappServiceEnabled by remember(current) { mutableStateOf(current.whatsappServiceEnabled) }
+    var smsManualComposerEnabled by remember(current) { mutableStateOf(current.smsManualComposerEnabled) }
+    var shareSheetServiceEnabled by remember(current) { mutableStateOf(current.shareSheetServiceEnabled) }
     var minAmount by remember(current) {
         mutableStateOf(
             if (current.autoCreditSmsMinAmount > 0.0) current.autoCreditSmsMinAmount.toString() else "0"
         )
     }
-    var defaultPreset by remember(current) { mutableStateOf(current.defaultCreditSmsPreset) }
-    var editingPreset by remember(current) { mutableStateOf(current.defaultCreditSmsPreset) }
-    var workingTemplates by remember(current) {
-        mutableStateOf(
-            mapOf(
-                CreditSmsPreset.STANDARD to current.templateCreditStandard,
-                CreditSmsPreset.FRIENDLY to current.templateCreditFriendly,
-                CreditSmsPreset.FORMAL to current.templateCreditFormal,
-                CreditSmsPreset.HINGLISH to current.templateCreditHinglish,
-                CreditSmsPreset.CUSTOM to current.templateCreditCustom
-            )
-        )
+    var defaultPresetId by remember(current) { mutableStateOf(current.defaultCreditSmsPresetId) }
+    var editingPresetId by remember(current) { mutableStateOf(current.defaultCreditSmsPresetId) }
+    var workingSettings by remember(current) { mutableStateOf(current) }
+    var showPresetEditor by remember { mutableStateOf(false) }
+
+    val presetOptions = remember(workingSettings) { workingSettings.allCreditSmsPresetOptions() }
+    val activeEditingOption = remember(presetOptions, editingPresetId) {
+        presetOptions.firstOrNull { it.id.equals(editingPresetId, ignoreCase = true) }
+            ?: presetOptions.first()
+    }
+    var editingTemplateText by remember(activeEditingOption.id, workingSettings.customCreditSmsPresetsJson,
+        workingSettings.templateCreditStandard, workingSettings.templateCreditFriendly,
+        workingSettings.templateCreditFormal, workingSettings.templateCreditHinglish,
+        workingSettings.templateCreditCustom
+    ) {
+        mutableStateOf(activeEditingOption.template)
     }
 
     val sampleUpi = remember(current.upiVpa, current.upiPayeeName, businessName, currencyCode) {
@@ -115,33 +125,49 @@ fun CreditSmsSettingsCard(
         }
     }
 
+    fun applyQuickTemplate(base: AutomationSettings, targetId: String, text: String): AutomationSettings {
+        val cleaned = AutomationSettings.stripInternalTokens(text)
+        val builtIn = CreditSmsPreset.findExact(targetId)
+        return if (builtIn != null) {
+            base.withCreditPresetTemplate(builtIn, cleaned)
+        } else {
+            val existing = base.customCreditSmsPresets.firstOrNull { it.id.equals(targetId, ignoreCase = true) }
+            if (existing != null) {
+                base.addOrUpdateCustomPreset(existing.id, existing.label, cleaned)
+            } else base
+        }
+    }
+
     val previewSettings = remember(
-        current, enabled, onPartial, onManualKhata, includeUpi, defaultPreset, workingTemplates
+        workingSettings, enabled, onPartial, onManualKhata, includeUpi,
+        smsRemindersEnabled, smsPaymentReceiptEnabled, whatsappServiceEnabled,
+        smsManualComposerEnabled, shareSheetServiceEnabled,
+        defaultPresetId, activeEditingOption.id, editingTemplateText
     ) {
-        current.copy(
-            autoCreditSmsEnabled = enabled,
-            autoCreditSmsOnPartial = onPartial,
-            autoCreditSmsManualKhata = onManualKhata,
-            autoCreditSmsIncludeUpi = includeUpi,
-            defaultCreditSmsPresetId = defaultPreset.id,
-            templateCreditStandard = workingTemplates[CreditSmsPreset.STANDARD].orEmpty()
-                .ifBlank { CreditSmsPreset.STANDARD.defaultTemplate },
-            templateCreditFriendly = workingTemplates[CreditSmsPreset.FRIENDLY].orEmpty()
-                .ifBlank { CreditSmsPreset.FRIENDLY.defaultTemplate },
-            templateCreditFormal = workingTemplates[CreditSmsPreset.FORMAL].orEmpty()
-                .ifBlank { CreditSmsPreset.FORMAL.defaultTemplate },
-            templateCreditHinglish = workingTemplates[CreditSmsPreset.HINGLISH].orEmpty()
-                .ifBlank { CreditSmsPreset.HINGLISH.defaultTemplate },
-            templateCreditCustom = workingTemplates[CreditSmsPreset.CUSTOM].orEmpty()
-                .ifBlank { CreditSmsPreset.CUSTOM.defaultTemplate }
+        applyQuickTemplate(
+            workingSettings.copy(
+                autoCreditSmsEnabled = enabled,
+                autoCreditSmsOnPartial = onPartial,
+                autoCreditSmsManualKhata = onManualKhata,
+                autoCreditSmsIncludeUpi = includeUpi,
+                smsRemindersEnabled = smsRemindersEnabled,
+                smsPaymentReceiptEnabled = smsPaymentReceiptEnabled,
+                whatsappServiceEnabled = whatsappServiceEnabled,
+                smsManualComposerEnabled = smsManualComposerEnabled,
+                shareSheetServiceEnabled = shareSheetServiceEnabled,
+                defaultCreditSmsPresetId = defaultPresetId
+            ),
+            activeEditingOption.id,
+            editingTemplateText
         )
     }
 
-    val livePreview = remember(previewSettings, editingPreset, businessName, currencySymbol, sampleUpi) {
+    val livePreview = remember(previewSettings, activeEditingOption.id, businessName, currencySymbol, sampleUpi) {
         previewSettings.renderCreditPurchaseMessage(
-            presetId = editingPreset.id,
+            presetId = activeEditingOption.id,
             shopName = businessName.ifBlank { "Nexus Mart" },
             customerName = "Rohan",
+            customerCompany = "Apex Textiles",
             currencySymbol = currencySymbol,
             invoiceNo = "INV-1042",
             billTotal = 1200.0,
@@ -154,8 +180,8 @@ fun CreditSmsSettingsCard(
 
     FormSectionCard(
         icon = Icons.Rounded.Sms,
-        title = "Auto Credit SMS & Presets",
-        subtitle = "Send SMS automatically after every credit purchase — customizable globally, in batch, or per customer"
+        title = "Messaging Services & SMS Presets",
+        subtitle = "Control each messaging channel individually and customize your credit balance SMS templates"
     ) {
         // Permission & telephony status banner
         Surface(
@@ -195,9 +221,9 @@ fun CreditSmsSettingsCard(
                     )
                     Text(
                         text = when {
-                            !hasTelephony -> "Background SMS will fail honestly on Wi-Fi-only devices; WhatsApp/Share still work."
+                            !hasTelephony -> "Background SMS will fail honestly on Wi-Fi-only devices; WhatsApp/Share still work if enabled."
                             hasSmsPermission -> "Uses your phone SIM plan directly with real SENT / DELIVERED / FAILED tracking."
-                            else -> "Grant permission once to auto-send credit bills silently after checkout."
+                            else -> "Grant permission once to auto-send credit balance SMS right after checkout."
                         },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -216,10 +242,14 @@ fun CreditSmsSettingsCard(
             }
         }
 
-        // Master toggle
+        Text(
+            text = "Messaging Services",
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.SemiBold
+        )
         CreditSmsSwitchLine(
-            title = "Auto-send SMS on credit purchase",
-            description = "Master switch. Individual customers can still be turned on/off from Khata or their profile.",
+            title = "Auto credit sale balance SMS",
+            description = "Automatically sends the updated balance via SMS right after every credit sale. Can also be disabled per customer.",
             checked = enabled,
             onCheckedChange = {
                 enabled = it
@@ -229,8 +259,49 @@ fun CreditSmsSettingsCard(
             },
             switchTestTag = "settings_auto_credit_sms_switch"
         )
+        CreditSmsSwitchLine(
+            title = "Payment reminder SMS",
+            description = "Allow sending automatic or batch payment due reminders via SIM SMS.",
+            checked = smsRemindersEnabled,
+            onCheckedChange = { smsRemindersEnabled = it },
+            switchTestTag = "settings_sms_reminders_switch"
+        )
+        CreditSmsSwitchLine(
+            title = "Payment receipt SMS",
+            description = "Show SMS option when sending a thank-you receipt after collecting payment.",
+            checked = smsPaymentReceiptEnabled,
+            onCheckedChange = { smsPaymentReceiptEnabled = it },
+            switchTestTag = "settings_sms_receipt_switch"
+        )
+        CreditSmsSwitchLine(
+            title = "WhatsApp messaging",
+            description = "Show WhatsApp buttons on payment requests, batch reminders, receipts, and invoices.",
+            checked = whatsappServiceEnabled,
+            onCheckedChange = { whatsappServiceEnabled = it },
+            switchTestTag = "settings_whatsapp_service_switch"
+        )
+        CreditSmsSwitchLine(
+            title = "Manual SMS app fallback",
+            description = "Open the phone's SMS app pre-filled when background SMS permission is denied or unavailable.",
+            checked = smsManualComposerEnabled,
+            onCheckedChange = { smsManualComposerEnabled = it },
+            switchTestTag = "settings_sms_fallback_switch"
+        )
+        CreditSmsSwitchLine(
+            title = "System share sheet",
+            description = "Allow sharing reminders and receipts through other installed apps.",
+            checked = shareSheetServiceEnabled,
+            onCheckedChange = { shareSheetServiceEnabled = it },
+            switchTestTag = "settings_share_sheet_switch"
+        )
+
         HorizontalDivider(color = semantics.borderSubtle.copy(alpha = 0.7f))
 
+        Text(
+            text = "Credit Sale Auto-SMS Rules",
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.SemiBold
+        )
         CreditSmsSwitchLine(
             title = "Send on partial credit bills",
             description = "Also notify when part of a bill is paid by cash/UPI and the rest goes to Khata.",
@@ -266,28 +337,48 @@ fun CreditSmsSettingsCard(
 
         HorizontalDivider(color = semantics.borderSubtle.copy(alpha = 0.7f))
 
-        Text(
-            text = "Default Store SMS Preset",
-            style = MaterialTheme.typography.titleSmall,
-            fontWeight = FontWeight.SemiBold
-        )
-        Text(
-            text = "Used for customers set to 'Store Default'. Pick any preset below to customize its text.",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                Text(
+                    text = "Default Store SMS Preset",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Text(
+                    text = "Used for customers set to 'Store Default'.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            OutlinedButton(
+                onClick = { showPresetEditor = true },
+                modifier = Modifier
+                    .heightIn(min = 48.dp)
+                    .testTag("settings_open_preset_editor_button")
+            ) {
+                Icon(Icons.Rounded.EditNote, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(4.dp))
+                Text("Preset Editor", maxLines = 1)
+            }
+        }
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            CreditSmsPreset.entries.forEach { preset ->
+            presetOptions.forEach { preset ->
                 FilterChip(
-                    selected = defaultPreset == preset,
+                    selected = defaultPresetId.equals(preset.id, ignoreCase = true),
                     onClick = {
-                        defaultPreset = preset
-                        editingPreset = preset
+                        workingSettings = applyQuickTemplate(workingSettings, activeEditingOption.id, editingTemplateText)
+                        defaultPresetId = preset.id
+                        editingPresetId = preset.id
+                        editingTemplateText = workingSettings.resolveCreditSmsPresetOption(preset.id).template
                     },
                     label = { Text(preset.label) },
                     modifier = Modifier.testTag("settings_default_sms_preset_${preset.id}")
@@ -295,41 +386,39 @@ fun CreditSmsSettingsCard(
             }
         }
 
-        // Preset editor selector
+        // Quick inline editor for the selected preset
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
             Text(
-                text = "Editing: ${editingPreset.label}",
+                text = "Editing: ${activeEditingOption.label}",
                 style = MaterialTheme.typography.labelLarge,
                 color = MaterialTheme.colorScheme.primary
             )
-            TextButton(
-                onClick = {
-                    workingTemplates = workingTemplates.toMutableMap().apply {
-                        put(editingPreset, editingPreset.defaultTemplate)
-                    }
-                },
-                colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.onSurfaceVariant),
-                modifier = Modifier.testTag("settings_reset_sms_preset_button")
-            ) {
-                Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
-                Spacer(Modifier.width(4.dp))
-                Text("Reset preset")
+            val builtIn = CreditSmsPreset.findExact(activeEditingOption.id)
+            if (builtIn != null) {
+                TextButton(
+                    onClick = {
+                        editingTemplateText = builtIn.defaultTemplate
+                        workingSettings = workingSettings.withCreditPresetTemplate(builtIn, builtIn.defaultTemplate)
+                    },
+                    colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.onSurfaceVariant),
+                    modifier = Modifier.testTag("settings_reset_sms_preset_button")
+                ) {
+                    Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text("Reset preset")
+                }
             }
         }
         NexusTextField(
-            value = workingTemplates[editingPreset].orEmpty(),
-            onValueChange = { updated ->
-                workingTemplates = workingTemplates.toMutableMap().apply {
-                    put(editingPreset, updated)
-                }
-            },
-            label = "${editingPreset.label} Template",
-            infoText = "Tags: {customer}, {shop}, {invoice}, {bill_total}, {credit_amount}, {balance}, {due_date}, {upi_link}",
-            infoExample = editingPreset.defaultTemplate,
+            value = editingTemplateText,
+            onValueChange = { editingTemplateText = it.take(640) },
+            label = "${activeEditingOption.label} Template",
+            infoText = "Tags: {customer}, {company}, {shop}, {invoice}, {bill_total}, {credit_amount}, {balance}, {due_date}, {upi_link}. Identity Title is internal only and never sent.",
+            infoExample = CreditSmsPreset.STANDARD.defaultTemplate,
             singleLine = false,
             maxLines = 4,
             inputTestTag = "settings_sms_preset_template_input",
@@ -348,7 +437,7 @@ fun CreditSmsSettingsCard(
                 verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 Text(
-                    text = "Live SMS Preview (${editingPreset.label})",
+                    text = "Live SMS Preview (${activeEditingOption.label})",
                     style = MaterialTheme.typography.labelSmall,
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.primary
@@ -363,7 +452,7 @@ fun CreditSmsSettingsCard(
         }
 
         NexusPrimaryButton(
-            text = "Save Credit SMS Settings",
+            text = "Save Messaging & SMS Settings",
             leadingIcon = Icons.Rounded.Save,
             onClick = {
                 onSave(
@@ -373,6 +462,25 @@ fun CreditSmsSettingsCard(
                 )
             },
             modifier = Modifier.testTag("settings_save_credit_sms_button")
+        )
+    }
+
+    if (showPresetEditor) {
+        SmsPresetEditorSheet(
+            businessName = businessName,
+            currencyCode = currencyCode,
+            currencySymbol = currencySymbol,
+            current = previewSettings.copy(
+                autoCreditSmsMinAmount = minAmount.toDoubleOrNull()?.coerceAtLeast(0.0) ?: 0.0
+            ),
+            onSave = { updated ->
+                workingSettings = updated
+                defaultPresetId = updated.defaultCreditSmsPresetId
+                editingPresetId = updated.defaultCreditSmsPresetId
+                editingTemplateText = updated.resolveCreditSmsPresetOption(updated.defaultCreditSmsPresetId).template
+                onSave(updated)
+            },
+            onDismiss = { showPresetEditor = false }
         )
     }
 }

@@ -136,6 +136,7 @@ fun CustomerPaymentRequestSheet(
                 tone = tone,
                 shopName = shopName,
                 customerName = customer.name,
+                customerCompany = customer.companyName,
                 currencySymbol = currencySymbol,
                 amountDue = amountDue,
                 dueDateText = dueLabel,
@@ -173,13 +174,21 @@ fun CustomerPaymentRequestSheet(
                 }
                 is SmsDispatchResult.PermissionRequired -> {
                     if (remId != null) onUpdateReminderStatus(remId, "FAILED", result.message)
-                    onShowMessage("Permission denied — opening pre-filled SMS composer.")
-                    MessageDispatcher.openSmsComposerFallback(context, customer.phone, messageText)
+                    if (settings.smsManualComposerEnabled) {
+                        onShowMessage("Permission denied — opening pre-filled SMS composer.")
+                        MessageDispatcher.openSmsComposerFallback(context, customer.phone, messageText)
+                    } else {
+                        onShowMessage("SMS permission denied. Enable Manual SMS app fallback in Settings to compose manually.")
+                    }
                 }
                 is SmsDispatchResult.NoTelephony -> {
                     if (remId != null) onUpdateReminderStatus(remId, "SHARED", result.message)
-                    onShowMessage("No cellular radio — opened SMS / share fallback.")
-                    MessageDispatcher.openSmsComposerFallback(context, customer.phone, messageText)
+                    if (settings.smsManualComposerEnabled) {
+                        onShowMessage("No cellular radio — opened SMS / share fallback.")
+                        MessageDispatcher.openSmsComposerFallback(context, customer.phone, messageText)
+                    } else {
+                        onShowMessage("No cellular SMS radio available on this device.")
+                    }
                 }
                 is SmsDispatchResult.Failed -> {
                     if (remId != null) onUpdateReminderStatus(remId, "FAILED", result.reason)
@@ -195,9 +204,14 @@ fun CustomerPaymentRequestSheet(
         if (granted) {
             executeBackgroundSms()
         } else {
-            onShowMessage("SMS permission denied — opening SMS app instead.")
-            MessageDispatcher.openSmsComposerFallback(context, customer.phone, messageText)
-            scope.launch { onLogReminder(messageText, "SMS_INTENT", upiLink, "SHARED", "Permission denied") }
+            if (settings.smsManualComposerEnabled) {
+                onShowMessage("SMS permission denied — opening SMS app instead.")
+                MessageDispatcher.openSmsComposerFallback(context, customer.phone, messageText)
+                scope.launch { onLogReminder(messageText, "SMS_INTENT", upiLink, "SHARED", "Permission denied") }
+            } else {
+                onShowMessage("SMS permission denied.")
+                scope.launch { onLogReminder(messageText, "SMS_AUTO", upiLink, "FAILED", "Permission denied") }
+            }
         }
     }
 
@@ -208,41 +222,58 @@ fun CustomerPaymentRequestSheet(
         topBarTestTag = "payment_req_back_button",
         bottomBar = {
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(
-                    onClick = {
-                        MessageDispatcher.openShareSheet(context, messageText, "Send Payment Request")
-                        scope.launch { onLogReminder(messageText, "SHARE", upiLink, "SHARED", "") }
-                        onDismiss()
-                    },
-                    modifier = Modifier.weight(0.8f).testTag("payment_req_share_button")
-                ) {
-                    Icon(Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(18.dp))
+                if (settings.shareSheetServiceEnabled) {
+                    OutlinedButton(
+                        onClick = {
+                            MessageDispatcher.openShareSheet(context, messageText, "Send Payment Request")
+                            scope.launch { onLogReminder(messageText, "SHARE", upiLink, "SHARED", "") }
+                            onDismiss()
+                        },
+                        modifier = Modifier.weight(0.8f).testTag("payment_req_share_button")
+                    ) {
+                        Icon(Icons.Rounded.Share, contentDescription = "Share payment request", modifier = Modifier.size(18.dp))
+                    }
                 }
-                OutlinedButton(
-                    enabled = !sendingSms && customer.phone.filter(Char::isDigit).length >= 6,
-                    onClick = {
-                        if (MessageDispatcher.hasSendSmsPermission(context)) executeBackgroundSms()
-                        else smsPermLauncher.launch(Manifest.permission.SEND_SMS)
-                    },
-                    modifier = Modifier.weight(1.3f).testTag("payment_req_auto_sms_button")
-                ) {
-                    Icon(Icons.Rounded.Sms, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(4.dp))
-                    Text(if (sendingSms) "Sending..." else "Auto SMS", maxLines = 1)
+                if (settings.smsRemindersEnabled) {
+                    OutlinedButton(
+                        enabled = !sendingSms && customer.phone.filter(Char::isDigit).length >= 6,
+                        onClick = {
+                            if (MessageDispatcher.hasSendSmsPermission(context)) executeBackgroundSms()
+                            else smsPermLauncher.launch(Manifest.permission.SEND_SMS)
+                        },
+                        modifier = Modifier.weight(1.3f).testTag("payment_req_auto_sms_button")
+                    ) {
+                        Icon(Icons.Rounded.Sms, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text(if (sendingSms) "Sending..." else "Auto SMS", maxLines = 1)
+                    }
                 }
-                NexusPrimaryButton(
-                    text = "WhatsApp",
-                    fullWidth = false,
-                    height = 48.dp,
-                    leadingIcon = Icons.Rounded.Chat,
-                    onClick = {
-                        MessageDispatcher.openWhatsApp(context, customer.phone, messageText, settings.defaultCountryCode)
-                        scope.launch { onLogReminder(messageText, "WHATSAPP_INTENT", upiLink, "SHARED", "") }
-                        onShowMessage("Opened WhatsApp for ${customer.name}")
-                        onDismiss()
-                    },
-                    modifier = Modifier.weight(1.35f).testTag("payment_req_whatsapp_button")
-                )
+                if (settings.whatsappServiceEnabled) {
+                    NexusPrimaryButton(
+                        text = "WhatsApp",
+                        fullWidth = false,
+                        height = 48.dp,
+                        leadingIcon = Icons.Rounded.Chat,
+                        onClick = {
+                            MessageDispatcher.openWhatsApp(context, customer.phone, messageText, settings.defaultCountryCode)
+                            scope.launch { onLogReminder(messageText, "WHATSAPP_INTENT", upiLink, "SHARED", "") }
+                            onShowMessage("Opened WhatsApp for ${customer.name}")
+                            onDismiss()
+                        },
+                        modifier = Modifier.weight(1.35f).testTag("payment_req_whatsapp_button")
+                    )
+                }
+                if (!settings.shareSheetServiceEnabled && !settings.smsRemindersEnabled && !settings.whatsappServiceEnabled) {
+                    Text(
+                        text = "All messaging services are disabled in Settings.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.weight(1f).padding(vertical = 8.dp)
+                    )
+                    TextButton(onClick = onOpenSettings) {
+                        Text("Settings")
+                    }
+                }
             }
         }
     ) {
@@ -477,6 +508,7 @@ fun BatchPaymentRequestSheet(
             tone = tone,
             shopName = shopName,
             customerName = c.name,
+            customerCompany = c.companyName,
             currencySymbol = currencySymbol,
             amountDue = due,
             dueDateText = if (days > 0) "${days}d open" else "due soon",
@@ -567,42 +599,54 @@ fun BatchPaymentRequestSheet(
                     )
                 }
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(
-                        enabled = selectedList.isNotEmpty() && !isRunningSms,
-                        onClick = {
-                            val nextIdx = if (waQueueIndex + 1 < selectedList.size) waQueueIndex + 1 else 0
-                            waQueueIndex = nextIdx
-                            val target = selectedList[nextIdx]
-                            val (msg, upi) = buildPayload(target)
-                            MessageDispatcher.openWhatsApp(context, target.phone, msg, settings.defaultCountryCode)
-                            itemStates[target.id] = BatchItemState("SHARED")
-                            scope.launch {
-                                onLogReminder(target, balances[target.id] ?: 0.0, msg, "WHATSAPP_INTENT", upi, "SHARED", "")
-                            }
-                        },
-                        modifier = Modifier.weight(1f).testTag("batch_wa_next_button")
-                    ) {
-                        Icon(Icons.Rounded.Chat, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(4.dp))
-                        Text(
-                            if (waQueueIndex >= 0 && waQueueIndex + 1 < selectedList.size) {
-                                "WA Next (${waQueueIndex + 2}/${selectedList.size})"
-                            } else "WA Queue",
-                            maxLines = 1
+                    if (settings.whatsappServiceEnabled) {
+                        OutlinedButton(
+                            enabled = selectedList.isNotEmpty() && !isRunningSms,
+                            onClick = {
+                                val nextIdx = if (waQueueIndex + 1 < selectedList.size) waQueueIndex + 1 else 0
+                                waQueueIndex = nextIdx
+                                val target = selectedList[nextIdx]
+                                val (msg, upi) = buildPayload(target)
+                                MessageDispatcher.openWhatsApp(context, target.phone, msg, settings.defaultCountryCode)
+                                itemStates[target.id] = BatchItemState("SHARED")
+                                scope.launch {
+                                    onLogReminder(target, balances[target.id] ?: 0.0, msg, "WHATSAPP_INTENT", upi, "SHARED", "")
+                                }
+                            },
+                            modifier = Modifier.weight(1f).testTag("batch_wa_next_button")
+                        ) {
+                            Icon(Icons.Rounded.Chat, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text(
+                                if (waQueueIndex >= 0 && waQueueIndex + 1 < selectedList.size) {
+                                    "WA Next (${waQueueIndex + 2}/${selectedList.size})"
+                                } else "WA Queue",
+                                maxLines = 1
+                            )
+                        }
+                    }
+                    if (settings.smsRemindersEnabled) {
+                        NexusPrimaryButton(
+                            text = if (isRunningSms) "Sending..." else "Auto SMS All (${selectedList.size})",
+                            enabled = selectedList.isNotEmpty() && !isRunningSms,
+                            fullWidth = false,
+                            height = 48.dp,
+                            leadingIcon = Icons.Rounded.Sms,
+                            onClick = {
+                                if (MessageDispatcher.hasSendSmsPermission(context)) startBatchSms()
+                                else batchSmsPermLauncher.launch(Manifest.permission.SEND_SMS)
+                            },
+                            modifier = Modifier.weight(1.25f).testTag("batch_auto_sms_button")
                         )
                     }
-                    NexusPrimaryButton(
-                        text = if (isRunningSms) "Sending..." else "Auto SMS All (${selectedList.size})",
-                        enabled = selectedList.isNotEmpty() && !isRunningSms,
-                        fullWidth = false,
-                        height = 48.dp,
-                        leadingIcon = Icons.Rounded.Sms,
-                        onClick = {
-                            if (MessageDispatcher.hasSendSmsPermission(context)) startBatchSms()
-                            else batchSmsPermLauncher.launch(Manifest.permission.SEND_SMS)
-                        },
-                        modifier = Modifier.weight(1.25f).testTag("batch_auto_sms_button")
-                    )
+                    if (!settings.whatsappServiceEnabled && !settings.smsRemindersEnabled) {
+                        Text(
+                            text = "Reminder SMS and WhatsApp are disabled in Settings.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.weight(1f).padding(vertical = 8.dp)
+                        )
+                    }
                 }
             }
         }
@@ -724,6 +768,7 @@ fun PaymentReceiptShareDialog(
         settings.renderReceiptMessage(
             shopName = shopName,
             customerName = customer.name,
+            customerCompany = customer.companyName,
             currencySymbol = currencySymbol,
             amountPaid = amountPaid,
             paymentMode = paymentMode,
@@ -739,9 +784,12 @@ fun PaymentReceiptShareDialog(
             onLogReceipt(message, "RECEIPT_SMS", "SENT")
             onShowMessage("Thank-you SMS sent to ${customer.name}")
             onDismiss()
-        } else {
+        } else if (settings.smsManualComposerEnabled) {
             MessageDispatcher.openSmsComposerFallback(context, customer.phone, message)
             onLogReceipt(message, "RECEIPT_SMS", "SHARED")
+            onDismiss()
+        } else {
+            onShowMessage("SMS permission denied.")
             onDismiss()
         }
     }
@@ -768,35 +816,47 @@ fun PaymentReceiptShareDialog(
                     Text(message, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(12.dp))
                 }
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(
-                        enabled = customer.phone.filter(Char::isDigit).length >= 6,
-                        onClick = {
-                            if (MessageDispatcher.hasSendSmsPermission(context)) {
-                                MessageDispatcher.sendSmsBackground(context, customer.phone, message, settings.defaultCountryCode)
-                                onLogReceipt(message, "RECEIPT_SMS", "SENT")
-                                onShowMessage("Thank-you SMS sent to ${customer.name}")
-                                onDismiss()
-                            } else {
-                                smsPermLauncher.launch(Manifest.permission.SEND_SMS)
-                            }
-                        },
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Icon(Icons.Rounded.Sms, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(4.dp))
-                        Text("SMS")
+                    if (settings.smsPaymentReceiptEnabled) {
+                        OutlinedButton(
+                            enabled = customer.phone.filter(Char::isDigit).length >= 6,
+                            onClick = {
+                                if (MessageDispatcher.hasSendSmsPermission(context)) {
+                                    MessageDispatcher.sendSmsBackground(context, customer.phone, message, settings.defaultCountryCode)
+                                    onLogReceipt(message, "RECEIPT_SMS", "SENT")
+                                    onShowMessage("Thank-you SMS sent to ${customer.name}")
+                                    onDismiss()
+                                } else {
+                                    smsPermLauncher.launch(Manifest.permission.SEND_SMS)
+                                }
+                            },
+                            modifier = Modifier.weight(1f).testTag("receipt_dialog_sms_button")
+                        ) {
+                            Icon(Icons.Rounded.Sms, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("SMS")
+                        }
                     }
-                    Button(
-                        onClick = {
-                            MessageDispatcher.openWhatsApp(context, customer.phone, message, settings.defaultCountryCode)
-                            onLogReceipt(message, "RECEIPT_WA", "SHARED")
-                            onDismiss()
-                        },
-                        modifier = Modifier.weight(1.2f)
-                    ) {
-                        Icon(Icons.Rounded.Chat, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(4.dp))
-                        Text("WhatsApp")
+                    if (settings.whatsappServiceEnabled) {
+                        Button(
+                            onClick = {
+                                MessageDispatcher.openWhatsApp(context, customer.phone, message, settings.defaultCountryCode)
+                                onLogReceipt(message, "RECEIPT_WA", "SHARED")
+                                onDismiss()
+                            },
+                            modifier = Modifier.weight(1.2f).testTag("receipt_dialog_whatsapp_button")
+                        ) {
+                            Icon(Icons.Rounded.Chat, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("WhatsApp")
+                        }
+                    }
+                    if (!settings.smsPaymentReceiptEnabled && !settings.whatsappServiceEnabled) {
+                        Text(
+                            text = "Receipt SMS and WhatsApp are disabled in Settings.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.weight(1f)
+                        )
                     }
                 }
             }

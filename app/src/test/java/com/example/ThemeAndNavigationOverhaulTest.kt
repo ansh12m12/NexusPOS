@@ -13,8 +13,10 @@ import com.example.ui.screens.SettingsScreen
 import com.example.ui.theme.RetailCoreTheme
 import com.example.ui.theme.colorSchemeFor
 import com.example.ui.theme.semanticColorsFor
+import androidx.compose.ui.graphics.luminance
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -67,6 +69,23 @@ class ThemeAndNavigationOverhaulTest {
     }
 
     @Test
+    fun darkPalettesHaveVisiblyDistinctTintedBackgrounds() {
+        val darkBackgrounds = ThemePalette.entries.map { palette ->
+            val bg = colorSchemeFor(darkTheme = true, palette = palette, oledDark = false).background
+            assertTrue(
+                "${palette.name} dark background luminance (${bg.luminance()}) should be clearly above near-black",
+                bg.luminance() > 0.01f
+            )
+            bg
+        }
+        assertEquals(
+            "Every dark palette should have its own distinct tinted background",
+            ThemePalette.entries.size,
+            darkBackgrounds.toSet().size
+        )
+    }
+
+    @Test
     fun settingsScreenRendersAndSwitchesThemePaletteAndAppearance() {
         var selectedMode = ThemeMode.SYSTEM
         var selectedPalette = ThemePalette.INDIGO_SLATE
@@ -91,6 +110,12 @@ class ThemeAndNavigationOverhaulTest {
         }
 
         composeRule.waitForIdle()
+        composeRule.onNodeWithTag("settings_tab_rules").performClick()
+        composeRule.onNodeWithTag("settings_toggle_automation_section").performScrollTo()
+
+        composeRule.onNodeWithTag("settings_tab_sms").performClick()
+        composeRule.waitForIdle()
+
         composeRule.onNodeWithTag("settings_tab_appearance").performClick()
         composeRule.onNodeWithTag("settings_theme_mode_dark").performScrollTo().performClick()
         assertEquals(ThemeMode.DARK, selectedMode)

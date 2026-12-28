@@ -197,6 +197,8 @@
         "orgId": { "type": "string" },
         "customerCode": { "type": "string" },
         "name": { "type": "string" },
+        "companyName": { "type": "string" },
+        "identityTitle": { "type": "string" },
         "phone": { "type": "string" },
         "email": { "type": "string" },
         "address": { "type": "string" },

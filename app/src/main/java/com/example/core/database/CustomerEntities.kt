@@ -18,6 +18,8 @@ data class CustomerEntity(
     @ColumnInfo(name = "org_id") val orgId: String,
     @ColumnInfo(name = "customer_code") val customerCode: String,
     val name: String,
+    @ColumnInfo(name = "company_name") val companyName: String = "",
+    @ColumnInfo(name = "identity_title") val identityTitle: String = "", // Internal-only label; NEVER included in SMS/messages
     val phone: String = "",
     val email: String = "",
     val address: String = "",

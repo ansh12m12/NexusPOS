@@ -132,6 +132,8 @@ fun CustomerEditorDialog(
 
     var customerCode by remember { mutableStateOf(existing?.customerCode.orEmpty()) }
     var name by remember { mutableStateOf(existing?.name.orEmpty()) }
+    var companyName by remember { mutableStateOf(existing?.companyName.orEmpty()) }
+    var identityTitle by remember { mutableStateOf(existing?.identityTitle.orEmpty()) }
     var phone by remember { mutableStateOf(existing?.phone.orEmpty()) }
     var email by remember { mutableStateOf(existing?.email.orEmpty()) }
     var address by remember { mutableStateOf(existing?.address.orEmpty()) }
@@ -182,6 +184,8 @@ fun CustomerEditorDialog(
         CustomerFormDraft(
             customerCode = existing?.customerCode.orEmpty(),
             name = existing?.name.orEmpty(),
+            companyName = existing?.companyName.orEmpty(),
+            identityTitle = existing?.identityTitle.orEmpty(),
             phone = existing?.phone.orEmpty(),
             email = existing?.email.orEmpty(),
             address = existing?.address.orEmpty(),
@@ -204,6 +208,8 @@ fun CustomerEditorDialog(
     val currentDraft = CustomerFormDraft(
         customerCode = customerCode,
         name = name,
+        companyName = companyName,
+        identityTitle = identityTitle,
         phone = phone,
         email = email,
         address = address,
@@ -224,7 +230,7 @@ fun CustomerEditorDialog(
     val isDirty = currentDraft != initialSnapshot
 
     fun resetToBlank() {
-        customerCode = ""; name = ""; phone = ""; email = ""
+        customerCode = ""; name = ""; companyName = ""; identityTitle = ""; phone = ""; email = ""
         address = ""; gstin = ""; segment = "REGULAR"
         creditLimit = "0"; discount = "0"
         dueDays = automationSettings.khataDefaultDueDays.coerceIn(0, 365).toString()
@@ -244,6 +250,8 @@ fun CustomerEditorDialog(
         if (saved != null && saved.hasContent()) {
             customerCode = saved.customerCode
             name = saved.name
+            companyName = saved.companyName
+            identityTitle = saved.identityTitle
             phone = saved.phone
             email = saved.email
             address = saved.address
@@ -310,6 +318,8 @@ fun CustomerEditorDialog(
                         existingId = existing?.id,
                         customerCode = cleanCode,
                         name = name,
+                        companyName = companyName,
+                        identityTitle = identityTitle,
                         phone = phone,
                         email = email,
                         address = address,
@@ -435,6 +445,24 @@ fun CustomerEditorDialog(
                 infoText = "Customer's full name or business title shown on bills, Khata ledger, and PDF statements.",
                 infoExample = "Rohan Desai",
                 inputTestTag = "customer_name_input",
+                modifier = Modifier.fillMaxWidth()
+            )
+            NexusTextField(
+                value = companyName,
+                onValueChange = { companyName = it.take(120) },
+                label = "Company / Workplace (Optional)",
+                infoText = "Where the customer works or their business name. Can be included in SMS using {company}.",
+                infoExample = "Apex Textiles",
+                inputTestTag = "customer_company_input",
+                modifier = Modifier.fillMaxWidth()
+            )
+            NexusTextField(
+                value = identityTitle,
+                onValueChange = { identityTitle = it.take(80) },
+                label = "Identity Title — Internal Only (Optional)",
+                infoText = "Short tag to tell apart customers with similar names. Shown only inside your app and NEVER sent in any SMS or message.",
+                infoExample = "Blue Bike / Main Rd Branch",
+                inputTestTag = "customer_identity_title_input",
                 modifier = Modifier.fillMaxWidth()
             )
             NexusTextField(
@@ -642,10 +670,10 @@ fun CustomerEditorDialog(
                 FilterChip(
                     selected = creditSmsPresetId.isBlank(),
                     onClick = { creditSmsPresetId = "" },
-                    label = { Text("Store Default (${automationSettings.defaultCreditSmsPreset.label})") },
+                    label = { Text("Store Default (${automationSettings.resolveCreditSmsPresetLabel(automationSettings.defaultCreditSmsPresetId)})") },
                     modifier = Modifier.testTag("customer_sms_preset_default")
                 )
-                CreditSmsPreset.entries.forEach { preset ->
+                automationSettings.allCreditSmsPresetOptions().forEach { preset ->
                     FilterChip(
                         selected = creditSmsPresetId.equals(preset.id, ignoreCase = true),
                         onClick = { creditSmsPresetId = preset.id },
@@ -654,11 +682,12 @@ fun CustomerEditorDialog(
                     )
                 }
             }
-            val presetPreview = remember(creditSmsPresetId, automationSettings, shopName, name, currencySymbol) {
+            val presetPreview = remember(creditSmsPresetId, automationSettings, shopName, name, companyName, currencySymbol) {
                 automationSettings.renderCreditPurchaseMessage(
                     presetId = creditSmsPresetId,
                     shopName = shopName.ifBlank { "Nexus Mart" },
                     customerName = name.ifBlank { "Customer" },
+                    customerCompany = companyName,
                     currencySymbol = currencySymbol,
                     invoiceNo = "INV-1042",
                     billTotal = 900.0,
@@ -871,15 +900,39 @@ fun CustomerProfileLedgerDialog(
                             }
                             NexusInitialAvatar(name = customer.name, photoPath = customer.photoPath, size = 42.dp)
                             Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = customer.name,
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.Bold,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Text(
+                                        text = customer.name,
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f, fill = false)
+                                    )
+                                    if (customer.identityTitle.isNotBlank()) {
+                                        Surface(
+                                            shape = RoundedCornerShape(50),
+                                            color = MaterialTheme.colorScheme.secondaryContainer
+                                        ) {
+                                            Text(
+                                                text = customer.identityTitle,
+                                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier
+                                                    .padding(horizontal = 6.dp, vertical = 1.dp)
+                                                    .testTag("customer_chat_identity_badge")
+                                            )
+                                        }
+                                    }
+                                }
                                 Text(
                                     text = listOfNotNull(
+                                        customer.companyName.takeIf { it.isNotBlank() },
                                         customer.phone.takeIf { it.isNotBlank() },
                                         customer.customerCode,
                                         customer.segment
@@ -1036,7 +1089,7 @@ fun CustomerProfileLedgerDialog(
                                     fontWeight = FontWeight.SemiBold
                                 )
                             }
-                            val resolvedPreset = automationSettings.resolveCreditSmsPreset(customer.creditSmsPresetId)
+                            val resolvedPreset = automationSettings.resolveCreditSmsPresetOption(customer.creditSmsPresetId)
                             Text(
                                 text = if (!customer.autoCreditSmsEnabled) {
                                     "Auto-SMS: Off"

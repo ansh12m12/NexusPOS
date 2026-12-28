@@ -170,13 +170,14 @@ fun SettingsScreen(
     val role = remember(employee.role) { EmployeeRole.fromRaw(employee.role) }
     val canEdit = remember(role) { RbacPolicy.hasPermission(role, Permission.MANAGE_SETTINGS) }
     val reducedMotion = rememberReducedMotion()
-    var activeTab by remember { mutableIntStateOf(0) } // 0 = Store, 1 = Dock, 2 = Look, 3 = Admin
+    var activeTab by remember { mutableIntStateOf(0) } // 0 = Store, 1 = Rules, 2 = SMS, 3 = Look, 4 = Admin
 
     val adminBadgeCount = errorCount + if (!isLocalOnly) pendingSyncCount else 0
     val tabItems = remember(adminBadgeCount) {
         listOf(
             NexusGliderTabItem("Store", testTag = "settings_tab_store"),
-            NexusGliderTabItem("Dock", testTag = "settings_tab_dock"),
+            NexusGliderTabItem("Rules", testTag = "settings_tab_rules"),
+            NexusGliderTabItem("SMS", testTag = "settings_tab_sms"),
             NexusGliderTabItem("Look", testTag = "settings_tab_appearance"),
             NexusGliderTabItem(
                 label = "Admin",
@@ -235,23 +236,39 @@ fun SettingsScreen(
                 label = "settings_tabs"
             ) { tab ->
                 when (tab) {
-                    1 -> DockCustomizationCard(
-                        dockItems = dockItems,
+                    1 -> RulesSettingsTab(
+                        org = org,
+                        canEdit = canEdit,
+                        automationSettings = automationSettings,
                         featureFlags = featureFlags,
-                        onUpdateDockItems = onDockItemsChange,
-                        onResetDefault = onResetDockItems
+                        thermalPaperWidthChars = thermalPaperWidthChars,
+                        onThermalPaperWidthChange = onThermalPaperWidthChange,
+                        onSaveAutomationSettings = onSaveAutomationSettings,
+                        onOpenFeatures = onOpenFeatures,
+                        onOpenPricingRules = onOpenPricingRules
                     )
 
-                    2 -> AppearanceSettingsTab(
+                    2 -> SmsSettingsTab(
+                        org = org,
+                        canEdit = canEdit,
+                        automationSettings = automationSettings,
+                        onSaveAutomationSettings = onSaveAutomationSettings
+                    )
+
+                    3 -> AppearanceSettingsTab(
                         themeMode = themeMode,
                         themePalette = themePalette,
                         oledTrueBlack = oledTrueBlack,
                         scanBeepEnabled = scanBeepEnabled,
+                        dockItems = dockItems,
+                        featureFlags = featureFlags,
                         language = language,
                         onThemeChange = onThemeChange,
                         onPaletteChange = onPaletteChange,
                         onOledTrueBlackChange = onOledTrueBlackChange,
                         onScanBeepChange = onScanBeepChange,
+                        onDockItemsChange = onDockItemsChange,
+                        onResetDockItems = onResetDockItems,
                         onApplyLanguage = { newLang ->
                             onSave(
                                 org.businessName, org.gstin, org.phone, org.address,
@@ -260,7 +277,7 @@ fun SettingsScreen(
                         }
                     )
 
-                    3 -> AdminSettingsTab(
+                    4 -> AdminSettingsTab(
                         featureFlags = featureFlags,
                         isLocalOnly = isLocalOnly,
                         pinLockEnabled = pinLockEnabled,
@@ -284,17 +301,12 @@ fun SettingsScreen(
                         ownerHasPin = employee.pinHash.isNotBlank(),
                         language = language,
                         automationSettings = automationSettings,
-                        featureFlags = featureFlags,
                         pinLockEnabled = pinLockEnabled,
-                        thermalPaperWidthChars = thermalPaperWidthChars,
-                        onThermalPaperWidthChange = onThermalPaperWidthChange,
                         businessCount = businessCount,
                         onTogglePinLock = onTogglePinLock,
                         onUpdateOwnerPin = onUpdateOwnerPin,
                         onSave = onSave,
                         onSaveAutomationSettings = onSaveAutomationSettings,
-                        onOpenFeatures = onOpenFeatures,
-                        onOpenPricingRules = onOpenPricingRules,
                         onOpenBusinessSwitcher = onOpenBusinessSwitcher,
                         onOpenEditBusiness = onOpenEditBusiness,
                         onOpenDeleteBusiness = onOpenDeleteBusiness
@@ -315,17 +327,12 @@ private fun StoreSettingsTab(
     ownerHasPin: Boolean,
     language: AppLanguage,
     automationSettings: AutomationSettings,
-    featureFlags: FeatureFlags,
     pinLockEnabled: Boolean,
-    thermalPaperWidthChars: Int,
-    onThermalPaperWidthChange: (Int) -> Unit,
     businessCount: Int,
     onTogglePinLock: (Boolean) -> Unit,
     onUpdateOwnerPin: (newPin: String, enableLockAfterSave: Boolean) -> Unit,
     onSave: (String, String, String, String, String, String, Boolean, AppLanguage) -> Unit,
     onSaveAutomationSettings: (AutomationSettings) -> Unit,
-    onOpenFeatures: () -> Unit,
-    onOpenPricingRules: () -> Unit,
     onOpenBusinessSwitcher: () -> Unit,
     onOpenEditBusiness: () -> Unit,
     onOpenDeleteBusiness: () -> Unit
@@ -349,21 +356,10 @@ private fun StoreSettingsTab(
     var upiPayeeName by remember(automationSettings, org.businessName) {
         mutableStateOf(automationSettings.upiPayeeName.ifBlank { org.businessName })
     }
-    var showAutomationDetails by remember { mutableStateOf(false) }
     var showPinDialog by remember { mutableStateOf(false) }
     var enableLockOnPinSave by remember { mutableStateOf(false) }
 
     val upiInvalid = upiVpa.isNotBlank() && !UpiLinkBuilder.isValidVpa(upiVpa)
-    val currencySymbol = remember(currencyCode) {
-        when (currencyCode) {
-            "INR" -> "₹"
-            "USD" -> "$"
-            "EUR" -> "€"
-            "GBP" -> "£"
-            "AED" -> "AED "
-            else -> "$currencyCode "
-        }
-    }
 
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         // 1. UPI & Payments
@@ -557,95 +553,7 @@ private fun StoreSettingsTab(
             )
         }
 
-        // 4. Auto Credit SMS & Presets (individual, batch & global controls)
-        CreditSmsSettingsCard(
-            businessName = businessName,
-            currencyCode = currencyCode,
-            currencySymbol = currencySymbol,
-            current = automationSettings.copy(
-                upiVpa = upiVpa.trim(),
-                upiPayeeName = upiPayeeName.trim()
-            ),
-            onSave = onSaveAutomationSettings
-        )
-
-        // 5. Feature Preferences (POS, Stock, Khata, Receipts & Restaurant defaults)
-        FeaturePreferencesCard(
-            featureFlags = featureFlags,
-            current = automationSettings,
-            thermalPaperWidthChars = thermalPaperWidthChars,
-            onThermalPaperWidthChange = onThermalPaperWidthChange,
-            onSave = onSaveAutomationSettings,
-            onOpenFeatureModules = onOpenFeatures,
-            onOpenPricingRules = onOpenPricingRules
-        )
-
-        // 6. Collapsible Overdue Policy & Reminder Templates (keeps Store tab calm & fast)
-        Surface(
-            shape = MaterialTheme.shapes.large,
-            color = MaterialTheme.colorScheme.surface,
-            border = BorderStroke(1.dp, semantics.borderSubtle),
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Column(modifier = Modifier.fillMaxWidth()) {
-                Surface(
-                    onClick = { showAutomationDetails = !showAutomationDetails },
-                    color = MaterialTheme.colorScheme.surface,
-                    shape = MaterialTheme.shapes.large,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 56.dp)
-                        .testTag("settings_toggle_automation_section")
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        Icon(
-                            Icons.Rounded.AutoAwesome,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(20.dp)
-                        )
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text("Overdue Fees & Reminder Templates", style = MaterialTheme.typography.titleSmall)
-                            Text(
-                                "Country code +${automationSettings.defaultCountryCode} · Late fees, cooldown & due templates",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                        Icon(
-                            if (showAutomationDetails) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
-                            contentDescription = if (showAutomationDetails) "Collapse" else "Expand",
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
-                AnimatedVisibility(
-                    visible = showAutomationDetails,
-                    enter = expandVertically(tween(180)) + fadeIn(tween(160)),
-                    exit = shrinkVertically(tween(140)) + fadeOut(tween(100))
-                ) {
-                    Box(modifier = Modifier.padding(start = 12.dp, end = 12.dp, bottom = 12.dp)) {
-                        AutomationSettingsSection(
-                            businessName = businessName,
-                            currencySymbol = currencySymbol,
-                            current = automationSettings,
-                            onSave = onSaveAutomationSettings,
-                            showUpiSection = false,
-                            overrideUpiVpa = upiVpa,
-                            overrideUpiPayeeName = upiPayeeName
-                        )
-                    }
-                }
-            }
-        }
-
-        // 7. Business Management (Owner only)
+        // 4. Business Management (Owner only)
         if (role == EmployeeRole.OWNER) {
             FormSectionCard(
                 icon = Icons.Rounded.Business,
@@ -715,17 +623,156 @@ private fun StoreSettingsTab(
     }
 }
 
+private fun currencySymbolFor(currencyCode: String): String = when (currencyCode) {
+    "INR" -> "₹"
+    "USD" -> "$"
+    "EUR" -> "€"
+    "GBP" -> "£"
+    "AED" -> "AED "
+    else -> "$currencyCode "
+}
+
+@Composable
+private fun RulesSettingsTab(
+    org: OrganisationEntity,
+    canEdit: Boolean,
+    automationSettings: AutomationSettings,
+    featureFlags: FeatureFlags,
+    thermalPaperWidthChars: Int,
+    onThermalPaperWidthChange: (Int) -> Unit,
+    onSaveAutomationSettings: (AutomationSettings) -> Unit,
+    onOpenFeatures: () -> Unit,
+    onOpenPricingRules: () -> Unit
+) {
+    if (!canEdit) {
+        AccessRestrictedCard(
+            description = "POS defaults, stock policies, and overdue fee rules require Owner / Admin access."
+        )
+        return
+    }
+
+    val semantics = LocalNexusSemanticColors.current
+    val currencySymbol = remember(org.currencyCode) { currencySymbolFor(org.currencyCode) }
+    var showAutomationDetails by remember { mutableStateOf(false) }
+
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        FeaturePreferencesCard(
+            featureFlags = featureFlags,
+            current = automationSettings,
+            thermalPaperWidthChars = thermalPaperWidthChars,
+            onThermalPaperWidthChange = onThermalPaperWidthChange,
+            onSave = onSaveAutomationSettings,
+            onOpenFeatureModules = onOpenFeatures,
+            onOpenPricingRules = onOpenPricingRules
+        )
+
+        Surface(
+            shape = MaterialTheme.shapes.large,
+            color = MaterialTheme.colorScheme.surface,
+            border = BorderStroke(1.dp, semantics.borderSubtle),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Surface(
+                    onClick = { showAutomationDetails = !showAutomationDetails },
+                    color = MaterialTheme.colorScheme.surface,
+                    shape = MaterialTheme.shapes.large,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 56.dp)
+                        .testTag("settings_toggle_automation_section")
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Icon(
+                            Icons.Rounded.AutoAwesome,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Overdue Fees & Reminder Templates", style = MaterialTheme.typography.titleSmall)
+                            Text(
+                                "Country code +${automationSettings.defaultCountryCode} · Late fees, cooldown & due templates",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        Icon(
+                            if (showAutomationDetails) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                            contentDescription = if (showAutomationDetails) "Collapse" else "Expand",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+                AnimatedVisibility(
+                    visible = showAutomationDetails,
+                    enter = expandVertically(tween(180)) + fadeIn(tween(160)),
+                    exit = shrinkVertically(tween(140)) + fadeOut(tween(100))
+                ) {
+                    Box(modifier = Modifier.padding(start = 12.dp, end = 12.dp, bottom = 12.dp)) {
+                        AutomationSettingsSection(
+                            businessName = org.businessName,
+                            currencySymbol = currencySymbol,
+                            current = automationSettings,
+                            onSave = onSaveAutomationSettings,
+                            showUpiSection = false,
+                            overrideUpiVpa = automationSettings.upiVpa,
+                            overrideUpiPayeeName = automationSettings.upiPayeeName.ifBlank { org.businessName }
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SmsSettingsTab(
+    org: OrganisationEntity,
+    canEdit: Boolean,
+    automationSettings: AutomationSettings,
+    onSaveAutomationSettings: (AutomationSettings) -> Unit
+) {
+    if (!canEdit) {
+        AccessRestrictedCard(
+            description = "Messaging services, auto balance SMS, and preset templates require Owner / Admin access."
+        )
+        return
+    }
+
+    val currencySymbol = remember(org.currencyCode) { currencySymbolFor(org.currencyCode) }
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        CreditSmsSettingsCard(
+            businessName = org.businessName,
+            currencyCode = org.currencyCode,
+            currencySymbol = currencySymbol,
+            current = automationSettings,
+            onSave = onSaveAutomationSettings
+        )
+    }
+}
+
 @Composable
 private fun AppearanceSettingsTab(
     themeMode: ThemeMode,
     themePalette: ThemePalette,
     oledTrueBlack: Boolean,
     scanBeepEnabled: Boolean,
+    dockItems: List<String>,
+    featureFlags: FeatureFlags,
     language: AppLanguage,
     onThemeChange: (ThemeMode) -> Unit,
     onPaletteChange: (ThemePalette) -> Unit,
     onOledTrueBlackChange: (Boolean) -> Unit,
     onScanBeepChange: (Boolean) -> Unit,
+    onDockItemsChange: (List<String>) -> Unit,
+    onResetDockItems: () -> Unit,
     onApplyLanguage: (AppLanguage) -> Unit
 ) {
     val semantics = LocalNexusSemanticColors.current
@@ -767,6 +814,13 @@ private fun AppearanceSettingsTab(
                 switchTestTag = "settings_oled_black_switch"
             )
         }
+
+        DockCustomizationCard(
+            dockItems = dockItems,
+            featureFlags = featureFlags,
+            onUpdateDockItems = onDockItemsChange,
+            onResetDefault = onResetDockItems
+        )
 
         FormSectionCard(
             icon = Icons.Rounded.Language,

@@ -170,6 +170,8 @@ fun ReceiptPreviewAndPrintDialog(
     footerNote: String = "",
     defaultWidthChars: Int = 32,
     onWidthCharsChange: (Int) -> Unit = {},
+    whatsappEnabled: Boolean = true,
+    shareEnabled: Boolean = true,
     onShowMessage: (String) -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -378,59 +380,65 @@ fun ReceiptPreviewAndPrintDialog(
                         Spacer(Modifier.width(4.dp))
                         Text("PDF", maxLines = 1)
                     }
-                    OutlinedButton(
-                        onClick = {
-                            if (customerPhone.isNotBlank()) {
-                                val opened = MessageDispatcher.openWhatsApp(
-                                    context = context,
-                                    phone = customerPhone,
-                                    defaultCountryCode = defaultCountryCode,
-                                    message = receiptText
-                                )
-                                if (!opened) {
-                                    onShowMessage("WhatsApp not available — opening share sheet")
+                    if (whatsappEnabled) {
+                        OutlinedButton(
+                            onClick = {
+                                if (customerPhone.isNotBlank()) {
+                                    val opened = MessageDispatcher.openWhatsApp(
+                                        context = context,
+                                        phone = customerPhone,
+                                        defaultCountryCode = defaultCountryCode,
+                                        message = receiptText
+                                    )
+                                    if (!opened && shareEnabled) {
+                                        onShowMessage("WhatsApp not available — opening share sheet")
+                                        val send = Intent(Intent.ACTION_SEND).apply {
+                                            type = "text/plain"
+                                            putExtra(Intent.EXTRA_SUBJECT, "Invoice ${detail.sale.invoiceNo}")
+                                            putExtra(Intent.EXTRA_TEXT, receiptText)
+                                        }
+                                        runCatching {
+                                            context.startActivity(Intent.createChooser(send, "Share Receipt"))
+                                        }.onFailure { onShowMessage("No share app available on this device.") }
+                                    } else if (!opened) {
+                                        onShowMessage("WhatsApp not available on this device.")
+                                    }
+                                } else {
                                     val send = Intent(Intent.ACTION_SEND).apply {
                                         type = "text/plain"
                                         putExtra(Intent.EXTRA_SUBJECT, "Invoice ${detail.sale.invoiceNo}")
                                         putExtra(Intent.EXTRA_TEXT, receiptText)
                                     }
                                     runCatching {
-                                        context.startActivity(Intent.createChooser(send, "Share Receipt"))
+                                        context.startActivity(Intent.createChooser(send, "Send via WhatsApp"))
                                     }.onFailure { onShowMessage("No share app available on this device.") }
                                 }
-                            } else {
+                            },
+                            modifier = Modifier.weight(1f).height(48.dp).testTag("receipt_whatsapp_button")
+                        ) {
+                            Icon(Icons.Rounded.Chat, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("WhatsApp", maxLines = 1)
+                        }
+                    }
+                    if (shareEnabled) {
+                        OutlinedButton(
+                            onClick = {
                                 val send = Intent(Intent.ACTION_SEND).apply {
                                     type = "text/plain"
                                     putExtra(Intent.EXTRA_SUBJECT, "Invoice ${detail.sale.invoiceNo}")
                                     putExtra(Intent.EXTRA_TEXT, receiptText)
                                 }
                                 runCatching {
-                                    context.startActivity(Intent.createChooser(send, "Send via WhatsApp"))
+                                    context.startActivity(Intent.createChooser(send, "Share Receipt"))
                                 }.onFailure { onShowMessage("No share app available on this device.") }
-                            }
-                        },
-                        modifier = Modifier.weight(1f).height(48.dp).testTag("receipt_whatsapp_button")
-                    ) {
-                        Icon(Icons.Rounded.Chat, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(4.dp))
-                        Text("WhatsApp", maxLines = 1)
-                    }
-                    OutlinedButton(
-                        onClick = {
-                            val send = Intent(Intent.ACTION_SEND).apply {
-                                type = "text/plain"
-                                putExtra(Intent.EXTRA_SUBJECT, "Invoice ${detail.sale.invoiceNo}")
-                                putExtra(Intent.EXTRA_TEXT, receiptText)
-                            }
-                            runCatching {
-                                context.startActivity(Intent.createChooser(send, "Share Receipt"))
-                            }.onFailure { onShowMessage("No share app available on this device.") }
-                        },
-                        modifier = Modifier.weight(1f).height(48.dp)
-                    ) {
-                        Icon(Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(4.dp))
-                        Text("Share", maxLines = 1)
+                            },
+                            modifier = Modifier.weight(1f).height(48.dp).testTag("receipt_share_button")
+                        ) {
+                            Icon(Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("Share", maxLines = 1)
+                        }
                     }
                 }
 

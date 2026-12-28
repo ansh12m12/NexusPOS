@@ -1104,6 +1104,8 @@ fun PosHubScreen(
                     scope.launch { prefs.setThermalPaperWidthChars(nextWidth) }
                 }
             },
+            whatsappEnabled = automationSettings.whatsappServiceEnabled,
+            shareEnabled = automationSettings.shareSheetServiceEnabled,
             onShowMessage = onShowMessage,
             onDismiss = vm::closeReceipt
         )

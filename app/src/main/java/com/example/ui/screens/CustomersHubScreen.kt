@@ -216,7 +216,9 @@ fun CustomersHubScreen(
                 val matchesQ = q.isEmpty() ||
                     c.name.lowercase().contains(q) ||
                     c.customerCode.lowercase().contains(q) ||
-                    c.phone.lowercase().contains(q)
+                    c.phone.lowercase().contains(q) ||
+                    c.companyName.lowercase().contains(q) ||
+                    c.identityTitle.lowercase().contains(q)
                 val bal = balances[c.id] ?: 0.0
                 val overdue = (ageingMap[c.id]?.overdueAmount ?: 0.0) > 0.01
                 val matchesFilter = when (filterMode) {
@@ -924,7 +926,8 @@ fun CustomersHubScreen(
             shopName = org.businessName,
             automationSettings = automationSettings,
             onUpdateCreditSmsPrefs = { enabled, presetId ->
-                vm.updateCustomerCreditSmsPrefs(branchId, actor, freshCust.id, enabled, presetId)
+                val label = if (presetId.isBlank()) null else automationSettings.resolveCreditSmsPresetLabel(presetId)
+                vm.updateCustomerCreditSmsPrefs(branchId, actor, freshCust.id, enabled, presetId, label)
             },
             onOpenTimeline = if (activityRepo != null) { { timelineCustomer = freshCust } } else null,
             onDismiss = { profileCustomer = null }
@@ -988,6 +991,9 @@ fun CustomersHubScreen(
                         ) {
                             manualEntryTarget = null
                             scope.launch {
+                                val authoritativeBalance = runCatching {
+                                    vm.getCustomerBalance(cust.id)
+                                }.getOrElse { prevBal + amount }
                                 CreditSmsDispatcher.maybeDispatchAfterCreditPurchase(
                                     context = context,
                                     org = org,
@@ -996,7 +1002,7 @@ fun CustomersHubScreen(
                                     invoiceNo = refNo.ifBlank { "Khata Entry" },
                                     billTotal = amount,
                                     creditAmount = amount,
-                                    newTotalBalance = prevBal + amount,
+                                    newTotalBalance = authoritativeBalance,
                                     isManualKhataEntry = true,
                                     createdAtMs = createdAtMs,
                                     onLogReminder = { c, amt, msg, ch, upi, st, err ->
@@ -1055,6 +1061,8 @@ fun CustomersHubScreen(
             currencySymbol = currencySymbol,
             customerPhone = phone,
             defaultCountryCode = automationSettings.defaultCountryCode,
+            whatsappEnabled = automationSettings.whatsappServiceEnabled,
+            shareEnabled = automationSettings.shareSheetServiceEnabled,
             onShowMessage = onShowMessage,
             onDismiss = { attachedSaleDetail = null }
         )

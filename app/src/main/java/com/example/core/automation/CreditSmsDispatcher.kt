@@ -98,7 +98,7 @@ object CreditSmsDispatcher {
             return CreditSmsAttempt.Skipped(reason)
         }
 
-        val preset = settings.resolveCreditSmsPreset(customer.creditSmsPresetId)
+        val presetLabel = settings.resolveCreditSmsPresetLabel(customer.creditSmsPresetId)
         val currencySymbol = currencySymbolFor(org.currencyCode)
         val dueDateText = formatDueDate(createdAtMs, customer.defaultDueDays)
         val upiAmount = newTotalBalance.coerceAtLeast(creditAmount).coerceAtLeast(0.0)
@@ -124,7 +124,8 @@ object CreditSmsDispatcher {
             creditAmount = creditAmount,
             totalBalance = newTotalBalance,
             dueDateText = dueDateText,
-            upiLink = upiLink
+            upiLink = upiLink,
+            customerCompany = customer.companyName
         )
 
         val reminderId = onLogReminder(
@@ -159,8 +160,8 @@ object CreditSmsDispatcher {
             )
         ) {
             is SmsDispatchResult.Dispatched -> {
-                onShowMessage("Auto SMS sent to ${customer.name} (${preset.label})")
-                CreditSmsAttempt.Dispatched(preset.label, rendered, upiLink, result.partCount)
+                onShowMessage("Auto SMS sent to ${customer.name} ($presetLabel)")
+                CreditSmsAttempt.Dispatched(presetLabel, rendered, upiLink, result.partCount)
             }
             is SmsDispatchResult.PermissionRequired -> {
                 if (reminderId != null) {

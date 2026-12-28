@@ -75,6 +75,9 @@ class CustomerViewModel(
     suspend fun getCustomerLedgerAsc(customerId: String): List<CreditLedgerEntity> =
         repo.getCustomerLedgerAsc(orgId, customerId)
 
+    suspend fun getCustomerBalance(customerId: String): Double =
+        repo.getCustomerBalance(orgId, customerId)
+
     suspend fun loadAttachedSaleDetail(entry: CreditLedgerEntity): SaleDetail? =
         repo.loadSaleDetailForLedger(
             orgId = orgId,
@@ -272,14 +275,19 @@ class CustomerViewModel(
         customerId: String,
         autoSmsEnabled: Boolean,
         presetId: String,
+        presetLabel: String? = null,
         onDone: () -> Unit = {}
     ) {
         viewModelScope.launch {
             repo.updateCustomerCreditSmsPrefs(orgId, branchId, actor.toProxy(), customerId, autoSmsEnabled, presetId)
                 .onSuccess {
-                    val presetLabel = if (presetId.isBlank()) "Store Default" else presetId.replaceFirstChar { it.uppercase() }
+                    val displayLabel = when {
+                        presetId.isBlank() -> "Store Default"
+                        !presetLabel.isNullOrBlank() -> presetLabel
+                        else -> presetId.replaceFirstChar { it.uppercase() }
+                    }
                     _message.value = if (autoSmsEnabled) {
-                        "Auto Credit SMS on ($presetLabel)"
+                        "Auto Credit SMS on ($displayLabel)"
                     } else {
                         "Auto Credit SMS turned off for customer"
                     }

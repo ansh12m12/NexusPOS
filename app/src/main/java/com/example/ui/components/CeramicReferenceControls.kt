@@ -21,6 +21,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -167,6 +168,7 @@ fun ThemeSwatchCarousel(
                             .height(44.dp)
                             .clip(RoundedCornerShape(10.dp))
                             .background(previewScheme.background)
+                            .border(1.dp, previewScheme.outlineVariant, RoundedCornerShape(10.dp))
                             .padding(6.dp)
                     ) {
                         // Top mini surface bar
