@@ -66,62 +66,120 @@ data class RevenueChartPoint(
     val billCount: Int = 0
 )
 
+private val CHART_WEEK_FMT: ThreadLocal<SimpleDateFormat> = ThreadLocal.withInitial {
+    SimpleDateFormat("EEE", Locale.US)
+}
+
+private val CHART_MONTH_FMT: ThreadLocal<SimpleDateFormat> = ThreadLocal.withInitial {
+    SimpleDateFormat("MMM", Locale.US)
+}
+
 fun aggregateRevenueBuckets(
     invoices: List<SaleEntity>,
     range: ChartRange,
     nowMs: Long = System.currentTimeMillis()
 ): List<RevenueChartPoint> {
-    val valid = invoices.filter { it.status == "COMPLETED" || it.status == "PARTIAL_RETURN" }
     val cal = Calendar.getInstance().apply { timeInMillis = nowMs }
     return when (range) {
         ChartRange.DAY -> {
-            // 6 four-hour blocks today
             val startDay = (cal.clone() as Calendar).apply {
                 set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0); set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
             }.timeInMillis
-            val labels = listOf("0-4h", "4-8h", "8-12h", "12-16h", "16-20h", "20-24h")
-            labels.mapIndexed { idx, lbl ->
-                val bStart = startDay + idx * 4L * 3_600_000L
-                val bEnd = bStart + 4L * 3_600_000L
-                val matches = valid.filter { it.createdAtMs in bStart until bEnd }
-                RevenueChartPoint(lbl, matches.sumOf { it.grandTotal }, matches.size)
+            val bucketSpan = 4L * 3_600_000L
+            val endDay = startDay + 6L * bucketSpan
+            val sums = DoubleArray(6)
+            val counts = IntArray(6)
+            for (sale in invoices) {
+                if (sale.status != "COMPLETED" && sale.status != "PARTIAL_RETURN") continue
+                val t = sale.createdAtMs
+                if (t in startDay until endDay) {
+                    val idx = ((t - startDay) / bucketSpan).toInt()
+                    sums[idx] += sale.grandTotal
+                    counts[idx]++
+                }
             }
+            val labels = listOf("0-4h", "4-8h", "8-12h", "12-16h", "16-20h", "20-24h")
+            List(6) { idx -> RevenueChartPoint(labels[idx], sums[idx], counts[idx]) }
         }
         ChartRange.WEEK -> {
-            val fmt = SimpleDateFormat("EEE", Locale.US)
-            (6 downTo 0).map { offset ->
+            val fmt = CHART_WEEK_FMT.get()!!
+            val starts = LongArray(7)
+            val ends = LongArray(7)
+            val labels = Array(7) { "" }
+            for (i in 0 until 7) {
+                val offset = 6 - i
                 val c = (cal.clone() as Calendar).apply {
                     add(Calendar.DAY_OF_YEAR, -offset)
                     set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0); set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
                 }
                 val start = c.timeInMillis
-                val end = start + 86_400_000L
-                val matches = valid.filter { it.createdAtMs in start until end }
-                RevenueChartPoint(fmt.format(Date(start)), matches.sumOf { it.grandTotal }, matches.size)
+                starts[i] = start
+                ends[i] = start + 86_400_000L
+                labels[i] = fmt.format(Date(start))
             }
+            val sums = DoubleArray(7)
+            val counts = IntArray(7)
+            for (sale in invoices) {
+                if (sale.status != "COMPLETED" && sale.status != "PARTIAL_RETURN") continue
+                val t = sale.createdAtMs
+                for (i in 0 until 7) {
+                    if (t >= starts[i] && t < ends[i]) {
+                        sums[i] += sale.grandTotal
+                        counts[i]++
+                        break
+                    }
+                }
+            }
+            List(7) { i -> RevenueChartPoint(labels[i], sums[i], counts[i]) }
         }
         ChartRange.MONTH -> {
-            // Last 4 weeks
-            (3 downTo 0).map { w ->
-                val end = nowMs - w * 7L * 86_400_000L
-                val start = end - 7L * 86_400_000L
-                val matches = valid.filter { it.createdAtMs in start until end }
-                RevenueChartPoint("Wk ${4 - w}", matches.sumOf { it.grandTotal }, matches.size)
+            val weekSpan = 7L * 86_400_000L
+            val windowStart = nowMs - 4L * weekSpan
+            val sums = DoubleArray(4)
+            val counts = IntArray(4)
+            for (sale in invoices) {
+                if (sale.status != "COMPLETED" && sale.status != "PARTIAL_RETURN") continue
+                val t = sale.createdAtMs
+                if (t in windowStart until nowMs) {
+                    val idx = ((t - windowStart) / weekSpan).toInt()
+                    sums[idx] += sale.grandTotal
+                    counts[idx]++
+                }
             }
+            List(4) { i -> RevenueChartPoint("Wk ${i + 1}", sums[i], counts[i]) }
         }
         ChartRange.YEAR -> {
-            val fmt = SimpleDateFormat("MMM", Locale.US)
-            (5 downTo 0).map { m ->
+            val fmt = CHART_MONTH_FMT.get()!!
+            val starts = LongArray(6)
+            val ends = LongArray(6)
+            val labels = Array(6) { "" }
+            for (i in 0 until 6) {
+                val m = 5 - i
                 val c = (cal.clone() as Calendar).apply {
                     add(Calendar.MONTH, -m)
                     set(Calendar.DAY_OF_MONTH, 1)
                     set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0); set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
                 }
                 val start = c.timeInMillis
-                val endCal = (c.clone() as Calendar).apply { add(Calendar.MONTH, 1) }
-                val matches = valid.filter { it.createdAtMs in start until endCal.timeInMillis }
-                RevenueChartPoint(fmt.format(Date(start)), matches.sumOf { it.grandTotal }, matches.size)
+                c.add(Calendar.MONTH, 1)
+                starts[i] = start
+                ends[i] = c.timeInMillis
+                labels[i] = fmt.format(Date(start))
             }
+            val sums = DoubleArray(6)
+            val counts = IntArray(6)
+            for (sale in invoices) {
+                if (sale.status != "COMPLETED" && sale.status != "PARTIAL_RETURN") continue
+                val t = sale.createdAtMs
+                for (i in 0 until 6) {
+                    if (t >= starts[i] && t < ends[i]) {
+                        sums[i] += sale.grandTotal
+                        counts[i]++
+                        break
+                    }
+                }
+            }
+            List(6) { i -> RevenueChartPoint(labels[i], sums[i], counts[i]) }
         }
     }
 }

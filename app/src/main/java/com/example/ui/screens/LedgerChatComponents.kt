@@ -104,23 +104,34 @@ sealed interface LedgerTimelineItem<out T> {
     ) : LedgerTimelineItem<T>
 }
 
+private val LEDGER_DATE_FMT: ThreadLocal<SimpleDateFormat> = ThreadLocal.withInitial {
+    SimpleDateFormat("dd MMM yyyy", Locale.getDefault())
+}
+
+private val LEDGER_TIME_FMT: ThreadLocal<SimpleDateFormat> = ThreadLocal.withInitial {
+    SimpleDateFormat("hh:mm a", Locale.getDefault())
+}
+
+private val LEDGER_CAL_NOW: ThreadLocal<Calendar> = ThreadLocal.withInitial { Calendar.getInstance() }
+private val LEDGER_CAL_ENTRY: ThreadLocal<Calendar> = ThreadLocal.withInitial { Calendar.getInstance() }
+
 /**
  * Formats a timestamp into a human-friendly chat date group header ("Today", "Yesterday", or "25 Dec 2026").
  */
 fun formatLedgerDateHeader(timeMs: Long, nowMs: Long = System.currentTimeMillis()): String {
-    val calNow = Calendar.getInstance().apply { timeInMillis = nowMs }
-    val calEntry = Calendar.getInstance().apply { timeInMillis = timeMs }
+    val calNow = LEDGER_CAL_NOW.get()!!.apply { timeInMillis = nowMs }
+    val calEntry = LEDGER_CAL_ENTRY.get()!!.apply { timeInMillis = timeMs }
     val sameYear = calNow.get(Calendar.YEAR) == calEntry.get(Calendar.YEAR)
     val dayDiff = calNow.get(Calendar.DAY_OF_YEAR) - calEntry.get(Calendar.DAY_OF_YEAR)
     return when {
         sameYear && dayDiff == 0 -> "Today"
         sameYear && dayDiff == 1 -> "Yesterday"
-        else -> SimpleDateFormat("dd MMM yyyy", Locale.getDefault()).format(Date(timeMs))
+        else -> LEDGER_DATE_FMT.get()!!.format(Date(timeMs))
     }
 }
 
 fun formatLedgerTimeOnly(timeMs: Long): String =
-    SimpleDateFormat("hh:mm a", Locale.getDefault()).format(Date(timeMs))
+    LEDGER_TIME_FMT.get()!!.format(Date(timeMs))
 
 @Composable
 fun LedgerChatDateChip(label: String, modifier: Modifier = Modifier) {

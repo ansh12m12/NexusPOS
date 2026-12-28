@@ -87,6 +87,9 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 
+private val WHITESPACE_REGEX = Regex("\\s+")
+private val NON_ALNUM_REGEX = Regex("[^a-z0-9]+")
+
 /**
  * Detects whether the user disabled system animations (reduced motion).
  * Safe on Robolectric/JVM tests where the resolver defaults to 1f.
@@ -281,7 +284,7 @@ fun NexusInitialAvatar(
         return
     }
     val initials = remember(name) {
-        val parts = name.trim().split(Regex("\\s+")).filter { it.isNotBlank() }
+        val parts = name.trim().split(WHITESPACE_REGEX).filter { it.isNotBlank() }
         when {
             parts.isEmpty() -> "N"
             parts.size == 1 -> parts[0].take(2).uppercase()
@@ -718,7 +721,7 @@ fun <T> NexusSegmentedControl(
         items = options.map { (_, label) ->
             NexusGliderTabItem(
                 label = label,
-                testTag = "${testTagPrefix}_${label.lowercase().replace(Regex("[^a-z0-9]+"), "_")}"
+                testTag = "${testTagPrefix}_${label.lowercase().replace(NON_ALNUM_REGEX, "_")}"
             )
         },
         selectedIndex = options.indexOfFirst { it.first == selectedOption }.coerceAtLeast(0),

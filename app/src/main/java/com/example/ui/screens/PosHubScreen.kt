@@ -343,9 +343,10 @@ fun PosHubScreen(
     }
 
     val filteredProducts = remember(products, searchQuery, selectedCategory) {
+        val q = searchQuery.trim()
+        val matchAllCategories = selectedCategory == "ALL"
         products.filter { p ->
-            val matchCat = selectedCategory == "ALL" || p.categoryName.equals(selectedCategory, true)
-            val q = searchQuery.trim()
+            val matchCat = matchAllCategories || p.categoryName.equals(selectedCategory, true)
             val matchQuery = q.isEmpty() ||
                 p.name.contains(q, true) ||
                 p.sku.contains(q, true) ||

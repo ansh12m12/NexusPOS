@@ -10,6 +10,7 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
@@ -205,6 +206,142 @@ private val TerraDarkSemantic = NexusSemanticColors(
     inputFocused = TerraDarkCard,
     dockBackground = TerraDarkDockBg,
     dockActivePill = Color(0xFF382C25)
+)
+
+private val GoldLightSemantic = NexusSemanticColors(
+    success = IndigoLightSuccess,
+    onSuccess = Color.White,
+    successContainer = IndigoLightSuccessContainer,
+    onSuccessContainer = IndigoLightOnSuccessContainer,
+    warning = CeramicLightWarning,
+    onWarning = Color.White,
+    warningContainer = CeramicLightWarningContainer,
+    onWarningContainer = CeramicLightOnWarningContainer,
+    borderSubtle = GoldLightBorder,
+    cardElevated = GoldLightCard,
+    inputResting = GoldLightInputRest,
+    inputFocused = GoldLightCard,
+    dockBackground = GoldLightDockBg,
+    dockActivePill = Color.White
+)
+
+private val GoldDarkSemantic = NexusSemanticColors(
+    success = IndigoDarkSuccess,
+    onSuccess = Color(0xFF062514),
+    successContainer = IndigoDarkSuccessContainer,
+    onSuccessContainer = IndigoDarkOnSuccessContainer,
+    warning = CeramicDarkWarning,
+    onWarning = Color(0xFF3A2200),
+    warningContainer = CeramicDarkWarningContainer,
+    onWarningContainer = CeramicDarkOnWarningContainer,
+    borderSubtle = GoldDarkBorder,
+    cardElevated = Color(0xFF252019),
+    inputResting = GoldDarkInputRest,
+    inputFocused = GoldDarkCard,
+    dockBackground = GoldDarkDockBg,
+    dockActivePill = Color(0xFF352E24)
+)
+
+private val RoseLightSemantic = NexusSemanticColors(
+    success = EmeraldPrimary,
+    onSuccess = EmeraldOnPrimary,
+    successContainer = EmeraldPrimaryContainer,
+    onSuccessContainer = EmeraldOnPrimaryContainer,
+    warning = CeramicLightWarning,
+    onWarning = Color.White,
+    warningContainer = CeramicLightWarningContainer,
+    onWarningContainer = CeramicLightOnWarningContainer,
+    borderSubtle = RoseLightBorder,
+    cardElevated = RoseLightCard,
+    inputResting = RoseLightInputRest,
+    inputFocused = RoseLightCard,
+    dockBackground = RoseLightDockBg,
+    dockActivePill = Color.White
+)
+
+private val RoseDarkSemantic = NexusSemanticColors(
+    success = DarkEmeraldPrimary,
+    onSuccess = DarkEmeraldOnPrimary,
+    successContainer = DarkEmeraldPrimaryContainer,
+    onSuccessContainer = DarkEmeraldOnPrimaryContainer,
+    warning = CeramicDarkWarning,
+    onWarning = Color(0xFF3A2200),
+    warningContainer = CeramicDarkWarningContainer,
+    onWarningContainer = CeramicDarkOnWarningContainer,
+    borderSubtle = RoseDarkBorder,
+    cardElevated = Color(0xFF2B1D25),
+    inputResting = RoseDarkInputRest,
+    inputFocused = RoseDarkCard,
+    dockBackground = RoseDarkDockBg,
+    dockActivePill = Color(0xFF3B2833)
+)
+
+private val MatchaLightSemantic = NexusSemanticColors(
+    success = MatchaLightPrimary,
+    onSuccess = Color.White,
+    successContainer = MatchaLightPrimaryContainer,
+    onSuccessContainer = MatchaLightOnPrimaryContainer,
+    warning = AmberTertiary,
+    onWarning = AmberOnTertiary,
+    warningContainer = AmberTertiaryContainer,
+    onWarningContainer = AmberOnTertiaryContainer,
+    borderSubtle = MatchaLightBorder,
+    cardElevated = MatchaLightCard,
+    inputResting = MatchaLightInputRest,
+    inputFocused = MatchaLightCard,
+    dockBackground = MatchaLightDockBg,
+    dockActivePill = Color.White
+)
+
+private val MatchaDarkSemantic = NexusSemanticColors(
+    success = MatchaDarkPrimary,
+    onSuccess = MatchaDarkOnPrimary,
+    successContainer = MatchaDarkPrimaryContainer,
+    onSuccessContainer = MatchaDarkOnPrimaryContainer,
+    warning = DarkAmberTertiary,
+    onWarning = DarkAmberOnTertiary,
+    warningContainer = DarkAmberTertiaryContainer,
+    onWarningContainer = DarkAmberOnTertiaryContainer,
+    borderSubtle = MatchaDarkBorder,
+    cardElevated = Color(0xFF222A1D),
+    inputResting = MatchaDarkInputRest,
+    inputFocused = MatchaDarkCard,
+    dockBackground = MatchaDarkDockBg,
+    dockActivePill = Color(0xFF303C28)
+)
+
+private val PlumLightSemantic = NexusSemanticColors(
+    success = EmeraldPrimary,
+    onSuccess = EmeraldOnPrimary,
+    successContainer = EmeraldPrimaryContainer,
+    onSuccessContainer = EmeraldOnPrimaryContainer,
+    warning = AmberTertiary,
+    onWarning = AmberOnTertiary,
+    warningContainer = AmberTertiaryContainer,
+    onWarningContainer = AmberOnTertiaryContainer,
+    borderSubtle = PlumLightBorder,
+    cardElevated = PlumLightCard,
+    inputResting = PlumLightInputRest,
+    inputFocused = PlumLightCard,
+    dockBackground = PlumLightDockBg,
+    dockActivePill = Color.White
+)
+
+private val PlumDarkSemantic = NexusSemanticColors(
+    success = DarkEmeraldPrimary,
+    onSuccess = DarkEmeraldOnPrimary,
+    successContainer = DarkEmeraldPrimaryContainer,
+    onSuccessContainer = DarkEmeraldOnPrimaryContainer,
+    warning = DarkAmberTertiary,
+    onWarning = DarkAmberOnTertiary,
+    warningContainer = DarkAmberTertiaryContainer,
+    onWarningContainer = DarkAmberOnTertiaryContainer,
+    borderSubtle = PlumDarkBorder,
+    cardElevated = Color(0xFF241D33),
+    inputResting = PlumDarkInputRest,
+    inputFocused = PlumDarkCard,
+    dockBackground = PlumDarkDockBg,
+    dockActivePill = Color(0xFF332948)
 )
 
 val LocalNexusSemanticColors = staticCompositionLocalOf { CeramicLightSemantic }
@@ -480,6 +617,222 @@ private val TerraDarkColorScheme = darkColorScheme(
     outlineVariant = TerraDarkBorder
 )
 
+private val GoldLightColorScheme = lightColorScheme(
+    primary = GoldLightPrimary,
+    onPrimary = GoldLightOnPrimary,
+    primaryContainer = GoldLightPrimaryContainer,
+    onPrimaryContainer = GoldLightOnPrimaryContainer,
+    secondary = GoldLightSecondary,
+    onSecondary = GoldLightOnSecondary,
+    secondaryContainer = GoldLightSecondary,
+    onSecondaryContainer = GoldLightOnSecondary,
+    tertiary = CeramicLightWarning,
+    onTertiary = Color.White,
+    tertiaryContainer = CeramicLightWarningContainer,
+    onTertiaryContainer = CeramicLightOnWarningContainer,
+    error = CrimsonError,
+    onError = CrimsonOnError,
+    errorContainer = CrimsonErrorContainer,
+    onErrorContainer = CrimsonOnErrorContainer,
+    background = GoldLightBackground,
+    onBackground = GoldLightForeground,
+    surface = GoldLightCard,
+    onSurface = GoldLightForeground,
+    surfaceVariant = GoldLightInputRest,
+    onSurfaceVariant = GoldLightMutedForeground,
+    outline = GoldLightOutline,
+    outlineVariant = GoldLightBorder
+)
+
+private val GoldDarkColorScheme = darkColorScheme(
+    primary = GoldDarkPrimary,
+    onPrimary = GoldDarkOnPrimary,
+    primaryContainer = GoldDarkPrimaryContainer,
+    onPrimaryContainer = GoldDarkOnPrimaryContainer,
+    secondary = GoldDarkSecondary,
+    onSecondary = GoldDarkOnSecondary,
+    secondaryContainer = GoldDarkSecondary,
+    onSecondaryContainer = GoldDarkOnSecondary,
+    tertiary = CeramicDarkWarning,
+    onTertiary = Color(0xFF3A2200),
+    tertiaryContainer = CeramicDarkWarningContainer,
+    onTertiaryContainer = CeramicDarkOnWarningContainer,
+    error = DarkCrimsonError,
+    onError = DarkCrimsonOnError,
+    errorContainer = DarkCrimsonErrorContainer,
+    onErrorContainer = DarkCrimsonOnErrorContainer,
+    background = GoldDarkBackground,
+    onBackground = GoldDarkForeground,
+    surface = GoldDarkCard,
+    onSurface = GoldDarkForeground,
+    surfaceVariant = GoldDarkInputRest,
+    onSurfaceVariant = GoldDarkMutedForeground,
+    outline = GoldDarkOutline,
+    outlineVariant = GoldDarkBorder
+)
+
+private val RoseLightColorScheme = lightColorScheme(
+    primary = RoseLightPrimary,
+    onPrimary = RoseLightOnPrimary,
+    primaryContainer = RoseLightPrimaryContainer,
+    onPrimaryContainer = RoseLightOnPrimaryContainer,
+    secondary = RoseLightSecondary,
+    onSecondary = RoseLightOnSecondary,
+    secondaryContainer = RoseLightSecondary,
+    onSecondaryContainer = RoseLightOnSecondary,
+    tertiary = CeramicLightWarning,
+    onTertiary = Color.White,
+    tertiaryContainer = CeramicLightWarningContainer,
+    onTertiaryContainer = CeramicLightOnWarningContainer,
+    error = CrimsonError,
+    onError = CrimsonOnError,
+    errorContainer = CrimsonErrorContainer,
+    onErrorContainer = CrimsonOnErrorContainer,
+    background = RoseLightBackground,
+    onBackground = RoseLightForeground,
+    surface = RoseLightCard,
+    onSurface = RoseLightForeground,
+    surfaceVariant = RoseLightInputRest,
+    onSurfaceVariant = RoseLightMutedForeground,
+    outline = RoseLightOutline,
+    outlineVariant = RoseLightBorder
+)
+
+private val RoseDarkColorScheme = darkColorScheme(
+    primary = RoseDarkPrimary,
+    onPrimary = RoseDarkOnPrimary,
+    primaryContainer = RoseDarkPrimaryContainer,
+    onPrimaryContainer = RoseDarkOnPrimaryContainer,
+    secondary = RoseDarkSecondary,
+    onSecondary = RoseDarkOnSecondary,
+    secondaryContainer = RoseDarkSecondary,
+    onSecondaryContainer = RoseDarkOnSecondary,
+    tertiary = CeramicDarkWarning,
+    onTertiary = Color(0xFF3A2200),
+    tertiaryContainer = CeramicDarkWarningContainer,
+    onTertiaryContainer = CeramicDarkOnWarningContainer,
+    error = DarkCrimsonError,
+    onError = DarkCrimsonOnError,
+    errorContainer = DarkCrimsonErrorContainer,
+    onErrorContainer = DarkCrimsonOnErrorContainer,
+    background = RoseDarkBackground,
+    onBackground = RoseDarkForeground,
+    surface = RoseDarkCard,
+    onSurface = RoseDarkForeground,
+    surfaceVariant = RoseDarkInputRest,
+    onSurfaceVariant = RoseDarkMutedForeground,
+    outline = RoseDarkOutline,
+    outlineVariant = RoseDarkBorder
+)
+
+private val MatchaLightColorScheme = lightColorScheme(
+    primary = MatchaLightPrimary,
+    onPrimary = MatchaLightOnPrimary,
+    primaryContainer = MatchaLightPrimaryContainer,
+    onPrimaryContainer = MatchaLightOnPrimaryContainer,
+    secondary = MatchaLightSecondary,
+    onSecondary = MatchaLightOnSecondary,
+    secondaryContainer = MatchaLightSecondary,
+    onSecondaryContainer = MatchaLightOnSecondary,
+    tertiary = AmberTertiary,
+    onTertiary = AmberOnTertiary,
+    tertiaryContainer = AmberTertiaryContainer,
+    onTertiaryContainer = AmberOnTertiaryContainer,
+    error = CrimsonError,
+    onError = CrimsonOnError,
+    errorContainer = CrimsonErrorContainer,
+    onErrorContainer = CrimsonOnErrorContainer,
+    background = MatchaLightBackground,
+    onBackground = MatchaLightForeground,
+    surface = MatchaLightCard,
+    onSurface = MatchaLightForeground,
+    surfaceVariant = MatchaLightInputRest,
+    onSurfaceVariant = MatchaLightMutedForeground,
+    outline = MatchaLightOutline,
+    outlineVariant = MatchaLightBorder
+)
+
+private val MatchaDarkColorScheme = darkColorScheme(
+    primary = MatchaDarkPrimary,
+    onPrimary = MatchaDarkOnPrimary,
+    primaryContainer = MatchaDarkPrimaryContainer,
+    onPrimaryContainer = MatchaDarkOnPrimaryContainer,
+    secondary = MatchaDarkSecondary,
+    onSecondary = MatchaDarkOnSecondary,
+    secondaryContainer = MatchaDarkSecondary,
+    onSecondaryContainer = MatchaDarkOnSecondary,
+    tertiary = DarkAmberTertiary,
+    onTertiary = DarkAmberOnTertiary,
+    tertiaryContainer = DarkAmberTertiaryContainer,
+    onTertiaryContainer = DarkAmberOnTertiaryContainer,
+    error = DarkCrimsonError,
+    onError = DarkCrimsonOnError,
+    errorContainer = DarkCrimsonErrorContainer,
+    onErrorContainer = DarkCrimsonOnErrorContainer,
+    background = MatchaDarkBackground,
+    onBackground = MatchaDarkForeground,
+    surface = MatchaDarkCard,
+    onSurface = MatchaDarkForeground,
+    surfaceVariant = MatchaDarkInputRest,
+    onSurfaceVariant = MatchaDarkMutedForeground,
+    outline = MatchaDarkOutline,
+    outlineVariant = MatchaDarkBorder
+)
+
+private val PlumLightColorScheme = lightColorScheme(
+    primary = PlumLightPrimary,
+    onPrimary = PlumLightOnPrimary,
+    primaryContainer = PlumLightPrimaryContainer,
+    onPrimaryContainer = PlumLightOnPrimaryContainer,
+    secondary = PlumLightSecondary,
+    onSecondary = PlumLightOnSecondary,
+    secondaryContainer = PlumLightSecondary,
+    onSecondaryContainer = PlumLightOnSecondary,
+    tertiary = AmberTertiary,
+    onTertiary = AmberOnTertiary,
+    tertiaryContainer = AmberTertiaryContainer,
+    onTertiaryContainer = AmberOnTertiaryContainer,
+    error = CrimsonError,
+    onError = CrimsonOnError,
+    errorContainer = CrimsonErrorContainer,
+    onErrorContainer = CrimsonOnErrorContainer,
+    background = PlumLightBackground,
+    onBackground = PlumLightForeground,
+    surface = PlumLightCard,
+    onSurface = PlumLightForeground,
+    surfaceVariant = PlumLightInputRest,
+    onSurfaceVariant = PlumLightMutedForeground,
+    outline = PlumLightOutline,
+    outlineVariant = PlumLightBorder
+)
+
+private val PlumDarkColorScheme = darkColorScheme(
+    primary = PlumDarkPrimary,
+    onPrimary = PlumDarkOnPrimary,
+    primaryContainer = PlumDarkPrimaryContainer,
+    onPrimaryContainer = PlumDarkOnPrimaryContainer,
+    secondary = PlumDarkSecondary,
+    onSecondary = PlumDarkOnSecondary,
+    secondaryContainer = PlumDarkSecondary,
+    onSecondaryContainer = PlumDarkOnSecondary,
+    tertiary = DarkAmberTertiary,
+    onTertiary = DarkAmberOnTertiary,
+    tertiaryContainer = DarkAmberTertiaryContainer,
+    onTertiaryContainer = DarkAmberOnTertiaryContainer,
+    error = DarkCrimsonError,
+    onError = DarkCrimsonOnError,
+    errorContainer = DarkCrimsonErrorContainer,
+    onErrorContainer = DarkCrimsonOnErrorContainer,
+    background = PlumDarkBackground,
+    onBackground = PlumDarkForeground,
+    surface = PlumDarkCard,
+    onSurface = PlumDarkForeground,
+    surfaceVariant = PlumDarkInputRest,
+    onSurfaceVariant = PlumDarkMutedForeground,
+    outline = PlumDarkOutline,
+    outlineVariant = PlumDarkBorder
+)
+
 val RetailCoreShapes = Shapes(
     extraSmall = RoundedCornerShape(8.dp),
     small = RoundedCornerShape(12.dp),
@@ -499,6 +852,10 @@ fun colorSchemeFor(
         ThemePalette.EMERALD_COMMERCE -> if (darkTheme) EmeraldDarkColorScheme else EmeraldLightColorScheme
         ThemePalette.OCEAN_COBALT -> if (darkTheme) OceanDarkColorScheme else OceanLightColorScheme
         ThemePalette.SUNSET_TERRACOTTA -> if (darkTheme) TerraDarkColorScheme else TerraLightColorScheme
+        ThemePalette.MIDNIGHT_GOLD -> if (darkTheme) GoldDarkColorScheme else GoldLightColorScheme
+        ThemePalette.SAKURA_ROSE -> if (darkTheme) RoseDarkColorScheme else RoseLightColorScheme
+        ThemePalette.MATCHA_SAGE -> if (darkTheme) MatchaDarkColorScheme else MatchaLightColorScheme
+        ThemePalette.CYBER_PLUM -> if (darkTheme) PlumDarkColorScheme else PlumLightColorScheme
     }
     if (!darkTheme || !oledDark) return base
     return base.copy(
@@ -520,6 +877,10 @@ fun semanticColorsFor(
         ThemePalette.EMERALD_COMMERCE -> if (darkTheme) EmeraldDarkSemantic else EmeraldLightSemantic
         ThemePalette.OCEAN_COBALT -> if (darkTheme) OceanDarkSemantic else OceanLightSemantic
         ThemePalette.SUNSET_TERRACOTTA -> if (darkTheme) TerraDarkSemantic else TerraLightSemantic
+        ThemePalette.MIDNIGHT_GOLD -> if (darkTheme) GoldDarkSemantic else GoldLightSemantic
+        ThemePalette.SAKURA_ROSE -> if (darkTheme) RoseDarkSemantic else RoseLightSemantic
+        ThemePalette.MATCHA_SAGE -> if (darkTheme) MatchaDarkSemantic else MatchaLightSemantic
+        ThemePalette.CYBER_PLUM -> if (darkTheme) PlumDarkSemantic else PlumLightSemantic
     }
     if (!darkTheme || !oledDark) return base
     return base.copy(
@@ -539,8 +900,12 @@ fun RetailCoreTheme(
     oledDark: Boolean = false,
     content: @Composable () -> Unit
 ) {
-    val colorScheme = colorSchemeFor(darkTheme = darkTheme, palette = palette, oledDark = oledDark)
-    val semantics = semanticColorsFor(darkTheme = darkTheme, palette = palette, oledDark = oledDark)
+    val colorScheme = remember(darkTheme, palette, oledDark) {
+        colorSchemeFor(darkTheme = darkTheme, palette = palette, oledDark = oledDark)
+    }
+    val semantics = remember(darkTheme, palette, oledDark) {
+        semanticColorsFor(darkTheme = darkTheme, palette = palette, oledDark = oledDark)
+    }
     CompositionLocalProvider(
         LocalNexusSemanticColors provides semantics,
         LocalNexusThemePalette provides palette

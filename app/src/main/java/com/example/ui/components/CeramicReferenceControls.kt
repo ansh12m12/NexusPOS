@@ -39,6 +39,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -123,13 +124,11 @@ fun ThemeSwatchCarousel(
     modifier: Modifier = Modifier
 ) {
     val haptic = LocalHapticFeedback.current
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .horizontalScroll(rememberScrollState()),
+    LazyRow(
+        modifier = modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        ThemePalette.entries.forEach { palette ->
+        items(ThemePalette.entries, key = { it.name }) { palette ->
             val previewScheme = remember(palette, darkTheme, oledDark) {
                 colorSchemeFor(darkTheme = darkTheme, palette = palette, oledDark = oledDark)
             }

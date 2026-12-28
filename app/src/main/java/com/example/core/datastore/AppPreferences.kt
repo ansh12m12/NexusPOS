@@ -32,7 +32,11 @@ enum class ThemePalette(val label: String, val tagline: String) {
     INDIGO_SLATE("Indigo", "Crisp modern retail"),
     EMERALD_COMMERCE("Emerald", "Classic ledger green"),
     OCEAN_COBALT("Cobalt", "Cool pharmacy & tech"),
-    SUNSET_TERRACOTTA("Terracotta", "Warm cafe & dining");
+    SUNSET_TERRACOTTA("Terracotta", "Warm cafe & dining"),
+    MIDNIGHT_GOLD("Gilded", "Luxury salon & jewelry"),
+    SAKURA_ROSE("Rose", "Beauty, florist & gifts"),
+    MATCHA_SAGE("Matcha", "Organic tea & wellness"),
+    CYBER_PLUM("Plum", "Boutique, studio & bar");
 
     companion object {
         fun fromRaw(raw: String?): ThemePalette =

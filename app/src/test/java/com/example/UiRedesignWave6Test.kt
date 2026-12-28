@@ -51,17 +51,29 @@ class UiRedesignWave6Test {
     val composeRule = createComposeRule()
 
     @Test
-    fun allFiveThemes_supportLightDarkAndOled_withWarmCeramicDefault() {
-        assertEquals(5, ThemePalette.entries.size)
+    fun allNineThemes_supportLightDarkAndOled_withWarmCeramicDefault() {
+        assertEquals(9, ThemePalette.entries.size)
         assertEquals(ThemePalette.WARM_CERAMIC, ThemePalette.fromRaw(null))
         assertEquals(ThemePalette.WARM_CERAMIC, ThemePalette.fromRaw("UNKNOWN_OLD"))
+        assertTrue(
+            ThemePalette.entries.containsAll(
+                listOf(
+                    ThemePalette.MIDNIGHT_GOLD,
+                    ThemePalette.SAKURA_ROSE,
+                    ThemePalette.MATCHA_SAGE,
+                    ThemePalette.CYBER_PLUM
+                )
+            )
+        )
 
         val lightPrimaries = mutableSetOf<Color>()
+        val darkPrimaries = mutableSetOf<Color>()
         ThemePalette.entries.forEach { palette ->
             val light = colorSchemeFor(darkTheme = false, palette = palette, oledDark = false)
             val dark = colorSchemeFor(darkTheme = true, palette = palette, oledDark = false)
             val oled = colorSchemeFor(darkTheme = true, palette = palette, oledDark = true)
             lightPrimaries.add(light.primary)
+            darkPrimaries.add(dark.primary)
 
             assertNotEquals(light.background, dark.background)
             assertEquals(Color.Black, oled.background)
@@ -71,11 +83,12 @@ class UiRedesignWave6Test {
             assertNotEquals(lightSem.dockBackground, darkSem.dockBackground)
             assertEquals(lightSem.paperBackground, darkSem.paperBackground)
         }
-        assertTrue("Each theme palette should have a distinct light primary color", lightPrimaries.size == 5)
+        assertEquals("Each theme palette should have a distinct light primary color", 9, lightPrimaries.size)
+        assertEquals("Each theme palette should have a distinct dark primary color", 9, darkPrimaries.size)
     }
 
     @Test
-    fun appPreferences_persistsAllFiveThemePalettes() = runBlocking {
+    fun appPreferences_persistsAllNineThemePalettes() = runBlocking {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val prefs = AppPreferences(context)
         ThemePalette.entries.forEach { palette ->

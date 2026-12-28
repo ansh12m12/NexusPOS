@@ -81,6 +81,7 @@ import androidx.compose.ui.unit.sp
 import com.example.ui.theme.LocalNexusSemanticColors
 
 val NexusControlShape = RoundedCornerShape(14.dp)
+private val NON_ALNUM_TAG_REGEX = Regex("[^a-z0-9]+")
 
 /**
  * Flagship styled text input with unified rounded corners, subtle tonal background,
@@ -201,7 +202,7 @@ fun NexusTextField(
                             },
                             modifier = Modifier
                                 .size(48.dp)
-                                .testTag("info_${infoTitle.lowercase().replace(Regex("[^a-z0-9]+"), "_")}")
+                                .testTag("info_${infoTitle.lowercase().replace(NON_ALNUM_TAG_REGEX, "_")}")
                         ) {
                             Icon(
                                 imageVector = Icons.Outlined.Info,
