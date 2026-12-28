@@ -398,7 +398,10 @@ class PosSpeedVariantsWeightTest {
             }
             assertEquals("Zero Stock Mug", savedProduct.name)
             assertEquals(0.0, savedProduct.stockQty, 0.0001)
-            assertEquals(savedProduct.id, db.productDao().getById(savedProduct.id)?.id)
+            val persistedProduct = kotlinx.coroutines.runBlocking {
+                db.productDao().getById(savedProduct.id)
+            }
+            assertEquals(savedProduct.id, persistedProduct?.id)
             val org = kotlinx.coroutines.runBlocking { db.organisationDao().getById(orgId)!! }
             val branch = kotlinx.coroutines.runBlocking { db.branchDao().getById(brId)!! }
             val posVm = PosViewModel(posRepo, invRepo, custRepo, orgId)
