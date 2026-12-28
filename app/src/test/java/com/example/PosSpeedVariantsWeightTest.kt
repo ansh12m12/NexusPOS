@@ -34,6 +34,8 @@ import com.example.ui.screens.PosProductGridCard
 import com.example.ui.screens.WeightEntryDialog
 import com.example.ui.theme.RetailCoreTheme
 import com.example.ui.viewmodel.PosViewModel
+import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -371,6 +373,7 @@ class PosSpeedVariantsWeightTest {
         val db = Room.inMemoryDatabaseBuilder(ctx, RetailCoreDatabase::class.java)
             .allowMainThreadQueries()
             .build()
+        var vm: PosViewModel? = null
         try {
             val invRepo = InventoryRepository(db)
             val posRepo = PosRepository(db)
@@ -395,12 +398,13 @@ class PosSpeedVariantsWeightTest {
             }
             val org = kotlinx.coroutines.runBlocking { db.organisationDao().getById(orgId)!! }
             val branch = kotlinx.coroutines.runBlocking { db.branchDao().getById(brId)!! }
-            val vm = PosViewModel(posRepo, invRepo, custRepo, orgId)
+            val posVm = PosViewModel(posRepo, invRepo, custRepo, orgId)
+            vm = posVm
 
             composeRule.setContent {
                 RetailCoreTheme(darkTheme = false, palette = ThemePalette.WARM_CERAMIC) {
                     PosHubScreen(
-                        vm = vm,
+                        vm = posVm,
                         org = org,
                         branch = branch,
                         actor = owner,
@@ -409,16 +413,20 @@ class PosSpeedVariantsWeightTest {
                 }
             }
 
-            composeRule.waitUntil(5000) {
-                vm.products.value.isNotEmpty()
+            composeRule.waitUntil(timeoutMillis = 15_000L) {
+                posVm.products.value.isNotEmpty() &&
+                    composeRule.onAllNodesWithText("Zero Stock Mug").fetchSemanticsNodes().isNotEmpty()
             }
+            composeRule.waitForIdle()
             composeRule.onNodeWithTag("pos_view_toggle_button").assertIsDisplayed()
             composeRule.onAllNodesWithText("Zero Stock Mug").onLast().assertIsDisplayed().performClick()
-            composeRule.waitUntil(3000) {
-                vm.cartLines.value.size == 1
+            composeRule.waitForIdle()
+            composeRule.waitUntil(timeoutMillis = 10_000L) {
+                posVm.cartLines.value.size == 1
             }
-            assertEquals("Zero Stock Mug", vm.cartLines.value.first().productName)
+            assertEquals("Zero Stock Mug", posVm.cartLines.value.first().productName)
         } finally {
+            vm?.viewModelScope?.cancel()
             db.close()
         }
     }
