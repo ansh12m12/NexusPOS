@@ -383,7 +383,7 @@ class PosSpeedVariantsWeightTest {
             val owner = runCatching {
                 kotlinx.coroutines.runBlocking { seedOrgBranchActor(db, orgId, brId) }
             }.getOrThrow()
-            kotlinx.coroutines.runBlocking {
+            val savedProduct = kotlinx.coroutines.runBlocking {
                 invRepo.saveProduct(
                     orgId, brId, owner,
                     ProductInput(
@@ -396,6 +396,9 @@ class PosSpeedVariantsWeightTest {
                     )
                 ).getOrThrow()
             }
+            assertEquals("Zero Stock Mug", savedProduct.name)
+            assertEquals(0.0, savedProduct.stockQty, 0.0001)
+            assertEquals(savedProduct.id, db.productDao().getById(savedProduct.id)?.id)
             val org = kotlinx.coroutines.runBlocking { db.organisationDao().getById(orgId)!! }
             val branch = kotlinx.coroutines.runBlocking { db.branchDao().getById(brId)!! }
             val posVm = PosViewModel(posRepo, invRepo, custRepo, orgId)
@@ -413,11 +416,14 @@ class PosSpeedVariantsWeightTest {
                 }
             }
 
+            composeRule.runOnIdle {}
             composeRule.waitUntil(timeoutMillis = 15_000L) {
-                posVm.products.value.isNotEmpty() &&
-                    composeRule.onAllNodesWithText("Zero Stock Mug").fetchSemanticsNodes().isNotEmpty()
+                posVm.products.value.any { it.id == savedProduct.id }
             }
             composeRule.waitForIdle()
+            composeRule.waitUntil(timeoutMillis = 15_000L) {
+                composeRule.onAllNodesWithText("Zero Stock Mug").fetchSemanticsNodes().isNotEmpty()
+            }
             composeRule.onNodeWithTag("pos_view_toggle_button").assertIsDisplayed()
             composeRule.onAllNodesWithText("Zero Stock Mug").onLast().assertIsDisplayed().performClick()
             composeRule.waitForIdle()
