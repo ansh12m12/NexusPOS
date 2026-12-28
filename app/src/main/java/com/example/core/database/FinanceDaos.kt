@@ -67,6 +67,12 @@ interface ExpenseDao {
     @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insert(expense: ExpenseEntity)
 
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertIgnore(expense: ExpenseEntity): Long
+
+    @Query("SELECT * FROM expenses WHERE org_id = :orgId ORDER BY created_at_ms ASC")
+    suspend fun getAllForSync(orgId: String): List<ExpenseEntity>
+
     @Query("DELETE FROM expenses WHERE id = :id")
     suspend fun deleteById(id: String)
 }

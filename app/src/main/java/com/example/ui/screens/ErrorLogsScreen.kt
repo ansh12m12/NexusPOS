@@ -69,7 +69,7 @@ import com.example.core.diagnostics.ErrorLogEntry
 import com.example.core.diagnostics.ErrorSeverity
 import com.example.ui.theme.LocalNexusSemanticColors
 import com.example.ui.theme.TabularNumberStyle
-import java.text.SimpleDateFormat
+import com.example.core.util.NexusFormatters
 import java.util.Date
 import java.util.Locale
 
@@ -352,7 +352,7 @@ private fun ErrorLogItemCard(
 ) {
     val semantics = LocalNexusSemanticColors.current
     var expanded by remember { mutableStateOf(false) }
-    val fmt = remember { SimpleDateFormat("dd MMM, hh:mm:ss a", Locale.getDefault()) }
+
 
     val (badgeBg, badgeFg) = when (entry.severity) {
         ErrorSeverity.FATAL -> MaterialTheme.colorScheme.errorContainer to MaterialTheme.colorScheme.error
@@ -395,7 +395,7 @@ private fun ErrorLogItemCard(
                     )
                 }
                 Text(
-                    text = fmt.format(Date(entry.timestampMs)),
+                    text = NexusFormatters.formatTimeSeconds(entry.timestampMs),
                     style = MaterialTheme.typography.labelSmall.merge(TabularNumberStyle),
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )

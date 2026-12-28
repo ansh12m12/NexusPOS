@@ -32,7 +32,8 @@ data class ItemSplitResult(
  */
 object BillSplitCalculator {
 
-    private fun toMinor(amount: Double): Long = (amount.coerceAtLeast(0.0) * 100.0).roundToLong()
+    private fun toMinor(amount: Double): Long =
+        if (!amount.isFinite() || amount <= 0.0) 0L else (amount * 100.0).roundToLong()
     private fun fromMinor(minor: Long): Double = minor / 100.0
 
     /**
@@ -66,13 +67,15 @@ object BillSplitCalculator {
         var assignedRaw = 0.0
         var unassignedRaw = 0.0
 
-        val lineSum = lines.sumOf { it.lineTotal }.coerceAtLeast(0.0)
+        val safeGrand = if (effectiveGrandTotal.isFinite() && effectiveGrandTotal > 0.0) effectiveGrandTotal else 0.0
+        val lineSum = lines.sumOf { if (it.lineTotal.isFinite() && it.lineTotal > 0.0) it.lineTotal else 0.0 }
         val scale = if (lineSum > 0.0001) {
-            (effectiveGrandTotal.coerceAtLeast(0.0) / lineSum).coerceIn(0.0, 1.0)
+            (safeGrand / lineSum).coerceIn(0.0, 1.0)
         } else 1.0
 
         for (line in lines) {
-            val lineShare = line.lineTotal * scale
+            val safeLine = if (line.lineTotal.isFinite() && line.lineTotal > 0.0) line.lineTotal else 0.0
+            val lineShare = safeLine * scale
             val guestIdx = assignments[line.source.productId]
             if (guestIdx != null && guestIdx in 1..count) {
                 rawBuckets[guestIdx - 1] += lineShare
@@ -138,7 +141,7 @@ object BillSplitCalculator {
         val nonZero = shares.filter { it.amount > 0.009 }
         if (nonZero.isEmpty()) return ""
         val parts = nonZero.joinToString(" · ") { s ->
-            "G${s.guestIndex} $currencySymbol${String.format(Locale.US, "%.2f", s.amount)} ${s.method.uppercase()}"
+            "G${s.guestIndex} ${com.example.core.util.NexusFormatters.formatMoney(currencySymbol, s.amount)} ${s.method.uppercase()}"
         }
         return "Split (${mode.label} ×${nonZero.size}): $parts"
     }
@@ -148,7 +151,7 @@ object BillSplitCalculator {
      * so cashiers can tap a customer's note in one click.
      */
     fun suggestCashTenders(total: Double): List<Double> {
-        if (total <= 0.0) return emptyList()
+        if (!total.isFinite() || total <= 0.0) return emptyList()
         val exactMinor = toMinor(total)
         val steps = listOf(10, 20, 50, 100, 200, 500, 1000, 2000)
         val results = linkedSetOf<Double>()

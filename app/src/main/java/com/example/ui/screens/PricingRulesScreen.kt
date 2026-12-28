@@ -81,7 +81,7 @@ import com.example.ui.components.NexusTextField
 import com.example.ui.theme.LocalNexusSemanticColors
 import com.example.ui.theme.MonoTabularStyle
 import com.example.ui.viewmodel.PricingRulesViewModel
-import java.text.SimpleDateFormat
+import com.example.core.util.NexusFormatters
 import java.util.Date
 import java.util.Locale
 
@@ -381,7 +381,7 @@ private fun PricingRuleCard(
         "Expired" -> MaterialTheme.colorScheme.errorContainer to MaterialTheme.colorScheme.onErrorContainer
         else -> MaterialTheme.colorScheme.surfaceVariant to MaterialTheme.colorScheme.onSurfaceVariant
     }
-    val dateFmt = remember { SimpleDateFormat("dd MMM", Locale.getDefault()) }
+
     val effectLabel = when (PricingRuleType.fromRaw(rule.ruleType)) {
         PricingRuleType.PERCENT_OFF -> "${WeightUnitHelper.formatQty(rule.discountValue)}% OFF"
         PricingRuleType.FLAT_OFF -> "$currencySymbol${WeightUnitHelper.formatQty(rule.discountValue)} OFF"
@@ -485,8 +485,8 @@ private fun PricingRuleCard(
                 if (rule.minQty > 0.0) add("Min qty ${WeightUnitHelper.formatQty(rule.minQty)}")
                 if (rule.minAmount > 0.0) add("Min $currencySymbol${WeightUnitHelper.formatQty(rule.minAmount)}")
                 if (rule.validFromMs > 0L || rule.validToMs > 0L) {
-                    val from = if (rule.validFromMs > 0L) dateFmt.format(Date(rule.validFromMs)) else "Now"
-                    val to = if (rule.validToMs > 0L) dateFmt.format(Date(rule.validToMs)) else "∞"
+                    val from = if (rule.validFromMs > 0L) NexusFormatters.formatDateShort(rule.validFromMs) else "Now"
+                    val to = if (rule.validToMs > 0L) NexusFormatters.formatDateShort(rule.validToMs) else "∞"
                     add("$from – $to")
                 }
             }
@@ -573,7 +573,7 @@ private fun PricingRuleEditorDialog(
     var error by remember { mutableStateOf<String?>(null) }
 
     val dayMs = 86_400_000L
-    val dateFmt = remember { SimpleDateFormat("dd MMM yyyy", Locale.getDefault()) }
+
 
     FullPageFormScaffold(
         title = if (existing == null) "New Pricing Rule" else "Edit Pricing Rule",
@@ -858,8 +858,8 @@ private fun PricingRuleEditorDialog(
             icon = Icons.Rounded.Schedule,
             title = "Validity Window",
             subtitle = if (validFromMs == 0L && validToMs == 0L) "Always active (no date limit)" else {
-                val f = if (validFromMs > 0L) dateFmt.format(Date(validFromMs)) else "Now"
-                val t = if (validToMs > 0L) dateFmt.format(Date(validToMs)) else "No end"
+                val f = if (validFromMs > 0L) NexusFormatters.formatDateFull(validFromMs) else "Now"
+                val t = if (validToMs > 0L) NexusFormatters.formatDateFull(validToMs) else "No end"
                 "$f → $t"
             }
         ) {

@@ -138,24 +138,24 @@ object DocumentLifecycleController {
     ): List<String> {
         val errors = mutableListOf<String>()
         if (title.trim().length < 2) errors.add("Rule title must be at least 2 characters.")
-        if (minQty < 0.0) errors.add("Minimum quantity cannot be negative.")
-        if (minAmount < 0.0) errors.add("Minimum bill amount cannot be negative.")
+        if (!minQty.isFinite() || minQty < 0.0) errors.add("Minimum quantity cannot be negative or invalid.")
+        if (!minAmount.isFinite() || minAmount < 0.0) errors.add("Minimum bill amount cannot be negative or invalid.")
         if (validFromMs > 0L && validToMs > 0L && validToMs < validFromMs) {
             errors.add("End date must be on or after the start date.")
         }
         when (ruleType.uppercase()) {
-            "PERCENT_OFF" -> if (discountValue <= 0.0 || discountValue > 100.0) {
+            "PERCENT_OFF" -> if (!discountValue.isFinite() || discountValue <= 0.0 || discountValue > 100.0) {
                 errors.add("Discount percentage must be between 0.1% and 100%.")
             }
-            "FLAT_OFF" -> if (discountValue <= 0.0) {
+            "FLAT_OFF" -> if (!discountValue.isFinite() || discountValue <= 0.0) {
                 errors.add("Flat discount amount must be greater than zero.")
             }
-            "FIXED_RATE" -> if (discountValue < 0.0) {
-                errors.add("Fixed rate cannot be negative.")
+            "FIXED_RATE" -> if (!discountValue.isFinite() || discountValue < 0.0) {
+                errors.add("Fixed rate cannot be negative or invalid.")
             }
             "FREE_ITEM" -> {
                 if (freeProductId.isBlank()) errors.add("Select a free product to award.")
-                if (freeQty <= 0.0) errors.add("Free quantity must be greater than zero.")
+                if (!freeQty.isFinite() || freeQty <= 0.0) errors.add("Free quantity must be greater than zero.")
             }
         }
         return errors

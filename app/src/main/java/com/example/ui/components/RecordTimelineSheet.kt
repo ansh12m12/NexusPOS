@@ -59,7 +59,7 @@ import com.example.core.domain.StoreContext
 import com.example.ui.theme.LocalNexusSemanticColors
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
-import java.text.SimpleDateFormat
+import com.example.core.util.NexusFormatters
 import java.util.Date
 import java.util.Locale
 
@@ -90,8 +90,6 @@ fun RecordTimelineSheet(
     var draftType by remember { mutableStateOf(RecordActivityEntity.TYPE_NOTE) }
     var draftText by remember { mutableStateOf("") }
     var dueOffsetMs by remember { mutableLongStateOf(86_400_000L) } // default Tomorrow
-    val dateFmt = remember { SimpleDateFormat("dd MMM · hh:mm a", Locale.getDefault()) }
-    val dayFmt = remember { SimpleDateFormat("dd MMM", Locale.getDefault()) }
     val nowMs = System.currentTimeMillis()
 
     ModalBottomSheet(
@@ -286,7 +284,7 @@ fun RecordTimelineSheet(
                         .heightIn(max = 360.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    items(activities, key = { it.id }) { act ->
+                    items(activities, key = { it.id }, contentType = { it.activityType }) { act ->
                         val isFollowUp = act.activityType == RecordActivityEntity.TYPE_FOLLOW_UP
                         val isOverdue = isFollowUp && !act.isDone && act.dueAtMs > 0L && act.dueAtMs < nowMs
                         Surface(
@@ -352,13 +350,13 @@ fun RecordTimelineSheet(
                                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                                     ) {
                                         Text(
-                                            text = "${act.createdByName.ifBlank { "Staff" }} · ${dateFmt.format(Date(act.createdAtMs))}",
+                                            text = "${act.createdByName.ifBlank { "Staff" }} · ${NexusFormatters.formatDateDotTime(act.createdAtMs)}",
                                             style = MaterialTheme.typography.labelSmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
                                         if (isFollowUp && act.dueAtMs > 0L) {
                                             Text(
-                                                text = if (act.isDone) "Done" else if (isOverdue) "Overdue (${dayFmt.format(Date(act.dueAtMs))})" else "Due ${dayFmt.format(Date(act.dueAtMs))}",
+                                                text = if (act.isDone) "Done" else if (isOverdue) "Overdue (${NexusFormatters.formatDateShort(act.dueAtMs)})" else "Due ${NexusFormatters.formatDateShort(act.dueAtMs)}",
                                                 style = MaterialTheme.typography.labelSmall,
                                                 fontWeight = FontWeight.SemiBold,
                                                 color = if (act.isDone) semantics.success else if (isOverdue) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
@@ -368,7 +366,7 @@ fun RecordTimelineSheet(
                                 }
                                 IconButton(
                                     onClick = {
-                                        scope.launch { activityRepo.deleteActivity(act.id) }
+                                        scope.launch { activityRepo.deleteActivity(act.id, expectedOrgId = storeContext.orgId) }
                                     },
                                     modifier = Modifier.testTag("timeline_delete_${act.id}")
                                 ) {
@@ -406,7 +404,6 @@ fun OpenFollowUpsQueueSheet(
     val semantics = LocalNexusSemanticColors.current
     val itemsFlow = remember(orgId) { activityRepo.observeOpenFollowUps(orgId) }
     val items by itemsFlow.collectAsStateWithLifecycle(initialValue = emptyList())
-    val dayFmt = remember { SimpleDateFormat("dd MMM", Locale.getDefault()) }
     val nowMs = System.currentTimeMillis()
 
     ModalBottomSheet(
@@ -493,7 +490,7 @@ fun OpenFollowUpsQueueSheet(
                         .heightIn(max = 420.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    items(items, key = { it.id }) { act ->
+                    items(items, key = { it.id }, contentType = { "follow_up_row" }) { act ->
                         val isOverdue = act.dueAtMs > 0L && act.dueAtMs < nowMs
                         val entityLabel = when (act.entityType) {
                             RecordActivityEntity.ENTITY_CUSTOMER -> "Customer"
@@ -550,7 +547,7 @@ fun OpenFollowUpsQueueSheet(
                                         )
                                         if (act.dueAtMs > 0L) {
                                             Text(
-                                                text = if (isOverdue) "Overdue (${dayFmt.format(Date(act.dueAtMs))})" else "Due ${dayFmt.format(Date(act.dueAtMs))}",
+                                                text = if (isOverdue) "Overdue (${NexusFormatters.formatDateShort(act.dueAtMs)})" else "Due ${NexusFormatters.formatDateShort(act.dueAtMs)}",
                                                 style = MaterialTheme.typography.labelSmall,
                                                 fontWeight = FontWeight.SemiBold,
                                                 color = if (isOverdue) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
@@ -560,7 +557,7 @@ fun OpenFollowUpsQueueSheet(
                                 }
                                 IconButton(
                                     onClick = {
-                                        scope.launch { activityRepo.deleteActivity(act.id) }
+                                        scope.launch { activityRepo.deleteActivity(act.id, expectedOrgId = orgId) }
                                     },
                                     modifier = Modifier.testTag("queue_delete_${act.id}")
                                 ) {

@@ -52,10 +52,12 @@ import androidx.compose.material.icons.rounded.Phone
 import androidx.compose.material.icons.rounded.QrCode2
 import androidx.compose.material.icons.rounded.ReceiptLong
 import androidx.compose.material.icons.rounded.Save
+import androidx.compose.material.icons.rounded.Pin
 import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material.icons.rounded.Storefront
 import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilterChip
@@ -66,6 +68,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -80,6 +83,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
@@ -117,12 +121,14 @@ fun SettingsScreen(
     themePalette: ThemePalette = ThemePalette.WARM_CERAMIC,
     oledTrueBlack: Boolean = false,
     scanBeepEnabled: Boolean = true,
+    thermalPaperWidthChars: Int = 32,
     dockItems: List<String> = DockFunctionId.DEFAULT_ORDER,
     language: AppLanguage,
     onThemeChange: (ThemeMode) -> Unit,
     onPaletteChange: (ThemePalette) -> Unit = {},
     onOledTrueBlackChange: (Boolean) -> Unit = {},
     onScanBeepChange: (Boolean) -> Unit = {},
+    onThermalPaperWidthChange: (Int) -> Unit = {},
     onDockItemsChange: (List<String>) -> Unit = {},
     onResetDockItems: () -> Unit = {},
     onSave: (
@@ -139,6 +145,7 @@ fun SettingsScreen(
     onSaveAutomationSettings: (AutomationSettings) -> Unit = {},
     pinLockEnabled: Boolean = true,
     onTogglePinLock: (Boolean) -> Unit = {},
+    onUpdateOwnerPin: (newPin: String, enableLockAfterSave: Boolean) -> Unit = { _, _ -> },
     businessCount: Int = 1,
     onOpenBusinessSwitcher: () -> Unit = {},
     onOpenEditBusiness: () -> Unit = {},
@@ -274,12 +281,16 @@ fun SettingsScreen(
                         org = org,
                         role = role,
                         canEdit = canEdit,
+                        ownerHasPin = employee.pinHash.isNotBlank(),
                         language = language,
                         automationSettings = automationSettings,
                         featureFlags = featureFlags,
                         pinLockEnabled = pinLockEnabled,
+                        thermalPaperWidthChars = thermalPaperWidthChars,
+                        onThermalPaperWidthChange = onThermalPaperWidthChange,
                         businessCount = businessCount,
                         onTogglePinLock = onTogglePinLock,
+                        onUpdateOwnerPin = onUpdateOwnerPin,
                         onSave = onSave,
                         onSaveAutomationSettings = onSaveAutomationSettings,
                         onOpenFeatures = onOpenFeatures,
@@ -301,12 +312,16 @@ private fun StoreSettingsTab(
     org: OrganisationEntity,
     role: EmployeeRole,
     canEdit: Boolean,
+    ownerHasPin: Boolean,
     language: AppLanguage,
     automationSettings: AutomationSettings,
     featureFlags: FeatureFlags,
     pinLockEnabled: Boolean,
+    thermalPaperWidthChars: Int,
+    onThermalPaperWidthChange: (Int) -> Unit,
     businessCount: Int,
     onTogglePinLock: (Boolean) -> Unit,
+    onUpdateOwnerPin: (newPin: String, enableLockAfterSave: Boolean) -> Unit,
     onSave: (String, String, String, String, String, String, Boolean, AppLanguage) -> Unit,
     onSaveAutomationSettings: (AutomationSettings) -> Unit,
     onOpenFeatures: () -> Unit,
@@ -335,6 +350,8 @@ private fun StoreSettingsTab(
         mutableStateOf(automationSettings.upiPayeeName.ifBlank { org.businessName })
     }
     var showAutomationDetails by remember { mutableStateOf(false) }
+    var showPinDialog by remember { mutableStateOf(false) }
+    var enableLockOnPinSave by remember { mutableStateOf(false) }
 
     val upiInvalid = upiVpa.isNotBlank() && !UpiLinkBuilder.isValidVpa(upiVpa)
     val currencySymbol = remember(currencyCode) {
@@ -478,20 +495,41 @@ private fun StoreSettingsTab(
         // 3. Counter Security & Modes
         FormSectionCard(
             icon = Icons.Rounded.Security,
-            title = "Counter Security & Modes",
-            subtitle = "Staff PIN prompt and pharmacy batch/expiry compliance"
+            title = "App Lock & Modes",
+            subtitle = "Optional staff PIN lock and pharmacy batch compliance"
         ) {
             SettingsSwitchRow(
-                title = "Counter PIN Lock",
-                description = if (pinLockEnabled) {
-                    "Requires a 4–6 digit staff PIN when opening or locking the app."
-                } else {
-                    "Turned off. App opens directly to the owner workspace."
+                title = "App Lock (Staff PIN)",
+                description = when {
+                    pinLockEnabled -> "Requires a 4–6 digit PIN when opening or locking the app."
+                    ownerHasPin -> "Turned off. App opens directly to your workspace."
+                    else -> "Turned off. Toggle on to create a PIN and lock the app."
                 },
                 checked = pinLockEnabled,
-                onCheckedChange = onTogglePinLock,
+                onCheckedChange = { enable ->
+                    if (enable && !ownerHasPin) {
+                        enableLockOnPinSave = true
+                        showPinDialog = true
+                    } else {
+                        onTogglePinLock(enable)
+                    }
+                },
                 switchTestTag = "settings_pin_lock_switch"
             )
+            OutlinedButton(
+                onClick = {
+                    enableLockOnPinSave = false
+                    showPinDialog = true
+                },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
+                    .testTag("settings_set_pin_button")
+            ) {
+                Icon(Icons.Rounded.Pin, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(8.dp))
+                Text(if (ownerHasPin) "Change App Lock PIN" else "Create App Lock PIN")
+            }
             HorizontalDivider(color = semantics.borderSubtle.copy(alpha = 0.7f))
             SettingsSwitchRow(
                 title = stringResource(R.string.settings_pharmacy_mode),
@@ -535,6 +573,8 @@ private fun StoreSettingsTab(
         FeaturePreferencesCard(
             featureFlags = featureFlags,
             current = automationSettings,
+            thermalPaperWidthChars = thermalPaperWidthChars,
+            onThermalPaperWidthChange = onThermalPaperWidthChange,
             onSave = onSaveAutomationSettings,
             onOpenFeatureModules = onOpenFeatures,
             onOpenPricingRules = onOpenPricingRules
@@ -656,6 +696,22 @@ private fun StoreSettingsTab(
                 }
             }
         }
+    }
+
+    if (showPinDialog) {
+        SetAppLockPinDialog(
+            title = when {
+                enableLockOnPinSave -> "Create PIN to Enable App Lock"
+                ownerHasPin -> "Change App Lock PIN"
+                else -> "Create App Lock PIN"
+            },
+            confirmLabel = if (enableLockOnPinSave) "Save & Turn On" else "Save PIN",
+            onConfirm = { newPin ->
+                showPinDialog = false
+                onUpdateOwnerPin(newPin, enableLockOnPinSave)
+            },
+            onDismiss = { showPinDialog = false }
+        )
     }
 }
 
@@ -997,6 +1053,8 @@ private fun SettingsLinkRow(
 private fun FeaturePreferencesCard(
     featureFlags: FeatureFlags,
     current: AutomationSettings,
+    thermalPaperWidthChars: Int = 32,
+    onThermalPaperWidthChange: (Int) -> Unit = {},
     onSave: (AutomationSettings) -> Unit,
     onOpenFeatureModules: () -> Unit,
     onOpenPricingRules: () -> Unit = {}
@@ -1033,6 +1091,39 @@ private fun FeaturePreferencesCard(
             inputTestTag = "settings_receipt_footer_input",
             modifier = Modifier.fillMaxWidth()
         )
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Text(
+                text = stringResource(R.string.settings_thermal_width_title),
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            Text(
+                text = stringResource(R.string.settings_thermal_width_desc),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                FilterChip(
+                    selected = thermalPaperWidthChars == 32,
+                    onClick = { onThermalPaperWidthChange(32) },
+                    label = { Text(stringResource(R.string.settings_thermal_58mm)) },
+                    modifier = Modifier.testTag("settings_thermal_58mm_chip")
+                )
+                FilterChip(
+                    selected = thermalPaperWidthChars == 48,
+                    onClick = { onThermalPaperWidthChange(48) },
+                    label = { Text(stringResource(R.string.settings_thermal_80mm)) },
+                    modifier = Modifier.testTag("settings_thermal_80mm_chip")
+                )
+            }
+        }
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -1156,4 +1247,64 @@ private fun FeaturePreferencesCard(
             Text("Manage Pricing Rules & Promos")
         }
     }
+}
+
+@Composable
+private fun SetAppLockPinDialog(
+    title: String,
+    confirmLabel: String,
+    onConfirm: (String) -> Unit,
+    onDismiss: () -> Unit
+) {
+    var pin by remember { mutableStateOf("") }
+    var confirmPin by remember { mutableStateOf("") }
+    val validLength = pin.length in 4..6 && pin.all(Char::isDigit)
+    val matches = pin == confirmPin && validLength
+    val mismatch = confirmPin.isNotEmpty() && pin != confirmPin
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(title) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    text = "Choose a 4–6 digit numeric PIN to unlock the app and switch staff.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                NexusTextField(
+                    value = pin,
+                    onValueChange = { if (it.length <= 6 && it.all(Char::isDigit)) pin = it },
+                    label = "New PIN (4–6 digits)",
+                    visualTransformation = PasswordVisualTransformation(),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+                    inputTestTag = "settings_new_pin_input",
+                    modifier = Modifier.fillMaxWidth()
+                )
+                NexusTextField(
+                    value = confirmPin,
+                    onValueChange = { if (it.length <= 6 && it.all(Char::isDigit)) confirmPin = it },
+                    label = "Confirm PIN",
+                    visualTransformation = PasswordVisualTransformation(),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+                    supportingText = if (mismatch) "PINs do not match" else null,
+                    isError = mismatch,
+                    inputTestTag = "settings_confirm_pin_input",
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Cancel") }
+        },
+        confirmButton = {
+            Button(
+                onClick = { onConfirm(pin) },
+                enabled = matches,
+                modifier = Modifier.testTag("settings_save_pin_button")
+            ) {
+                Text(confirmLabel)
+            }
+        }
+    )
 }

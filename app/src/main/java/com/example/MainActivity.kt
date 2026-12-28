@@ -61,11 +61,13 @@ import androidx.compose.ui.unit.dp
 import androidx.credentials.CredentialManager
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.example.core.auth.attemptAutoSignIn
+import com.example.core.auth.onGoogleSignInClicked
 import com.example.core.auth.signOutGoogle
 import com.example.core.config.DockFunctionId
 import com.example.core.data.DiningOrderLine
@@ -187,7 +189,7 @@ class MainActivity : ComponentActivity() {
                     RetailCoreRoot(
                         prefs = prefs,
                         onOnboardingDone = {
-                            kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
+                            lifecycleScope.launch(kotlinx.coroutines.Dispatchers.IO) {
                                 container.preferences.setOnboardingCompleted(true)
                             }
                         }
@@ -287,9 +289,26 @@ private fun RetailCoreRoot(
         )
         AuthenticatedRetailCoreShell(
             vm = vm,
+            signedInUid = user?.uid,
             ownerEmail = user?.email.orEmpty(),
             ownerDisplayName = user?.displayName ?: if (isLocalOnly) "Store Owner" else "",
+            onRequestGoogleSignIn = {
+                onGoogleSignInClicked(
+                    context = context,
+                    credentialManager = credentialManager,
+                    onAuthSuccess = {
+                        scope.launch { app.container.preferences.setLocalOnlyMode(false) }
+                        currentUser = Firebase.auth.currentUser
+                    },
+                    onAuthError = { msg ->
+                        AppErrorLogger.logError("AUTH", msg, screenOrAction = "MultiDeviceSyncWizard")
+                        android.widget.Toast.makeText(context, msg, android.widget.Toast.LENGTH_LONG).show()
+                    },
+                    scope = scope
+                )
+            },
             onSignOutGoogle = {
+                app.container.multiDeviceSyncEngine.stop()
                 if (isLocalOnly) {
                     scope.launch { app.container.preferences.setLocalOnlyMode(false) }
                 } else {
@@ -305,8 +324,10 @@ private fun RetailCoreRoot(
 @Composable
 private fun AuthenticatedRetailCoreShell(
     vm: RetailCoreViewModel,
+    signedInUid: String?,
     ownerEmail: String,
     ownerDisplayName: String,
+    onRequestGoogleSignIn: () -> Unit,
     onSignOutGoogle: () -> Unit
 ) {
     val orgLoaded by vm.orgLoaded.collectAsStateWithLifecycle()
@@ -352,8 +373,8 @@ private fun AuthenticatedRetailCoreShell(
             defaultOwnerName = ownerDisplayName,
             isBusy = busy,
             errorBanner = feedback?.takeIf { it.isError }?.text,
-            onSubmit = { bName, bType, brName, brCode, cur, tax, gstin, phone, addr, oName, oPin ->
-                vm.completeBusinessSetup(bName, bType, brName, brCode, cur, tax, gstin, phone, addr, oName, oPin)
+            onSubmit = { bName, bType, brName, brCode, cur, tax, gstin, phone, addr, oName, oPin, enablePinLock ->
+                vm.completeBusinessSetup(bName, bType, brName, brCode, cur, tax, gstin, phone, addr, oName, oPin, enablePinLock)
             }
         )
         return
@@ -382,13 +403,32 @@ private fun AuthenticatedRetailCoreShell(
     val scope = rememberCoroutineScope()
     val errorEntries by AppErrorLogger.entries.collectAsStateWithLifecycle()
     val automationSettings by vm.automationSettings.collectAsStateWithLifecycle()
+    val syncEngine = app.container.multiDeviceSyncEngine
+    val multiDeviceSyncStatus by syncEngine.status.collectAsStateWithLifecycle()
+    LaunchedEffect(currentOrg.id, signedInUid, vm.isLocalOnly) {
+        if (!vm.isLocalOnly && !signedInUid.isNullOrBlank()) {
+            syncEngine.startIfEnabled(currentOrg.id, signedInUid)
+        } else {
+            syncEngine.stop()
+        }
+    }
+    DisposableEffect(Unit) {
+        onDispose { syncEngine.stop() }
+    }
+
     val inventoryVm: InventoryViewModel = viewModel(
         key = "${vm.ownerUid}_${currentOrg.id}",
         factory = viewModelFactory {
             initializer {
                 InventoryViewModel(
                     repo = app.container.inventoryRepository,
-                    orgId = currentOrg.id
+                    orgId = currentOrg.id,
+                    onProductSaved = { productId ->
+                        syncEngine.enqueueAndPushProductIfEnabled(currentOrg.id, productId)
+                    },
+                    onStockAdjusted = { productId ->
+                        syncEngine.pushMovementsForProductIfEnabled(currentOrg.id, productId)
+                    }
                 )
             }
         }
@@ -403,7 +443,13 @@ private fun AuthenticatedRetailCoreShell(
             initializer {
                 CustomerViewModel(
                     repo = app.container.customerRepository,
-                    orgId = currentOrg.id
+                    orgId = currentOrg.id,
+                    onCustomerChanged = { customerId ->
+                        syncEngine.enqueueAndPushCustomerIfEnabled(currentOrg.id, customerId)
+                    },
+                    onLedgerChanged = { customerId ->
+                        syncEngine.pushLedgerForCustomerIfEnabled(currentOrg.id, customerId)
+                    }
                 )
             }
         }
@@ -470,7 +516,13 @@ private fun AuthenticatedRetailCoreShell(
                 FinanceViewModel(
                     repo = app.container.financeRepository,
                     orgId = currentOrg.id,
-                    branchId = activeBranchId
+                    branchId = activeBranchId,
+                    onExpenseRecorded = { expenseId ->
+                        syncEngine.enqueueAndPushExpenseIfEnabled(currentOrg.id, expenseId)
+                    },
+                    onExpenseDeleted = { expenseId ->
+                        syncEngine.enqueueAndDeleteExpenseIfEnabled(currentOrg.id, expenseId)
+                    }
                 )
             }
         }
@@ -606,6 +658,7 @@ private fun AuthenticatedRetailCoreShell(
 
     var showBusinessSwitcher by remember { mutableStateOf(false) }
     var showAddBusinessScreen by remember { mutableStateOf(false) }
+    var showSyncWizard by remember { mutableStateOf(false) }
     var editingBusiness by remember { mutableStateOf<OrganisationEntity?>(null) }
     var deletingBusiness by remember { mutableStateOf<OrganisationEntity?>(null) }
 
@@ -1026,7 +1079,26 @@ private fun AuthenticatedRetailCoreShell(
                                 scope.launch { snackbarHostState.showSnackbar(msg) }
                             },
                             onBack = { overlaySubScreen = null },
-                            initialTab = opsInitialTab
+                            initialTab = opsInitialTab,
+                            syncStatus = multiDeviceSyncStatus,
+                            onOpenSyncWizard = { showSyncWizard = true },
+                            onRunFullSync = {
+                                scope.launch {
+                                    syncEngine.runFullSync(currentOrg.id)
+                                        .onSuccess {
+                                            snackbarHostState.showSnackbar(
+                                                "Synced ${it.lastProductsSynced} items, ${it.lastSalesSynced} sales, ${it.lastCustomersSynced} customers, ${it.lastLedgerSynced} khata, ${it.lastExpensesSynced} expenses"
+                                            )
+                                        }
+                                        .onFailure { err ->
+                                            snackbarHostState.showSnackbar(err.message ?: "Sync failed")
+                                        }
+                                }
+                            },
+                            onCopyShopCode = { code ->
+                                com.example.ui.screens.copyShopCodeToClipboard(context, code)
+                                scope.launch { snackbarHostState.showSnackbar("Shop code $code copied") }
+                            }
                         )
                         MoreSubScreen.FINANCE -> FinanceHubScreen(
                             vm = financeVm,
@@ -1064,12 +1136,14 @@ private fun AuthenticatedRetailCoreShell(
                             themePalette = prefs.themePalette,
                             oledTrueBlack = prefs.oledTrueBlack,
                             scanBeepEnabled = prefs.scanBeepEnabled,
+                            thermalPaperWidthChars = prefs.thermalPaperWidthChars,
                             dockItems = prefs.dockItems,
                             language = prefs.language,
                             onThemeChange = vm::setThemeMode,
                             onPaletteChange = vm::setThemePalette,
                             onOledTrueBlackChange = vm::setOledTrueBlack,
                             onScanBeepChange = vm::setScanBeepEnabled,
+                            onThermalPaperWidthChange = vm::setThermalPaperWidthChars,
                             onDockItemsChange = vm::setDockItems,
                             onResetDockItems = vm::resetDockItems,
                             onSave = { bName, gstin, phone, addr, tax, cur, pharm, lang ->
@@ -1081,6 +1155,7 @@ private fun AuthenticatedRetailCoreShell(
                             },
                             pinLockEnabled = featureFlags.pinLockEnabled,
                             onTogglePinLock = vm::setPinLockEnabled,
+                            onUpdateOwnerPin = { newPin, enableLock -> vm.updateOwnerPin(newPin, enableLock) },
                             businessCount = organisations.size,
                             onOpenBusinessSwitcher = { showBusinessSwitcher = true },
                             onOpenEditBusiness = { editingBusiness = currentOrg },
@@ -1196,6 +1271,28 @@ private fun AuthenticatedRetailCoreShell(
             )
         }
 
+        if (showSyncWizard) {
+            com.example.ui.screens.MultiDeviceSyncWizardSheet(
+                engine = syncEngine,
+                org = currentOrg,
+                userUid = signedInUid,
+                userEmail = ownerEmail,
+                userDisplayName = ownerDisplayName.ifBlank { currentStaff.displayName },
+                isLocalOnly = vm.isLocalOnly,
+                onRequestGoogleSignIn = onRequestGoogleSignIn,
+                onJoinedOrg = { joined ->
+                    vm.switchBusiness(joined.id) {
+                        overlaySubScreen = null
+                        currentTab = AppTab.HOME
+                    }
+                },
+                onShowMessage = { msg ->
+                    scope.launch { snackbarHostState.showSnackbar(msg) }
+                },
+                onDismiss = { showSyncWizard = false }
+            )
+        }
+
         if (showAddBusinessScreen) {
             BackHandler { showAddBusinessScreen = false }
             Surface(
@@ -1227,7 +1324,7 @@ private fun AuthenticatedRetailCoreShell(
                             defaultOwnerName = ownerDisplayName.ifBlank { currentStaff.displayName },
                             isBusy = busy,
                             errorBanner = feedback?.takeIf { it.isError }?.text,
-                            onSubmit = { bName, bType, brName, brCode, cur, tax, gstin, phone, addr, oName, oPin ->
+                            onSubmit = { bName, bType, brName, brCode, cur, tax, gstin, phone, addr, oName, oPin, enablePinLock ->
                                 vm.completeBusinessSetup(
                                     businessName = bName,
                                     businessType = bType,
@@ -1240,6 +1337,7 @@ private fun AuthenticatedRetailCoreShell(
                                     address = addr,
                                     ownerName = oName,
                                     ownerPin = oPin,
+                                    enablePinLock = enablePinLock,
                                     onCreated = {
                                         showAddBusinessScreen = false
                                         overlaySubScreen = null

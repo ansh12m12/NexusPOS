@@ -7,7 +7,7 @@ import android.graphics.pdf.PdfDocument
 import com.example.core.data.AnalyticsSnapshot
 import com.example.core.database.OrganisationEntity
 import java.io.OutputStream
-import java.text.SimpleDateFormat
+import com.example.core.util.NexusFormatters
 import java.util.Date
 import java.util.Locale
 
@@ -25,9 +25,9 @@ object ReportPdfGenerator {
         val pageHeight = 842
         val margin = 40f
         val doc = PdfDocument()
+        try {
         val page = doc.startPage(PdfDocument.PageInfo.Builder(pageWidth, pageHeight, 1).create())
         val canvas = page.canvas
-        val dateFmt = SimpleDateFormat("dd MMM yyyy, hh:mm a", Locale.getDefault())
 
         val titlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.rgb(8, 111, 82)
@@ -57,7 +57,7 @@ object ReportPdfGenerator {
         y += 16f
         canvas.drawText("BUSINESS ANALYTICS & P&L REPORT (${snap.period.label.uppercase()})", margin, y, headingPaint)
         y += 14f
-        canvas.drawText("Generated: ${dateFmt.format(Date())}", margin, y, mutedPaint)
+        canvas.drawText("Generated: ${NexusFormatters.formatDateTimeFull(System.currentTimeMillis())}", margin, y, mutedPaint)
         y += 12f
         canvas.drawLine(margin, y, pageWidth - margin, y, linePaint)
         y += 22f
@@ -87,24 +87,43 @@ object ReportPdfGenerator {
             canvas.drawText("No payments recorded in this period.", margin, y, mutedPaint)
             y += 16f
         } else {
-            snap.paymentSplits.forEach { sp ->
+            val maxY = pageHeight - 52f
+            var shown = 0
+            for (sp in snap.paymentSplits) {
+                if (y > maxY) {
+                    canvas.drawText("...and ${snap.paymentSplits.size - shown} more", margin, y, mutedPaint)
+                    y += 15f
+                    break
+                }
                 canvas.drawText(sp.method, margin, y, bodyPaint)
                 canvas.drawText(fmt(currencySymbol, sp.total), pageWidth - margin - 110f, y, bodyPaint)
                 y += 15f
+                shown++
             }
         }
 
-        y += 12f
-        canvas.drawText("TOP SELLING PRODUCTS", margin, y, headingPaint)
-        y += 16f
-        if (snap.topProducts.isEmpty()) {
-            canvas.drawText("No product sales in this period.", margin, y, mutedPaint)
+        if (y < pageHeight - 90f) {
+            y += 12f
+            canvas.drawText("TOP SELLING PRODUCTS", margin, y, headingPaint)
             y += 16f
-        } else {
-            snap.topProducts.take(10).forEach { tp ->
-                canvas.drawText("${tp.productName.take(34)}  (${String.format(Locale.US, "%.2f", tp.qtySold)})", margin, y, bodyPaint)
-                canvas.drawText(fmt(currencySymbol, tp.revenue), pageWidth - margin - 110f, y, bodyPaint)
-                y += 15f
+            if (snap.topProducts.isEmpty()) {
+                canvas.drawText("No product sales in this period.", margin, y, mutedPaint)
+                y += 16f
+            } else {
+                val maxY = pageHeight - 52f
+                val items = snap.topProducts.take(10)
+                var shown = 0
+                for (tp in items) {
+                    if (y > maxY) {
+                        canvas.drawText("...and ${items.size - shown} more", margin, y, mutedPaint)
+                        y += 15f
+                        break
+                    }
+                    canvas.drawText("${tp.productName.take(34)}  (${NexusFormatters.formatQty(tp.qtySold)})", margin, y, bodyPaint)
+                    canvas.drawText(fmt(currencySymbol, tp.revenue), pageWidth - margin - 110f, y, bodyPaint)
+                    y += 15f
+                    shown++
+                }
             }
         }
 
@@ -112,19 +131,29 @@ object ReportPdfGenerator {
             y += 12f
             canvas.drawText("EXPENSE BREAKDOWN", margin, y, headingPaint)
             y += 16f
-            snap.expenseCategories.forEach { ec ->
+            val maxY = pageHeight - 52f
+            var shown = 0
+            for (ec in snap.expenseCategories) {
+                if (y > maxY) {
+                    canvas.drawText("...and ${snap.expenseCategories.size - shown} more", margin, y, mutedPaint)
+                    y += 15f
+                    break
+                }
                 canvas.drawText(ec.category, margin, y, bodyPaint)
                 canvas.drawText(fmt(currencySymbol, ec.total), pageWidth - margin - 110f, y, bodyPaint)
                 y += 15f
+                shown++
             }
         }
 
         canvas.drawText("NexusPOS Offline-First Retail OS · Figures derived from local ledger records.", margin, pageHeight - 32f, mutedPaint)
         doc.finishPage(page)
         doc.writeTo(outputStream)
-        doc.close()
+        } finally {
+            doc.close()
+        }
     }
 
     private fun fmt(symbol: String, v: Double): String =
-        "$symbol${String.format(Locale.getDefault(), "%.2f", v)}"
+        com.example.core.util.NexusFormatters.formatMoney(symbol, v)
 }

@@ -86,7 +86,7 @@ import com.example.ui.components.UnsavedChangesDialog
 import com.example.ui.theme.TabularNumberStyle
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import java.text.SimpleDateFormat
+import com.example.core.util.NexusFormatters
 import java.util.Date
 import java.util.Locale
 
@@ -339,7 +339,7 @@ fun ProductEditorDialog(
         val days = expiryDaysInput.toLongOrNull() ?: return@remember null
         if (days <= 0L) return@remember null
         val target = System.currentTimeMillis() + days * 86_400_000L
-        SimpleDateFormat("dd MMM yyyy", Locale.getDefault()).format(Date(target))
+        NexusFormatters.formatDateFull(target)
     }
 
     // Zero-permission Android Photo Picker per Google Play Policy
@@ -465,7 +465,7 @@ fun ProductEditorDialog(
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = if (sellParsed != null) {
-                                "$currencySymbol${String.format(Locale.getDefault(), "%.2f", sellParsed)} / $unit"
+                                "${com.example.core.util.NexusFormatters.formatMoney(currencySymbol, sellParsed)} / $unit"
                             } else "No price set",
                             style = MaterialTheme.typography.titleMedium.merge(TabularNumberStyle),
                             fontWeight = FontWeight.Bold,
@@ -473,7 +473,7 @@ fun ProductEditorDialog(
                         )
                         val subLabel = when {
                             canEditCost && marginPercent != null && marginAmount != null ->
-                                "Margin ${String.format(Locale.getDefault(), "%.1f", marginPercent)}% ($currencySymbol${String.format(Locale.getDefault(), "%.2f", marginAmount)})"
+                                "Margin ${com.example.core.util.NexusFormatters.formatDecimal1(marginPercent)}% (${com.example.core.util.NexusFormatters.formatMoney(currencySymbol, marginAmount)})"
                             taxRate > 0.0 -> "Tax ${taxRate.toInt()}% · ${category.ifBlank { "General" }}"
                             else -> category.ifBlank { "General" }
                         }
@@ -706,7 +706,7 @@ fun ProductEditorDialog(
                 {
                     FormInfoPill(
                         label = "Margin",
-                        value = "${String.format(Locale.getDefault(), "%.1f", marginPercent)}%",
+                        value = "${com.example.core.util.NexusFormatters.formatDecimal1(marginPercent)}%",
                         containerColor = if (marginPercent < 0) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.primaryContainer,
                         contentColor = if (marginPercent < 0) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.onPrimaryContainer
                     )
@@ -758,9 +758,9 @@ fun ProductEditorDialog(
                 val isLoss = marginAmount < 0.0
                 Text(
                     text = if (isLoss) {
-                        "Warning: Selling below cost by $currencySymbol${String.format(Locale.getDefault(), "%.2f", -marginAmount)} per unit."
+                        "Warning: Selling below cost by ${com.example.core.util.NexusFormatters.formatMoney(currencySymbol, -marginAmount)} per unit."
                     } else {
-                        "Gross profit: $currencySymbol${String.format(Locale.getDefault(), "%.2f", marginAmount)} per $unit before tax/discounts."
+                        "Gross profit: ${com.example.core.util.NexusFormatters.formatMoney(currencySymbol, marginAmount)} per $unit before tax/discounts."
                     },
                     style = MaterialTheme.typography.bodySmall,
                     color = if (isLoss) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
@@ -977,7 +977,7 @@ fun ProductEditorDialog(
                             }
                             Text(
                                 text = "1 ${row.uom} = ${WeightUnitHelper.formatQty(factorPreview)} $unit" +
-                                    (if (autoPrice != null) " · $currencySymbol${String.format(Locale.getDefault(), "%.2f", autoPrice)}/${row.uom}" else ""),
+                                    (if (autoPrice != null) " · ${com.example.core.util.NexusFormatters.formatMoney(currencySymbol, autoPrice)}/${row.uom}" else ""),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.primary
                             )

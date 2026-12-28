@@ -6,6 +6,7 @@ import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.RectF
 import android.graphics.Typeface
+import com.example.core.diagnostics.AppErrorLogger
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.MultiFormatWriter
 import java.nio.charset.StandardCharsets
@@ -38,6 +39,9 @@ object LoyaltyQrEngine {
     }
 
     fun signPayload(orgId: String, tokenId: String, secretHex: String): String {
+        require(orgId.isNotBlank() && tokenId.isNotBlank() && secretHex.isNotBlank()) {
+            "Loyalty QR signing requires non-blank orgId, tokenId, and secret."
+        }
         val tag = computeTagHex(orgId, tokenId, secretHex)
         return "$QR_PREFIX$tokenId.$tag"
     }
@@ -56,6 +60,7 @@ object LoyaltyQrEngine {
     }
 
     fun verifyPayload(orgId: String, raw: String, secretHex: String): Boolean {
+        if (orgId.isBlank() || secretHex.isBlank()) return false
         val clean = raw.trim()
         if (!clean.startsWith(QR_PREFIX)) return false
         val parts = clean.removePrefix(QR_PREFIX).split(".")
@@ -79,7 +84,7 @@ object LoyaltyQrEngine {
     }
 
     fun generateQrBitmap(content: String, sizePx: Int = 512): Bitmap? {
-        if (content.isBlank()) return null
+        if (content.isBlank() || sizePx <= 0) return null
         return try {
             val matrix = MultiFormatWriter().encode(content, BarcodeFormat.QR_CODE, sizePx, sizePx)
             val bmp = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
@@ -89,7 +94,8 @@ object LoyaltyQrEngine {
                 }
             }
             bmp
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            AppErrorLogger.logWarning("LOYALTY", "Failed to encode loyalty QR bitmap", "LoyaltyQrEngine", e)
             null
         }
     }
@@ -158,7 +164,8 @@ object LoyaltyQrEngine {
             ByteArray(clean.length / 2) { i ->
                 clean.substring(i * 2, i * 2 + 2).toInt(16).toByte()
             }
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            AppErrorLogger.logWarning("LOYALTY", "Invalid hex key in loyalty QR engine; falling back to UTF-8 bytes", "LoyaltyQrEngine", e)
             clean.toByteArray(StandardCharsets.UTF_8)
         }
     }

@@ -10,6 +10,7 @@ import com.example.core.database.CustomerEntity
 import com.example.core.database.RetailCoreDatabase
 import com.example.core.domain.DomainEvent
 import com.example.core.domain.DomainEventBus
+import com.example.core.domain.ValidationGuards
 import com.example.core.security.EmployeeRole
 import com.example.core.security.Permission
 import com.example.core.security.RbacPolicy
@@ -217,8 +218,9 @@ class CustomerRepository(
         requirePermission(actor.role, Permission.CREDIT_SALE_AND_COLLECT)
         val cleanName = input.name.trim()
         require(cleanName.length >= 2) { "Customer name must be at least 2 characters." }
-        require(input.creditLimit >= 0.0) { "Credit limit cannot be negative." }
-        require(input.defaultDiscountPercent in 0.0..100.0) { "Discount must be between 0 and 100%." }
+        ValidationGuards.requireFiniteNonNegative(input.creditLimit, "Credit limit")
+        ValidationGuards.requireFiniteInRange(input.defaultDiscountPercent, 0.0, 100.0, "Discount")
+        ValidationGuards.requireFiniteNonNegative(input.openingBalance, "Opening balance")
         require(input.defaultDueDays >= 0) { "Due days cannot be negative." }
 
         val now = System.currentTimeMillis()
@@ -307,6 +309,7 @@ class CustomerRepository(
                 customer
             } else {
                 val existing = db.customerDao().getById(input.existingId) ?: error("Customer not found.")
+                ValidationGuards.requireSameOrg(existing.orgId, orgId, "Customer")
                 if (input.creditLimit != existing.creditLimit) {
                     requirePermission(actor.role, Permission.CREDIT_LIMIT_OVERRIDE)
                 }
@@ -355,6 +358,8 @@ class CustomerRepository(
         requirePermission(actor.role, Permission.CREDIT_LIMIT_OVERRIDE)
         val now = System.currentTimeMillis()
         db.withTransaction {
+            val existing = db.customerDao().getById(customer.id) ?: error("Customer not found.")
+            ValidationGuards.requireSameOrg(existing.orgId, orgId, "Customer")
             val bal = db.creditLedgerDao().getCustomerBalance(orgId, customer.id)
             require(kotlin.math.abs(bal) < 0.01) {
                 "Settle outstanding balance before archiving ${customer.name}."
@@ -384,9 +389,10 @@ class CustomerRepository(
         attachmentLabel: String = ""
     ): Result<Double> = runGuarded {
         requirePermission(actor.role, Permission.CREDIT_SALE_AND_COLLECT)
-        require(amount > 0.0) { "Credit amount must be greater than zero." }
+        ValidationGuards.requireFinitePositive(amount, "Credit amount")
         db.withTransaction {
             val customer = db.customerDao().getById(customerId) ?: error("Customer not found.")
+            ValidationGuards.requireSameOrg(customer.orgId, orgId, "Customer")
             val currentBal = db.creditLedgerDao().getCustomerBalance(orgId, customerId)
             val projected = currentBal + amount
             if (customer.creditLimit > 0.0 && projected > customer.creditLimit) {
@@ -454,9 +460,10 @@ class CustomerRepository(
         attachmentLabel: String = ""
     ): Result<Double> = runGuarded {
         requirePermission(actor.role, Permission.CREDIT_SALE_AND_COLLECT)
-        require(amount > 0.0) { "Payment amount must be greater than zero." }
+        ValidationGuards.requireFinitePositive(amount, "Payment amount")
         val newBalance = db.withTransaction {
             val customer = db.customerDao().getById(customerId) ?: error("Customer not found.")
+            ValidationGuards.requireSameOrg(customer.orgId, orgId, "Customer")
             val entryType = if (isAdvance) "ADVANCE" else "PAYMENT"
             db.creditLedgerDao().append(
                 CreditLedgerEntity(
@@ -517,10 +524,11 @@ class CustomerRepository(
         createdAtMs: Long = System.currentTimeMillis()
     ): Result<Double> = runGuarded {
         requirePermission(actor.role, Permission.CREDIT_LIMIT_OVERRIDE)
-        require(amount > 0.0) { "Amount must be greater than zero." }
+        ValidationGuards.requireFinitePositive(amount, "Amount")
         require(note.trim().length >= 3) { "Provide an audit reason for adjustments/refunds." }
         db.withTransaction {
             val customer = db.customerDao().getById(customerId) ?: error("Customer not found.")
+            ValidationGuards.requireSameOrg(customer.orgId, orgId, "Customer")
             db.creditLedgerDao().append(
                 CreditLedgerEntity(
                     id = "cl_${UUID.randomUUID().toString().replace("-", "").take(14)}",
@@ -568,8 +576,12 @@ class CustomerRepository(
         val now = System.currentTimeMillis()
         db.withTransaction {
             val orig = db.creditLedgerDao().getById(originalEntryId) ?: error("Ledger entry not found.")
+            ValidationGuards.requireSameOrg(orig.orgId, orgId, "Ledger entry")
             check(orig.entryType != "REVERSAL") { "Cannot reverse a reversal entry." }
             val idemKey = "rev_${orig.id}"
+            check(!db.creditLedgerDao().existsByIdempotencyKey(idemKey)) {
+                "This ledger entry has already been reversed."
+            }
             db.creditLedgerDao().append(
                 CreditLedgerEntity(
                     id = "cl_${UUID.randomUUID().toString().replace("-", "").take(14)}",
@@ -609,6 +621,8 @@ class CustomerRepository(
         requirePermission(actor.role, Permission.CREDIT_SALE_AND_COLLECT)
         val now = System.currentTimeMillis()
         db.withTransaction {
+            val cust = db.customerDao().getById(customerId) ?: error("Customer not found.")
+            ValidationGuards.requireSameOrg(cust.orgId, orgId, "Customer")
             db.customerDao().updatePhotoPath(customerId, photoPath, now)
             appendAudit(
                 orgId, branchId, actor,
@@ -631,6 +645,7 @@ class CustomerRepository(
         val now = System.currentTimeMillis()
         db.withTransaction {
             val cust = db.customerDao().getById(customerId) ?: error("Customer not found.")
+            ValidationGuards.requireSameOrg(cust.orgId, orgId, "Customer")
             db.customerDao().updateOverdueChargeEnabled(customerId, enabled, now)
             appendAudit(
                 orgId, branchId, actor, "OVERDUE_TOGGLE_UPDATED", "CUSTOMER", customerId,
@@ -652,6 +667,7 @@ class CustomerRepository(
         val cleanPreset = presetId.trim()
         db.withTransaction {
             val cust = db.customerDao().getById(customerId) ?: error("Customer not found.")
+            ValidationGuards.requireSameOrg(cust.orgId, orgId, "Customer")
             db.customerDao().updateCreditSmsPrefs(customerId, autoSmsEnabled, cleanPreset, now)
             appendAudit(
                 orgId, branchId, actor, "CREDIT_SMS_PREFS_UPDATED", "CUSTOMER", customerId,
@@ -739,7 +755,7 @@ class CustomerRepository(
                     continue
                 }
                 val freshCustomer = db.customerDao().getById(p.customer.id)
-                if (freshCustomer == null || !freshCustomer.overdueChargeEnabled) {
+                if (freshCustomer == null || freshCustomer.orgId != orgId || !freshCustomer.overdueChargeEnabled) {
                     skipped++
                     continue
                 }
@@ -749,8 +765,8 @@ class CustomerRepository(
                 }
                 val capNote = if (p.wasCapped) " (capped)" else ""
                 val note = "Late fee [${p.cycleKey}] · ${p.daysPastDue}d past due$capNote: " +
-                    "flat $currencySymbol${String.format(java.util.Locale.US, "%.2f", p.flatComponent)} + " +
-                    "% $currencySymbol${String.format(java.util.Locale.US, "%.2f", p.percentComponent)}"
+                    "flat ${com.example.core.util.NexusFormatters.formatMoney(currencySymbol, p.flatComponent)} + " +
+                    "% ${com.example.core.util.NexusFormatters.formatMoney(currencySymbol, p.percentComponent)}"
                 db.creditLedgerDao().append(
                     CreditLedgerEntity(
                         id = "cl_${UUID.randomUUID().toString().replace("-", "").take(14)}",
@@ -773,7 +789,7 @@ class CustomerRepository(
                 )
                 appendAudit(
                     orgId, branchId, actor, "OVERDUE_CHARGE_POSTED", "CUSTOMER", freshCustomer.id,
-                    "Charged $currencySymbol${String.format(java.util.Locale.US, "%.2f", p.cappedTotal)} (${p.cycleKey}) to ${freshCustomer.name}",
+                    "Charged ${com.example.core.util.NexusFormatters.formatMoney(currencySymbol, p.cappedTotal)} (${p.cycleKey}) to ${freshCustomer.name}",
                     createdAtMs
                 )
                 posted++
@@ -804,6 +820,7 @@ class CustomerRepository(
         errorDetail: String = "",
         sentAtMs: Long = 0L
     ): Result<CreditReminderEntity> = runGuarded {
+        ValidationGuards.requireFinite(amountDue, "Reminder amount")
         require(amountDue > 0.0 || channel.startsWith("RECEIPT")) { "Customer has no outstanding due to remind." }
         val now = System.currentTimeMillis()
         val reminder = CreditReminderEntity(
@@ -904,6 +921,11 @@ class CustomerRepository(
         requirePermission(actor.role, Permission.CREDIT_SALE_AND_COLLECT)
         val lines = csvContent.lineSequence().map { it.trim() }.filter { it.isNotEmpty() }.toList()
         require(lines.size >= 2) { "CSV must include a header row and at least one customer." }
+        val existingCodes = db.customerDao().getAllCustomerCodes(orgId).map { it.uppercase() }.toMutableSet()
+        val existingPhones = db.customerDao().getAllActive(orgId)
+            .map { normalizePhoneDigits(it.phone) }
+            .filter { it.length >= 6 }
+            .toMutableSet()
         var imported = 0
         for (line in lines.drop(1)) {
             val cols = parseCsvLine(line)
@@ -913,27 +935,35 @@ class CustomerRepository(
             val code = cols.getOrNull(1).orEmpty().trim()
             val phone = cols.getOrNull(2).orEmpty().trim()
             val phoneDigits = normalizePhoneDigits(phone)
-            if ((code.isNotBlank() && db.customerDao().findByCodeAnyStatus(orgId, code) != null) ||
-                (phoneDigits.length >= 6 && db.customerDao().getAllActive(orgId).any { normalizePhoneDigits(it.phone) == phoneDigits })
+            if ((code.isNotBlank() && code.uppercase() in existingCodes) ||
+                (phoneDigits.length >= 6 && phoneDigits in existingPhones)
             ) {
                 continue
             }
+            val creditLimit = parseCsvNonNegative(cols.getOrNull(5), 0.0) ?: continue
+            val discountPct = parseCsvNonNegative(cols.getOrNull(6), 0.0)?.takeIf { it <= 100.0 } ?: continue
+            val rawDueDays = cols.getOrNull(7)?.trim().orEmpty()
+            val dueDays = if (rawDueDays.isEmpty()) 15 else rawDueDays.toIntOrNull()?.takeIf { it in 0..365 } ?: continue
             val input = CustomerInput(
                 customerCode = code,
                 name = name,
                 phone = phone,
                 email = cols.getOrNull(3).orEmpty().trim(),
                 segment = cols.getOrNull(4).orEmpty().ifBlank { "REGULAR" },
-                creditLimit = cols.getOrNull(5)?.toDoubleOrNull() ?: 0.0,
-                defaultDiscountPercent = cols.getOrNull(6)?.toDoubleOrNull() ?: 0.0,
-                defaultDueDays = cols.getOrNull(7)?.toIntOrNull() ?: 15,
+                creditLimit = creditLimit,
+                defaultDiscountPercent = discountPct,
+                defaultDueDays = dueDays,
                 gstin = cols.getOrNull(8).orEmpty().trim(),
                 address = cols.getOrNull(9).orEmpty().trim(),
                 overdueChargeEnabled = cols.getOrNull(10)?.toBooleanStrictOrNull() ?: true,
                 autoCreditSmsEnabled = cols.getOrNull(11)?.toBooleanStrictOrNull() ?: true,
                 creditSmsPresetId = cols.getOrNull(12).orEmpty().trim()
             )
-            if (saveCustomer(orgId, branchId, actor, input).isSuccess) imported++
+            if (saveCustomer(orgId, branchId, actor, input).isSuccess) {
+                imported++
+                if (code.isNotBlank()) existingCodes.add(code.uppercase())
+                if (phoneDigits.length >= 6) existingPhones.add(phoneDigits)
+            }
         }
         imported
     }
@@ -951,7 +981,7 @@ class CustomerRepository(
         db.auditLogDao().append(
             AuditLogEntity(
                 id = "log_${UUID.randomUUID().toString().replace("-", "").take(16)}",
-                idempotencyKey = "${action}_${entityId}_$now",
+                idempotencyKey = ValidationGuards.uniqueAuditKey(action, entityId, now),
                 orgId = orgId,
                 branchId = branchId,
                 employeeId = actor.id,
@@ -982,7 +1012,14 @@ class CustomerRepository(
     }
 
     private fun csvEsc(raw: String): String =
-        if (raw.contains(',') || raw.contains('"') || raw.contains('\n')) "\"${raw.replace("\"", "\"\"")}\"" else raw
+        if (raw.contains(',') || raw.contains('"') || raw.contains('\n') || raw.contains('\r')) "\"${raw.replace("\"", "\"\"")}\"" else raw
+
+    private fun parseCsvNonNegative(raw: String?, defaultVal: Double): Double? {
+        val trimmed = raw?.trim().orEmpty()
+        if (trimmed.isEmpty()) return defaultVal
+        val parsed = trimmed.toDoubleOrNull() ?: return null
+        return if (parsed.isFinite() && parsed >= 0.0) parsed else null
+    }
 
     private fun parseCsvLine(line: String): List<String> {
         val result = mutableListOf<String>()

@@ -107,7 +107,7 @@ import com.example.ui.theme.TabularNumberStyle
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.launch
-import java.text.SimpleDateFormat
+
 import java.util.Date
 import java.util.Locale
 
@@ -1270,4 +1270,5 @@ fun CustomerProfileLedgerDialog(
     }
 }
 
-private fun fmtMoney(value: Double): String = String.format(Locale.getDefault(), "%.2f", value)
+private fun fmtMoney(value: Double): String =
+    com.example.core.util.NexusFormatters.formatDecimal2(value)

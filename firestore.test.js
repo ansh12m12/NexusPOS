@@ -195,3 +195,347 @@ test("Shadow fields, future timestamps, and cross-tenant reads/writes are blocke
     })
   );
 });
+
+test("Cafe/bakery/restaurant types, shop codes, staff join, products, append-only stock movements, and sales", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const charlieDb = testEnv.authenticatedContext("charlie_outsider_3").firestore();
+  const now = new Date(Date.now() - 5000);
+
+  // Owner creates a CAFE organisation
+  await assertSucceeds(
+    aliceDb.collection("orgs").doc(ORG_ID).set({
+      ...orgPayload(ALICE_UID, now),
+      businessType: "CAFE",
+      businessName: "Roast & Crumb Cafe",
+    })
+  );
+
+  // Owner creates a valid shop code; outsider cannot list or create for owner's org
+  const code = "K7M4P9";
+  await assertSucceeds(
+    aliceDb.collection("shop_codes").doc(code).set({
+      code,
+      orgId: ORG_ID,
+      ownerUid: ALICE_UID,
+      orgName: "Roast & Crumb Cafe",
+      defaultRole: "CASHIER",
+      active: true,
+      expiresAtMs: Date.now() + 86400000,
+      createdAt: now,
+    })
+  );
+  await assertFails(bobDb.collection("shop_codes").get());
+  await assertSucceeds(bobDb.collection("shop_codes").doc(code).get());
+  await assertFails(
+    bobDb.collection("shop_codes").doc("BAD999").set({
+      code: "BAD999",
+      orgId: ORG_ID,
+      ownerUid: BOB_UID,
+      orgName: "Hijack",
+      defaultRole: "CASHIER",
+      active: true,
+      expiresAtMs: 0,
+      createdAt: now,
+    })
+  );
+
+  // Staff cannot read products before joining
+  await assertFails(bobDb.collection("orgs").doc(ORG_ID).collection("products").doc("prod_1").get());
+
+  // Staff cannot join with an invalid/missing shop code
+  await assertFails(
+    bobDb.collection("orgs").doc(ORG_ID).update({
+      memberUids: [ALICE_UID, BOB_UID],
+      joinCode: "ZZZZZZ",
+      updatedAt: now,
+    })
+  );
+
+  // Staff cannot remove owner while joining
+  await assertFails(
+    bobDb.collection("orgs").doc(ORG_ID).update({
+      memberUids: [BOB_UID],
+      joinCode: code,
+      updatedAt: now,
+    })
+  );
+
+  // Staff self-join succeeds with valid active shop code
+  await assertSucceeds(
+    bobDb.collection("orgs").doc(ORG_ID).update({
+      memberUids: [ALICE_UID, BOB_UID],
+      joinCode: code,
+      updatedAt: now,
+    })
+  );
+
+  // Staff can create/update product; outsider cannot
+  const productPayload = {
+    orgId: ORG_ID,
+    name: "Cold Brew Latte",
+    sku: "CBL-01",
+    barcode: "8901234567890",
+    categoryName: "Beverages",
+    brandName: "",
+    description: "Iced coffee",
+    purchasePrice: 40,
+    sellingPrice: 120,
+    wholesalePrice: 100,
+    mrp: 120,
+    taxRatePercent: 5,
+    hsnCode: "",
+    unit: "CUP",
+    minStock: 5,
+    maxStock: 100,
+    stockQty: 20,
+    sellByWeight: false,
+    hasVariants: false,
+    variantSummary: "",
+    tags: "cold,coffee",
+    status: "ACTIVE",
+    createdAtMs: Date.now() - 5000,
+    updatedAtMs: Date.now() - 1000,
+    updatedByUid: BOB_UID,
+    updatedAt: now,
+  };
+  await assertSucceeds(
+    bobDb.collection("orgs").doc(ORG_ID).collection("products").doc("prod_1").set(productPayload)
+  );
+  await assertFails(
+    charlieDb.collection("orgs").doc(ORG_ID).collection("products").doc("prod_1").get()
+  );
+
+  // Append-only stock movements: create succeeds for member, update always fails
+  const movePayload = {
+    orgId: ORG_ID,
+    idempotencyKey: "sale_s1_prod_1",
+    branchId: BRANCH_ID,
+    productId: "prod_1",
+    productName: "Cold Brew Latte",
+    variantId: "",
+    variantName: "",
+    batchNumber: "",
+    refType: "SALE",
+    refId: "sale_1",
+    qtyDelta: -2,
+    balanceAfter: 18,
+    unitCost: 40,
+    note: "POS order",
+    employeeId: "emp_bob",
+    employeeName: "Bob",
+    createdAtMs: Date.now() - 1000,
+    createdByUid: BOB_UID,
+    createdAt: now,
+  };
+  await assertSucceeds(
+    bobDb.collection("orgs").doc(ORG_ID).collection("stock_movements").doc("mv_1").set(movePayload)
+  );
+  await assertFails(
+    bobDb.collection("orgs").doc(ORG_ID).collection("stock_movements").doc("mv_1").update({
+      qtyDelta: -1,
+    })
+  );
+  await assertFails(
+    aliceDb.collection("orgs").doc(ORG_ID).collection("stock_movements").doc("mv_1").update({
+      qtyDelta: 0,
+    })
+  );
+
+  // Atomic sales bundle with embedded itemsJson and paymentsJson
+  const salePayload = {
+    orgId: ORG_ID,
+    branchId: BRANCH_ID,
+    invoiceNo: "INV-1001",
+    docType: "INVOICE",
+    status: "COMPLETED",
+    customerId: "",
+    customerName: "Walk-in",
+    cashierId: "emp_bob",
+    cashierName: "Bob",
+    taxInclusive: false,
+    subtotal: 240,
+    discountTotal: 0,
+    invoiceDiscountType: "FIXED",
+    invoiceDiscountValue: 0,
+    taxTotal: 12,
+    grandTotal: 252,
+    costTotal: 80,
+    paidTotal: 252,
+    creditTotal: 0,
+    paymentSummary: "UPI: 252",
+    notes: "",
+    refSaleId: "",
+    docstatus: 1,
+    amendedFrom: "",
+    amendmentSeq: 0,
+    appliedPricingRuleSummary: "",
+    itemsJson: "[]",
+    paymentsJson: "[]",
+    createdAtMs: Date.now() - 1000,
+    updatedAtMs: Date.now() - 1000,
+    updatedByUid: BOB_UID,
+    updatedAt: now,
+  };
+  await assertSucceeds(
+    bobDb.collection("orgs").doc(ORG_ID).collection("sales").doc("sale_1").set(salePayload)
+  );
+  await assertSucceeds(
+    aliceDb.collection("orgs").doc(ORG_ID).collection("sales").doc("sale_1").get()
+  );
+  await assertFails(
+    bobDb.collection("orgs").doc(ORG_ID).collection("sales").doc("sale_1").delete()
+  );
+  await assertSucceeds(
+    aliceDb.collection("orgs").doc(ORG_ID).collection("sales").doc("sale_1").delete()
+  );
+});
+
+test("Customers, append-only khata ledger, and expenses enforce member access and owner-only delete", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const charlieDb = testEnv.authenticatedContext("charlie_outsider_3").firestore();
+  const now = new Date(Date.now() - 5000);
+
+  await assertSucceeds(
+    aliceDb.collection("orgs").doc(ORG_ID).set({
+      ...orgPayload(ALICE_UID, now),
+      memberUids: [ALICE_UID, BOB_UID],
+    })
+  );
+
+  // Customers: member create/update/read, outsider denied, owner-only delete
+  const customerPayload = {
+    orgId: ORG_ID,
+    customerCode: "CUST-001",
+    name: "Priya Mehta",
+    phone: "9876543210",
+    email: "priya@example.com",
+    address: "CG Road",
+    gstin: "",
+    dobText: "",
+    segment: "REGULAR",
+    creditLimit: 5000,
+    defaultDiscountPercent: 5,
+    defaultDueDays: 15,
+    reminderConsent: true,
+    overdueChargeEnabled: true,
+    autoCreditSmsEnabled: true,
+    creditSmsPresetId: "",
+    notes: "Prefers oat milk",
+    status: "ACTIVE",
+    createdAtMs: Date.now() - 5000,
+    updatedAtMs: Date.now() - 1000,
+    updatedByUid: BOB_UID,
+    updatedAt: now,
+  };
+  await assertSucceeds(
+    bobDb.collection("orgs").doc(ORG_ID).collection("customers").doc("cust_1").set(customerPayload)
+  );
+  await assertFails(
+    charlieDb.collection("orgs").doc(ORG_ID).collection("customers").doc("cust_1").get()
+  );
+  await assertFails(
+    bobDb.collection("orgs").doc(ORG_ID).collection("customers").doc("cust_1").delete()
+  );
+  await assertSucceeds(
+    aliceDb.collection("orgs").doc(ORG_ID).collection("customers").doc("cust_1").delete()
+  );
+
+  // Khata credit_ledger: strict append-only (update denied for everyone including owner)
+  const ledgerPayload = {
+    orgId: ORG_ID,
+    idempotencyKey: "khata_sale_1",
+    branchId: BRANCH_ID,
+    customerId: "cust_1",
+    customerName: "Priya Mehta",
+    entryType: "SALE_CREDIT",
+    refId: "sale_1",
+    debit: 450,
+    credit: 0,
+    paymentMode: "",
+    dueDateMs: Date.now() + 86400000,
+    note: "Morning coffee tab",
+    billSaleId: "sale_1",
+    billInvoiceNo: "INV-101",
+    employeeId: "emp_bob",
+    employeeName: "Bob",
+    createdAtMs: Date.now() - 1000,
+    createdByUid: BOB_UID,
+    createdAt: now,
+  };
+  await assertSucceeds(
+    bobDb.collection("orgs").doc(ORG_ID).collection("credit_ledger").doc("cl_1").set(ledgerPayload)
+  );
+  await assertFails(
+    charlieDb.collection("orgs").doc(ORG_ID).collection("credit_ledger").doc("cl_1").get()
+  );
+  await assertFails(
+    bobDb.collection("orgs").doc(ORG_ID).collection("credit_ledger").doc("cl_1").update({
+      debit: 100,
+    })
+  );
+  await assertFails(
+    aliceDb.collection("orgs").doc(ORG_ID).collection("credit_ledger").doc("cl_1").update({
+      debit: 0,
+    })
+  );
+  await assertFails(
+    bobDb.collection("orgs").doc(ORG_ID).collection("credit_ledger").doc("cl_1").delete()
+  );
+  await assertSucceeds(
+    aliceDb.collection("orgs").doc(ORG_ID).collection("credit_ledger").doc("cl_1").delete()
+  );
+
+  // Expenses: member create (deleted:false only), staff cannot soft-delete/delete, owner can soft-delete
+  const expensePayload = {
+    orgId: ORG_ID,
+    branchId: BRANCH_ID,
+    category: "SUPPLIES",
+    title: "Fresh Milk Crates",
+    amount: 640,
+    paymentMode: "CASH",
+    vendorName: "Dairy Co",
+    referenceNo: "BILL-12",
+    note: "Morning delivery",
+    employeeId: "emp_bob",
+    employeeName: "Bob",
+    incurredAtMs: Date.now() - 1000,
+    createdAtMs: Date.now() - 1000,
+    deleted: false,
+    createdByUid: BOB_UID,
+    updatedAt: now,
+  };
+  await assertFails(
+    bobDb.collection("orgs").doc(ORG_ID).collection("expenses").doc("exp_bad").set({
+      ...expensePayload,
+      deleted: true,
+    })
+  );
+  await assertSucceeds(
+    bobDb.collection("orgs").doc(ORG_ID).collection("expenses").doc("exp_1").set(expensePayload)
+  );
+  await assertFails(
+    charlieDb.collection("orgs").doc(ORG_ID).collection("expenses").doc("exp_1").get()
+  );
+  await assertFails(
+    bobDb.collection("orgs").doc(ORG_ID).collection("expenses").doc("exp_1").update({
+      deleted: true,
+      updatedAt: now,
+    })
+  );
+  await assertFails(
+    bobDb.collection("orgs").doc(ORG_ID).collection("expenses").doc("exp_1").delete()
+  );
+  await assertSucceeds(
+    aliceDb.collection("orgs").doc(ORG_ID).collection("expenses").doc("exp_1").update({
+      deleted: true,
+      updatedAt: now,
+    })
+  );
+  await assertSucceeds(
+    aliceDb.collection("orgs").doc(ORG_ID).collection("expenses").doc("exp_1").delete()
+  );
+});
+
+

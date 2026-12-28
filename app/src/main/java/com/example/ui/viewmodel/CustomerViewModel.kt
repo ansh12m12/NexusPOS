@@ -26,7 +26,9 @@ import kotlinx.coroutines.launch
 
 class CustomerViewModel(
     private val repo: CustomerRepository,
-    val orgId: String
+    val orgId: String,
+    private val onCustomerChanged: ((String) -> Unit)? = null,
+    private val onLedgerChanged: ((String) -> Unit)? = null
 ) : ViewModel() {
 
     val customers: StateFlow<List<CustomerEntity>> = repo.observeCustomers(orgId)
@@ -85,6 +87,7 @@ class CustomerViewModel(
             repo.saveCustomer(orgId, branchId, actor.toProxy(), input)
                 .onSuccess {
                     _message.value = if (input.existingId == null) "Added '${it.name}'" else "Updated '${it.name}'"
+                    onCustomerChanged?.invoke(it.id)
                     onSaved()
                 }
                 .onFailure { _message.value = it.message ?: "Failed to save customer" }
@@ -96,6 +99,7 @@ class CustomerViewModel(
             repo.archiveCustomer(orgId, branchId, actor.toProxy(), customer)
                 .onSuccess {
                     _message.value = "Archived '${customer.name}'"
+                    onCustomerChanged?.invoke(customer.id)
                     onDone()
                 }
                 .onFailure { _message.value = it.message ?: "Unable to archive customer" }
@@ -132,6 +136,7 @@ class CustomerViewModel(
                 attachmentLabel = attachmentLabel
             ).onSuccess {
                 _message.value = "Credit debit posted for ${customer.name}"
+                onLedgerChanged?.invoke(customer.id)
                 onDone()
             }.onFailure { _message.value = it.message ?: "Failed to record credit sale" }
         }
@@ -166,6 +171,7 @@ class CustomerViewModel(
             )
                 .onSuccess { newBal ->
                     _message.value = "Payment recorded for ${customer.name}"
+                    onLedgerChanged?.invoke(customer.id)
                     onDone(newBal)
                 }
                 .onFailure { _message.value = it.message ?: "Payment failed" }
@@ -201,6 +207,7 @@ class CustomerViewModel(
             )
                 .onSuccess {
                     _message.value = "$entryType posted for ${customer.name}"
+                    onLedgerChanged?.invoke(customer.id)
                     onDone()
                 }
                 .onFailure { _message.value = it.message ?: "Adjustment failed" }
@@ -218,6 +225,7 @@ class CustomerViewModel(
             repo.reverseLedgerEntry(orgId, branchId, actor.toProxy(), originalEntryId, reason)
                 .onSuccess {
                     _message.value = "Reversal entry appended to ledger"
+                    onLedgerChanged?.invoke("")
                     onDone()
                 }
                 .onFailure { _message.value = it.message ?: "Reversal failed" }
@@ -330,8 +338,11 @@ class CustomerViewModel(
         viewModelScope.launch {
             repo.postOverdueChargesBatch(orgId, branchId, actor.toProxy(), previews, currencySymbol)
                 .onSuccess { summary ->
+                    if (summary.postedCount > 0) {
+                        onLedgerChanged?.invoke("")
+                    }
                     _message.value = if (summary.postedCount > 0) {
-                        "Posted ${summary.postedCount} late fee(s) totalling $currencySymbol${String.format(java.util.Locale.getDefault(), "%.2f", summary.totalCharged)}"
+                        "Posted ${summary.postedCount} late fee(s) totalling ${com.example.core.util.NexusFormatters.formatMoney(currencySymbol, summary.totalCharged)}"
                     } else {
                         "No new overdue charges were posted (${summary.skippedCount} skipped)."
                     }

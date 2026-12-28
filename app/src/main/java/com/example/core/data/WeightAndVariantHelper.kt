@@ -93,20 +93,21 @@ object WeightUnitHelper {
             else -> 0.5
         }
 
-    fun round3(value: Double): Double = round(value * 1000.0) / 1000.0
+    fun round3(value: Double): Double = if (!value.isFinite()) 0.0 else round(value * 1000.0) / 1000.0
 
     /**
      * Computes exact quantity in product unit from a target monetary amount
      * (e.g. "Give me ₹100 of sugar at ₹40/kg" -> 2.5 kg).
      */
     fun qtyFromAmount(targetAmount: Double, unitPrice: Double): Double {
-        if (targetAmount <= 0.0 || unitPrice <= 0.0) return 0.0
+        if (!targetAmount.isFinite() || !unitPrice.isFinite() || targetAmount <= 0.0 || unitPrice <= 0.0) return 0.0
         return round3(targetAmount / unitPrice)
     }
 
     fun priceForQty(qty: Double, unitPrice: Double): Double {
-        if (qty <= 0.0 || unitPrice < 0.0) return 0.0
-        return round(qty * unitPrice * 100.0) / 100.0
+        if (!qty.isFinite() || !unitPrice.isFinite() || qty <= 0.0 || unitPrice < 0.0) return 0.0
+        val raw = qty * unitPrice
+        return if (!raw.isFinite()) 0.0 else round(raw * 100.0) / 100.0
     }
 
     /**
@@ -114,7 +115,7 @@ object WeightUnitHelper {
      */
     fun formatQty(qty: Double): String {
         val rounded = round3(qty)
-        if (abs(rounded - floor(rounded)) < 0.0005) {
+        if (abs(rounded - floor(rounded)) < 0.0005 && abs(rounded) < Long.MAX_VALUE.toDouble()) {
             return rounded.toLong().toString()
         }
         val raw = String.format(java.util.Locale.US, "%.3f", rounded)

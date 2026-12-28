@@ -22,6 +22,7 @@ import com.example.core.domain.NegativeStockGuard
 import com.example.core.domain.ProductTagHelper
 import com.example.core.domain.StockDemandItem
 import com.example.core.domain.UomConversionHelper
+import com.example.core.domain.ValidationGuards
 import com.example.core.database.SupplierBalanceSummary
 import com.example.core.database.SupplierEntity
 import com.example.core.database.SupplierLedgerEntity
@@ -192,8 +193,25 @@ class InventoryRepository(
         require(input.name.trim().length >= 2) { "Product name must be at least 2 characters." }
         val skuClean = input.sku.trim().uppercase()
         require(skuClean.length >= 2) { "SKU must be at least 2 characters." }
-        require(input.sellingPrice >= 0.0 && input.purchasePrice >= 0.0) { "Prices cannot be negative." }
-        require(input.taxRatePercent in 0.0..100.0) { "Tax rate must be between 0 and 100%." }
+        ValidationGuards.requireFiniteNonNegative(input.sellingPrice, "Selling price")
+        ValidationGuards.requireFiniteNonNegative(input.purchasePrice, "Purchase price")
+        ValidationGuards.requireFiniteNonNegative(input.wholesalePrice, "Wholesale price")
+        ValidationGuards.requireFiniteNonNegative(input.mrp, "MRP")
+        ValidationGuards.requireFiniteInRange(input.taxRatePercent, 0.0, 100.0, "Tax rate")
+        ValidationGuards.requireFiniteNonNegative(input.minStock, "Minimum stock")
+        ValidationGuards.requireFiniteNonNegative(input.maxStock, "Maximum stock")
+        ValidationGuards.requireFiniteNonNegative(input.openingStock, "Opening stock")
+        input.variants.forEach { v ->
+            val vLabel = v.variantName.trim().ifBlank { "Variant" }
+            ValidationGuards.requireFiniteNonNegative(v.purchasePrice, "$vLabel purchase price")
+            ValidationGuards.requireFiniteNonNegative(v.sellingPrice, "$vLabel selling price")
+            ValidationGuards.requireFiniteNonNegative(v.mrp, "$vLabel MRP")
+            ValidationGuards.requireFinite(v.stockQty, "$vLabel stock")
+            if (input.existingId == null) {
+                require(v.stockQty >= 0.0) { "$vLabel opening stock cannot be negative." }
+            }
+            ValidationGuards.requireFiniteNonNegative(v.minStock, "$vLabel minimum stock")
+        }
 
         val now = System.currentTimeMillis()
         val catName = input.categoryName.trim().ifBlank { "General" }
@@ -298,6 +316,7 @@ class InventoryRepository(
             } else {
                 val existing = db.productDao().getById(input.existingId)
                     ?: error("Product not found.")
+                ValidationGuards.requireSameOrg(existing.orgId, orgId, "Product")
                 val updated = existing.copy(
                     name = input.name.trim(),
                     sku = skuClean,
@@ -433,7 +452,7 @@ class InventoryRepository(
                 db.stockMovementDao().append(
                     StockMovementEntity(
                         id = "mv_${UUID.randomUUID().toString().replace("-", "").take(14)}",
-                        idempotencyKey = "opening_var_${vId}_$now",
+                        idempotencyKey = "opening_var_${vId}_${now}_${UUID.randomUUID().toString().take(8)}",
                         orgId = orgId,
                         branchId = branchId,
                         productId = product.id,
@@ -456,7 +475,7 @@ class InventoryRepository(
                 db.stockMovementDao().append(
                     StockMovementEntity(
                         id = "mv_${UUID.randomUUID().toString().replace("-", "").take(14)}",
-                        idempotencyKey = "var_sync_${vId}_$now",
+                        idempotencyKey = "var_sync_${vId}_${now}_${UUID.randomUUID().toString().take(8)}",
                         orgId = orgId,
                         branchId = branchId,
                         productId = product.id,
@@ -505,12 +524,14 @@ class InventoryRepository(
         confirmNegativeStock: Boolean = false
     ): Result<Double> = runGuarded {
         requirePermission(actor, Permission.EDIT_CATALOG_AND_STOCK)
-        require(qtyDelta != 0.0) { "Adjustment quantity cannot be zero." }
+        ValidationGuards.requireFiniteNonZero(qtyDelta, "Adjustment quantity")
         val now = System.currentTimeMillis()
         db.withTransaction {
             val product = db.productDao().getById(productId) ?: error("Product not found.")
+            ValidationGuards.requireSameOrg(product.orgId, orgId, "Product")
             if (variantId.isNotBlank()) {
                 val variant = db.productVariantDao().getById(variantId) ?: error("Variant not found.")
+                ValidationGuards.requireSameOrg(variant.orgId, orgId, "Variant")
                 val isLossWriteOff = qtyDelta < 0.0 && (refType == "DAMAGE" || refType == "EXPIRED")
                 var oversoldFlag = false
                 if (qtyDelta < 0.0 && (!isLossWriteOff || negativeStockPolicy != NegativeStockPolicy.ALLOW)) {
@@ -658,8 +679,10 @@ class InventoryRepository(
         requirePermission(actor, Permission.EDIT_CATALOG_AND_STOCK)
         val now = System.currentTimeMillis()
         db.withTransaction {
-            db.productDao().archive(product.id, now)
-            appendAudit(orgId, branchId, actor, "PRODUCT_ARCHIVED", "PRODUCT", product.id, "Archived '${product.name}' (${product.sku})", now)
+            val existing = db.productDao().getById(product.id) ?: error("Product not found.")
+            ValidationGuards.requireSameOrg(existing.orgId, orgId, "Product")
+            db.productDao().archive(existing.id, now)
+            appendAudit(orgId, branchId, actor, "PRODUCT_ARCHIVED", "PRODUCT", existing.id, "Archived '${existing.name}' (${existing.sku})", now)
         }
     }
 
@@ -671,6 +694,7 @@ class InventoryRepository(
     ): Result<SupplierEntity> = runGuarded {
         requirePermission(actor, Permission.EDIT_CATALOG_AND_STOCK)
         require(input.name.trim().length >= 2) { "Supplier name is required." }
+        ValidationGuards.requireFiniteNonNegative(input.openingBalance, "Opening balance")
         val now = System.currentTimeMillis()
         val isNew = input.existingId == null
         val id = input.existingId ?: "sup_${UUID.randomUUID().toString().replace("-", "").take(12)}"
@@ -688,6 +712,9 @@ class InventoryRepository(
                 require(gstinDup == null) { "GSTIN '$cleanGstin' is already assigned to supplier '${gstinDup?.name}'." }
             }
             val existing = if (!isNew) db.supplierDao().getById(id) else null
+            if (existing != null) {
+                ValidationGuards.requireSameOrg(existing.orgId, orgId, "Supplier")
+            }
             val supplier = SupplierEntity(
                 id = id,
                 orgId = orgId,
@@ -738,8 +765,15 @@ class InventoryRepository(
         notes: String
     ): Result<PurchaseOrderEntity> = runGuarded {
         requirePermission(actor, Permission.EDIT_CATALOG_AND_STOCK)
+        ValidationGuards.requireSameOrg(supplier.orgId, orgId, "Supplier")
         require(lines.isNotEmpty()) { "Add at least one product line." }
-        require(lines.all { it.orderedQty > 0 && it.unitCost >= 0 }) { "Invalid line quantities or costs." }
+        lines.forEach {
+            ValidationGuards.requireFinitePositive(it.orderedQty, "Order quantity for ${it.productName}")
+            ValidationGuards.requireFiniteNonNegative(it.unitCost, "Unit cost for ${it.productName}")
+            if (it.conversionFactor != 0.0) {
+                ValidationGuards.requireFinitePositive(it.conversionFactor, "Conversion factor for ${it.productName}")
+            }
+        }
 
         val now = System.currentTimeMillis()
         val poId = "po_${UUID.randomUUID().toString().replace("-", "").take(12)}"
@@ -763,12 +797,24 @@ class InventoryRepository(
             )
         }
         db.withTransaction {
+            val productsById = db.productDao().getByIds(lines.map { it.productId }.distinct()).associateBy { it.id }
+            lines.forEach { line ->
+                val product = productsById[line.productId]
+                    ?: error("Product '${line.productName}' was not found.")
+                ValidationGuards.requireSameOrg(product.orgId, orgId, "Product")
+            }
+            val cleanBranch = branchCode.uppercase().replace(Regex("[^A-Z0-9-]"), "").ifBlank { "BR01" }
             val existingNumbers = db.purchaseOrderDao().getAllPoNumbers(orgId)
+            val seqRegex = Regex("""^PO-[^-]+-(\d+)(?:-\d+)?$""")
             val maxSeq = existingNumbers
-                .mapNotNull { Regex("""(\d+)$""").find(it.substringBefore("-1").substringBefore("-2"))?.groupValues?.get(1)?.toIntOrNull() }
+                .mapNotNull { num -> seqRegex.matchEntire(num)?.groupValues?.get(1)?.toIntOrNull() }
                 .maxOrNull() ?: 0
-            val seq = maxSeq + 1
-            val poNumber = "PO-${branchCode.uppercase()}-${seq.toString().padStart(4, '0')}"
+            var seq = maxSeq + 1
+            var poNumber = "PO-$cleanBranch-${seq.toString().padStart(4, '0')}"
+            while (db.purchaseOrderDao().existsByPoNumber(orgId, poNumber) != null) {
+                seq += 1
+                poNumber = "PO-$cleanBranch-${seq.toString().padStart(4, '0')}"
+            }
             val po = PurchaseOrderEntity(
                 id = poId,
                 orgId = orgId,
@@ -802,13 +848,27 @@ class InventoryRepository(
         notes: String
     ): Result<PurchaseOrderEntity> = runGuarded {
         requirePermission(actor, Permission.EDIT_CATALOG_AND_STOCK)
+        ValidationGuards.requireSameOrg(supplier.orgId, orgId, "Supplier")
         require(lines.isNotEmpty()) { "Keep at least one product line, or cancel the PO." }
-        require(lines.all { it.orderedQty > 0 && it.unitCost >= 0 }) { "Invalid line quantities or costs." }
+        lines.forEach {
+            ValidationGuards.requireFinitePositive(it.orderedQty, "Order quantity for ${it.productName}")
+            ValidationGuards.requireFiniteNonNegative(it.unitCost, "Unit cost for ${it.productName}")
+            if (it.conversionFactor != 0.0) {
+                ValidationGuards.requireFinitePositive(it.conversionFactor, "Conversion factor for ${it.productName}")
+            }
+        }
 
         val now = System.currentTimeMillis()
         val total = round2(lines.sumOf { it.orderedQty * it.unitCost })
         db.withTransaction {
             val existing = db.purchaseOrderDao().getById(poId) ?: error("Purchase order not found.")
+            ValidationGuards.requireSameOrg(existing.orgId, orgId, "Purchase order")
+            val productsById = db.productDao().getByIds(lines.map { it.productId }.distinct()).associateBy { it.id }
+            lines.forEach { line ->
+                val product = productsById[line.productId]
+                    ?: error("Product '${line.productName}' was not found.")
+                ValidationGuards.requireSameOrg(product.orgId, orgId, "Product")
+            }
             check(existing.status == "ORDERED" || existing.docstatus == DocStatus.DRAFT.code) {
                 "Only Draft or open Ordered purchase orders can be edited."
             }
@@ -857,6 +917,7 @@ class InventoryRepository(
         val now = System.currentTimeMillis()
         db.withTransaction {
             val po = db.purchaseOrderDao().getById(poId) ?: error("Purchase order not found.")
+            ValidationGuards.requireSameOrg(po.orgId, orgId, "Purchase order")
             val items = db.purchaseOrderDao().getItems(poId)
             val checkOutcome = DocumentLifecycleController.validateSubmit(
                 currentStatus = DocStatus.fromCode(po.docstatus),
@@ -881,6 +942,7 @@ class InventoryRepository(
         val now = System.currentTimeMillis()
         db.withTransaction {
             val existing = db.purchaseOrderDao().getById(poId) ?: error("Purchase order not found.")
+            ValidationGuards.requireSameOrg(existing.orgId, orgId, "Purchase order")
             val downstream = if (existing.status == "RECEIVED" || existing.status == "PARTIAL") {
                 listOf("GRN received stock")
             } else emptyList()
@@ -910,6 +972,7 @@ class InventoryRepository(
         val now = System.currentTimeMillis()
         db.withTransaction {
             val original = db.purchaseOrderDao().getById(originalPoId) ?: error("Purchase order not found.")
+            ValidationGuards.requireSameOrg(original.orgId, orgId, "Purchase order")
             val checkOutcome = DocumentLifecycleController.validateAmend(DocStatus.fromCode(original.docstatus))
             if (checkOutcome is com.example.core.domain.ValidationOutcome.Block) {
                 error(checkOutcome.errors.joinToString("\n"))
@@ -959,6 +1022,7 @@ class InventoryRepository(
         var receivedPoNo = ""
         db.withTransaction {
             val po = db.purchaseOrderDao().getById(poId) ?: error("Purchase order not found.")
+            ValidationGuards.requireSameOrg(po.orgId, orgId, "Purchase order")
             receivedPoNo = po.poNumber
             check(po.status == "ORDERED" || po.status == "PARTIAL") { "PO is already ${po.status}." }
             val items = db.purchaseOrderDao().getItems(poId)
@@ -1000,10 +1064,11 @@ class InventoryRepository(
                         )
                     )
                     db.purchaseOrderDao().updateReceivedQty(item.id, item.orderedQty)
-                    invoiceTotal += remaining * item.unitCost
+                    invoiceTotal = round2(invoiceTotal + remaining * item.unitCost)
                 }
             }
 
+            invoiceTotal = round2(invoiceTotal)
             db.purchaseOrderDao().updateLifecycleStatus(poId, "RECEIVED", DocStatus.SUBMITTED.code, now)
             if (invoiceTotal > 0.0) {
                 db.supplierDao().appendLedger(
@@ -1052,7 +1117,8 @@ class InventoryRepository(
         entryType: String = "PAYMENT"
     ): Result<Unit> = runGuarded {
         requirePermission(actor, Permission.EDIT_CATALOG_AND_STOCK)
-        require(amount > 0.0) { "Payment amount must be greater than zero." }
+        ValidationGuards.requireSameOrg(supplier.orgId, orgId, "Supplier")
+        ValidationGuards.requireFinitePositive(amount, "Payment amount")
         db.withTransaction {
             val id = "sl_${UUID.randomUUID().toString().replace("-", "").take(14)}"
             db.supplierDao().appendLedger(
@@ -1093,7 +1159,8 @@ class InventoryRepository(
         createdAtMs: Long = System.currentTimeMillis()
     ): Result<Unit> = runGuarded {
         requirePermission(actor, Permission.EDIT_CATALOG_AND_STOCK)
-        require(amount > 0.0) { "Debit amount must be greater than zero." }
+        ValidationGuards.requireSameOrg(supplier.orgId, orgId, "Supplier")
+        ValidationGuards.requireFinitePositive(amount, "Debit amount")
         db.withTransaction {
             val id = "sl_${UUID.randomUUID().toString().replace("-", "").take(14)}"
             val cleanRef = refNo.trim()
@@ -1132,7 +1199,7 @@ class InventoryRepository(
     ): Pair<PurchaseOrderEntity, List<PurchaseOrderItemEntity>>? {
         if (refId.isBlank()) return null
         val po = db.purchaseOrderDao().getByPoNumber(orgId, refId)
-            ?: db.purchaseOrderDao().getById(refId)
+            ?: db.purchaseOrderDao().getById(refId)?.takeIf { it.orgId == orgId }
             ?: return null
         return po to db.purchaseOrderDao().getItems(po.id)
     }
@@ -1172,6 +1239,12 @@ class InventoryRepository(
             if (name.length < 2 || sku.length < 2) continue
             val existing = db.productDao().findBySkuAnyStatus(orgId, sku)
             if (existing != null) continue
+            val purchasePrice = parseCsvNonNegative(cols.getOrNull(5), 0.0) ?: continue
+            val sellingPrice = parseCsvNonNegative(cols.getOrNull(6), 0.0) ?: continue
+            val mrp = parseCsvNonNegative(cols.getOrNull(7), sellingPrice) ?: continue
+            val taxRate = parseCsvNonNegative(cols.getOrNull(8), 0.0)?.takeIf { it <= 100.0 } ?: continue
+            val minStock = parseCsvNonNegative(cols.getOrNull(11), 5.0) ?: continue
+            val openingStock = parseCsvNonNegative(cols.getOrNull(12), 0.0) ?: continue
             val input = ProductInput(
                 name = name,
                 sku = sku,
@@ -1181,16 +1254,16 @@ class InventoryRepository(
                 brandName = cols.getOrNull(4).orEmpty(),
                 supplierId = "",
                 description = "",
-                purchasePrice = cols.getOrNull(5)?.toDoubleOrNull() ?: 0.0,
-                sellingPrice = cols.getOrNull(6)?.toDoubleOrNull() ?: 0.0,
+                purchasePrice = purchasePrice,
+                sellingPrice = sellingPrice,
                 wholesalePrice = 0.0,
-                mrp = cols.getOrNull(7)?.toDoubleOrNull() ?: (cols.getOrNull(6)?.toDoubleOrNull() ?: 0.0),
-                taxRatePercent = cols.getOrNull(8)?.toDoubleOrNull() ?: 0.0,
+                mrp = mrp,
+                taxRatePercent = taxRate,
                 hsnCode = cols.getOrNull(9).orEmpty(),
                 unit = cols.getOrNull(10).orEmpty().ifBlank { "PCS" },
-                minStock = cols.getOrNull(11)?.toDoubleOrNull() ?: 5.0,
+                minStock = minStock,
                 maxStock = 500.0,
-                openingStock = cols.getOrNull(12)?.toDoubleOrNull() ?: 0.0,
+                openingStock = openingStock,
                 batchNumber = "",
                 expiryDateMs = 0L,
                 serialNumber = "",
@@ -1216,7 +1289,7 @@ class InventoryRepository(
         db.auditLogDao().append(
             AuditLogEntity(
                 id = "log_${UUID.randomUUID().toString().replace("-", "").take(16)}",
-                idempotencyKey = "${action}_${entityId}_$now",
+                idempotencyKey = ValidationGuards.uniqueAuditKey(action, entityId, now),
                 orgId = orgId,
                 branchId = branchId,
                 employeeId = actor.id,
@@ -1247,7 +1320,14 @@ class InventoryRepository(
     }
 
     private fun csvEsc(raw: String): String =
-        if (raw.contains(',') || raw.contains('"') || raw.contains('\n')) "\"${raw.replace("\"", "\"\"")}\"" else raw
+        if (raw.contains(',') || raw.contains('"') || raw.contains('\n') || raw.contains('\r')) "\"${raw.replace("\"", "\"\"")}\"" else raw
+
+    private fun parseCsvNonNegative(raw: String?, defaultVal: Double): Double? {
+        val trimmed = raw?.trim().orEmpty()
+        if (trimmed.isEmpty()) return defaultVal
+        val parsed = trimmed.toDoubleOrNull() ?: return null
+        return if (parsed.isFinite() && parsed >= 0.0) parsed else null
+    }
 
     private fun parseCsvLine(line: String): List<String> {
         val result = mutableListOf<String>()

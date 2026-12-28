@@ -58,7 +58,7 @@ import com.example.core.security.RbacPolicy
 import com.example.ui.components.AccessRestrictedCard
 import com.example.ui.components.NexusTextField
 import com.example.ui.components.RoleChip
-import java.text.SimpleDateFormat
+import com.example.core.util.NexusFormatters
 import java.util.Date
 import java.util.Locale
 
@@ -71,7 +71,7 @@ fun AuditLogScreen(
     BackHandler { onBack() }
     val role = remember(employee.role) { EmployeeRole.fromRaw(employee.role) }
     val allowed = remember(role) { RbacPolicy.hasPermission(role, Permission.VIEW_AUDIT_LOGS) }
-    val fmt = remember { SimpleDateFormat("dd MMM yyyy, hh:mm:ss a", Locale.getDefault()) }
+
 
     Box(
         modifier = Modifier
@@ -97,7 +97,7 @@ fun AuditLogScreen(
                     contentPadding = PaddingValues(bottom = 24.dp)
                 ) {
                     items(logs, key = { it.id }) { entry ->
-                        AuditRowCard(entry = entry, formattedTime = fmt.format(Date(entry.createdAtMs)))
+                        AuditRowCard(entry = entry, formattedTime = NexusFormatters.formatDateTimeSeconds(entry.createdAtMs))
                     }
                 }
             }

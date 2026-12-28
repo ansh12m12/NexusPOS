@@ -107,13 +107,13 @@ class RestaurantViewModel(
 
     fun toggleReserved(tableId: String, reserved: Boolean) {
         viewModelScope.launch {
-            restaurantRepo.setTableReserved(tableId, reserved)
+            restaurantRepo.setTableReserved(tableId, reserved, expectedOrgId = orgId)
         }
     }
 
     fun deleteTable(tableId: String, onResult: (Result<Unit>) -> Unit) {
         viewModelScope.launch {
-            onResult(restaurantRepo.deleteTable(tableId))
+            onResult(restaurantRepo.deleteTable(tableId, expectedOrgId = orgId))
         }
     }
 
@@ -220,7 +220,7 @@ class RestaurantViewModel(
 
     fun deleteModifierGroup(groupId: String) {
         viewModelScope.launch {
-            restaurantRepo.deleteModifierGroup(groupId)
+            restaurantRepo.deleteModifierGroup(groupId, expectedOrgId = orgId)
         }
     }
 

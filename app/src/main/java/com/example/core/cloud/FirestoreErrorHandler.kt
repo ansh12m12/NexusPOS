@@ -26,7 +26,8 @@ fun handleFirestoreError(exception: Throwable, operationType: OperationType, pat
 
     val currentUser = try {
         Firebase.auth.currentUser
-    } catch (_: Exception) {
+    } catch (e: Exception) {
+        Log.w("FirestoreErrorHandler", "Unable to read current auth user for diagnostics", e)
         null
     }
 

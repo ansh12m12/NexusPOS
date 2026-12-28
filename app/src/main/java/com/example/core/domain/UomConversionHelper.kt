@@ -82,13 +82,15 @@ object UomConversionHelper {
     val COMMON_ALTERNATE_UNITS = listOf("BOX", "PACK", "CASE", "DOZEN", "CARTON", "STRIP", "BOTTLE", "BAG", "KG", "GRAM", "LITER", "ML")
 
     fun toStockQty(qty: Double, conversionFactor: Double): Double {
-        val safeFactor = if (conversionFactor > 0.0) conversionFactor else 1.0
+        if (!qty.isFinite()) return 0.0
+        val safeFactor = if (conversionFactor.isFinite() && conversionFactor > 0.0) conversionFactor else 1.0
         return WeightUnitHelper.round3(qty * safeFactor)
     }
 
     fun effectivePrice(basePrice: Double, factor: Double, overridePrice: Double): Double {
-        if (overridePrice > 0.0001) return round2(overridePrice)
-        val safeFactor = if (factor > 0.0) factor else 1.0
+        if (overridePrice.isFinite() && overridePrice > 0.0001) return round2(overridePrice)
+        if (!basePrice.isFinite() || basePrice <= 0.0) return 0.0
+        val safeFactor = if (factor.isFinite() && factor > 0.0) factor else 1.0
         return round2(basePrice * safeFactor)
     }
 

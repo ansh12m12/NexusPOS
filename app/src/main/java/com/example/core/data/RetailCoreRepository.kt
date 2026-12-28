@@ -4,6 +4,7 @@ import androidx.room.withTransaction
 import com.example.core.cloud.CloudSyncBackend
 import com.example.core.config.AutomationSettings
 import com.example.core.config.FeatureFlags
+import com.example.core.config.FeatureKeys
 import com.example.core.database.AuditLogEntity
 import com.example.core.database.BranchEntity
 import com.example.core.database.BusinessSettingEntity
@@ -12,12 +13,17 @@ import com.example.core.database.OrganisationEntity
 import com.example.core.database.RetailCoreDatabase
 import com.example.core.database.SyncQueueEntity
 import com.example.core.datastore.AppPreferences
+import com.example.core.domain.ValidationGuards
 import com.example.core.security.EmployeeRole
 import com.example.core.security.Permission
 import com.example.core.security.PinHasher
 import com.example.core.security.RbacPolicy
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
 import org.json.JSONObject
 import java.util.UUID
 
@@ -34,7 +40,8 @@ data class BusinessSetupInput(
     val address: String,
     val ownerName: String,
     val ownerPin: String,
-    val defaultLanguage: String
+    val defaultLanguage: String,
+    val enablePinLock: Boolean = true
 )
 
 data class SetupResult(
@@ -64,8 +71,17 @@ class RetailCoreRepository(
     fun observeOrganisation(ownerUid: String): Flow<OrganisationEntity?> =
         db.organisationDao().observeByOwner(ownerUid)
 
-    fun observeOrganisations(ownerUid: String): Flow<List<OrganisationEntity>> =
-        db.organisationDao().observeAllByOwner(ownerUid)
+    @OptIn(ExperimentalCoroutinesApi::class)
+    fun observeOrganisations(ownerUid: String): Flow<List<OrganisationEntity>> {
+        val ownedFlow = db.organisationDao().observeAllByOwner(ownerUid)
+        if (isLocalOnlyOwner(ownerUid)) return ownedFlow
+        val activeJoinedFlow = prefs.observeActiveOrgForOwner(ownerUid).flatMapLatest { activeId ->
+            if (activeId.isBlank()) flowOf(null) else db.organisationDao().observeById(activeId)
+        }
+        return combine(ownedFlow, activeJoinedFlow) { owned, active ->
+            if (active != null && owned.none { it.id == active.id }) owned + active else owned
+        }
+    }
 
     fun observeActiveOrgId(ownerUid: String): Flow<String> =
         prefs.observeActiveOrgForOwner(ownerUid)
@@ -116,7 +132,7 @@ class RetailCoreRepository(
         branchId: String,
         actor: EmployeeEntity,
         flags: FeatureFlags
-    ): Result<Unit> = runCatching {
+    ): Result<Unit> = ValidationGuards.runGuarded {
         val role = EmployeeRole.fromRaw(actor.role)
         if (!RbacPolicy.hasPermission(role, Permission.MANAGE_SETTINGS)) {
             error("Only Owner or authorized Manager can change feature modules.")
@@ -125,7 +141,7 @@ class RetailCoreRepository(
         val syncState = if (isLocalOnlyOwner(org.ownerUid)) "LOCAL" else "QUEUED"
         val audit = AuditLogEntity(
             id = "log_${UUID.randomUUID().toString().replace("-", "").take(16)}",
-            idempotencyKey = "FEATURES_UPDATED_${org.id}_$now",
+            idempotencyKey = ValidationGuards.uniqueAuditKey("FEATURES_UPDATED", org.id, now),
             orgId = org.id,
             branchId = branchId,
             employeeId = actor.id,
@@ -156,7 +172,7 @@ class RetailCoreRepository(
         branchId: String,
         actor: EmployeeEntity,
         settings: AutomationSettings
-    ): Result<Unit> = runCatching {
+    ): Result<Unit> = ValidationGuards.runGuarded {
         val role = EmployeeRole.fromRaw(actor.role)
         if (!RbacPolicy.hasPermission(role, Permission.MANAGE_SETTINGS)) {
             error("Only Owner or authorized Manager can update payment & overdue automation settings.")
@@ -165,7 +181,7 @@ class RetailCoreRepository(
         val syncState = if (isLocalOnlyOwner(org.ownerUid)) "LOCAL" else "QUEUED"
         val audit = AuditLogEntity(
             id = "log_${UUID.randomUUID().toString().replace("-", "").take(16)}",
-            idempotencyKey = "AUTOMATION_UPDATED_${org.id}_$now",
+            idempotencyKey = ValidationGuards.uniqueAuditKey("AUTOMATION_UPDATED", org.id, now),
             orgId = org.id,
             branchId = branchId,
             employeeId = actor.id,
@@ -192,10 +208,23 @@ class RetailCoreRepository(
         return try {
             require(input.businessName.trim().length >= 2) { "Business name must be at least 2 characters" }
             require(input.branchName.trim().length >= 2) { "Branch name must be at least 2 characters" }
-            require(input.branchCode.trim().length in 2..16) { "Branch code must be 2–16 characters" }
+            require(ValidationGuards.isValidBranchCode(input.branchCode)) {
+                "Branch code must be 2–16 letters, numbers, '-' or '_'"
+            }
+            require(ValidationGuards.isValidCurrencyCode(input.currencyCode)) {
+                "Currency code must be a 3–6 letter ISO code (e.g., INR, USD)"
+            }
+            require(input.taxScheme.trim().uppercase() in ValidationGuards.VALID_TAX_SCHEMES) {
+                "Unsupported tax scheme."
+            }
+            require(input.defaultLanguage.trim().lowercase() in ValidationGuards.VALID_LANGUAGES) {
+                "Unsupported default language."
+            }
             require(input.ownerName.trim().length >= 2) { "Owner name must be at least 2 characters" }
-            require(input.ownerPin.length in 4..6 && input.ownerPin.all { it.isDigit() }) {
-                "Owner PIN must be 4 to 6 digits"
+            if (input.enablePinLock || input.ownerPin.isNotBlank()) {
+                require(input.ownerPin.length in 4..6 && input.ownerPin.all { it.isDigit() }) {
+                    "Owner PIN must be 4 to 6 digits"
+                }
             }
 
             val now = System.currentTimeMillis()
@@ -204,8 +233,9 @@ class RetailCoreRepository(
             val ownerEmpId = "emp_${UUID.randomUUID().toString().replace("-", "").take(12)}"
             val logId = "log_${UUID.randomUUID().toString().replace("-", "").take(16)}"
 
-            val salt = PinHasher.generateSaltBase64()
-            val pinHash = PinHasher.hashPin(input.ownerPin, salt)
+            val hasPin = input.ownerPin.isNotBlank()
+            val salt = if (hasPin) PinHasher.generateSaltBase64() else ""
+            val pinHash = if (hasPin) PinHasher.hashPin(input.ownerPin, salt) else ""
 
             val localOnly = isLocalOnlyOwner(input.ownerUid)
             val initialSyncState = if (localOnly) "LOCAL" else "QUEUED"
@@ -216,11 +246,11 @@ class RetailCoreRepository(
                 businessName = input.businessName.trim(),
                 businessType = input.businessType,
                 currencyCode = input.currencyCode.trim().uppercase(),
-                taxScheme = input.taxScheme,
+                taxScheme = input.taxScheme.trim().uppercase(),
                 gstin = input.gstin.trim().uppercase(),
                 phone = input.phone.trim(),
                 address = input.address.trim(),
-                defaultLanguage = input.defaultLanguage,
+                defaultLanguage = input.defaultLanguage.trim().lowercase(),
                 syncVersion = 1L,
                 syncState = initialSyncState,
                 createdAtMs = now,
@@ -276,6 +306,14 @@ class RetailCoreRepository(
                 db.organisationDao().upsert(org)
                 db.branchDao().upsert(branch)
                 db.employeeDao().upsert(owner)
+                db.settingDao().put(
+                    BusinessSettingEntity(
+                        orgId = orgId,
+                        settingKey = FeatureKeys.PIN_LOCK_ENABLED,
+                        settingValue = input.enablePinLock.toString(),
+                        updatedAtMs = now
+                    )
+                )
                 db.auditLogDao().append(audit)
                 if (!localOnly) {
                     db.syncQueueDao().enqueue(
@@ -336,7 +374,58 @@ class RetailCoreRepository(
 
     suspend fun verifyEmployeePin(employee: EmployeeEntity, pin: String): Boolean {
         if (!employee.active) return false
+        if (employee.pinSalt.isBlank() || employee.pinHash.isBlank()) return false
         return PinHasher.verifyPin(pin, employee.pinSalt, employee.pinHash)
+    }
+
+    suspend fun updateEmployeePin(
+        org: OrganisationEntity,
+        branchId: String,
+        targetEmployee: EmployeeEntity,
+        actor: EmployeeEntity,
+        newPin: String
+    ): Result<EmployeeEntity> {
+        return try {
+            require(newPin.length in 4..6 && newPin.all { it.isDigit() }) {
+                "PIN must be 4 to 6 digits."
+            }
+            val now = System.currentTimeMillis()
+            val salt = PinHasher.generateSaltBase64()
+            val hash = PinHasher.hashPin(newPin, salt)
+            val updated = targetEmployee.copy(
+                pinSalt = salt,
+                pinHash = hash,
+                syncVersion = targetEmployee.syncVersion + 1L,
+                updatedAtMs = now
+            )
+            val syncState = if (isLocalOnlyOwner(org.ownerUid)) "LOCAL" else "QUEUED"
+            val audit = AuditLogEntity(
+                id = "log_${UUID.randomUUID().toString().replace("-", "").take(16)}",
+                idempotencyKey = ValidationGuards.uniqueAuditKey("pin_update", targetEmployee.id, now),
+                orgId = org.id,
+                branchId = branchId,
+                employeeId = actor.id,
+                employeeName = actor.displayName,
+                action = "STAFF_PIN_UPDATED",
+                entityType = "EMPLOYEE",
+                entityId = targetEmployee.id,
+                details = "Updated app lock PIN for ${targetEmployee.displayName}",
+                syncState = syncState,
+                createdAtMs = now
+            )
+            db.withTransaction {
+                db.employeeDao().upsert(updated)
+                db.auditLogDao().append(audit)
+            }
+            if (!isLocalOnlyOwner(org.ownerUid)) {
+                pushOrQueueAudit(audit, org.ownerUid)
+            }
+            Result.success(updated)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
     }
 
     suspend fun logAuditEvent(
@@ -352,7 +441,7 @@ class RetailCoreRepository(
         val id = "log_${UUID.randomUUID().toString().replace("-", "").take(16)}"
         val entry = AuditLogEntity(
             id = id,
-            idempotencyKey = "${action}_${entityId}_$now",
+            idempotencyKey = ValidationGuards.uniqueAuditKey(action, entityId, now),
             orgId = orgId,
             branchId = branchId,
             employeeId = actor.id,
@@ -415,6 +504,18 @@ class RetailCoreRepository(
                 "Only Owner/Admin can change business settings."
             }
             require(businessName.trim().length >= 2) { "Business name is required." }
+            val cleanCurrency = currencyCode.trim().uppercase()
+            val cleanTax = taxScheme.trim().uppercase()
+            val cleanLang = languageCode.trim().lowercase()
+            require(ValidationGuards.isValidCurrencyCode(cleanCurrency)) {
+                "Currency code must be a 3–6 letter ISO code (e.g., INR, USD)."
+            }
+            require(cleanTax in ValidationGuards.VALID_TAX_SCHEMES) {
+                "Unsupported tax scheme."
+            }
+            require(cleanLang in ValidationGuards.VALID_LANGUAGES) {
+                "Unsupported language code."
+            }
 
             val localOnly = isLocalOnlyOwner(org.ownerUid)
             val now = System.currentTimeMillis()
@@ -424,10 +525,10 @@ class RetailCoreRepository(
                 gstin = gstin.trim().uppercase(),
                 phone = phone.trim(),
                 address = address.trim(),
-                taxScheme = taxScheme,
-                currencyCode = currencyCode.trim().uppercase(),
+                taxScheme = cleanTax,
+                currencyCode = cleanCurrency,
                 pharmacyMode = pharmacyMode,
-                defaultLanguage = languageCode,
+                defaultLanguage = cleanLang,
                 syncVersion = org.syncVersion + 1L,
                 syncState = if (localOnly) "LOCAL" else "QUEUED",
                 updatedAtMs = now
@@ -435,7 +536,7 @@ class RetailCoreRepository(
 
             val audit = AuditLogEntity(
                 id = "log_${UUID.randomUUID().toString().replace("-", "").take(16)}",
-                idempotencyKey = "SETTINGS_UPDATED_${org.id}_$now",
+                idempotencyKey = ValidationGuards.uniqueAuditKey("SETTINGS_UPDATED", org.id, now),
                 orgId = org.id,
                 branchId = branchId,
                 employeeId = actor.id,
@@ -512,7 +613,8 @@ class RetailCoreRepository(
 
                 val orgScopedTables = listOf(
                     "purchase_orders", "supplier_ledger", "suppliers",
-                    "product_variants", "price_history", "stock_movements", "product_meta", "products",
+                    "product_uom_conversions", "product_variants", "price_history", "stock_movements", "product_meta", "products",
+                    "pricing_rules", "record_activities",
                     "categories", "brands",
                     "credit_reminders", "credit_ledger", "customers",
                     "sale_payments", "sales", "held_bills",

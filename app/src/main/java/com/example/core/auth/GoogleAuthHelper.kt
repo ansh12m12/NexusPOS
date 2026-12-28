@@ -166,7 +166,10 @@ fun attemptAutoSignIn(
             }
         } catch (e: CancellationException) {
             throw e
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            if (e !is androidx.credentials.exceptions.NoCredentialException) {
+                AppErrorLogger.logWarning("AUTH", "Silent Google sign-in attempt failed", "GoogleAuthHelper", e)
+            }
             onUnauthenticated()
         }
     }
@@ -197,7 +200,8 @@ fun onGoogleSignInClicked(
     }
     val activeCredManager = try {
         CredentialManager.create(activity)
-    } catch (_: Exception) {
+    } catch (e: Exception) {
+        AppErrorLogger.logWarning("AUTH", "Activity CredentialManager creation failed; using fallback", "GoogleAuthHelper", e)
         credentialManager
     }
     val signInOption = GetSignInWithGoogleOption.Builder(serverClientId = clientId).build()

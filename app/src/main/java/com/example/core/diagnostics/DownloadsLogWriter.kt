@@ -9,11 +9,9 @@ import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
 import androidx.core.content.ContextCompat
+import com.example.core.util.NexusFormatters
 import java.io.File
 import java.io.FileOutputStream
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
 
 data class ErrorFileWriteResult(
     val displayLocation: String,
@@ -33,12 +31,12 @@ object DownloadsLogWriter {
     private const val MIME_PLAIN = "text/plain"
 
     fun dailyFileName(timestampMs: Long = System.currentTimeMillis()): String {
-        val day = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date(timestampMs))
+        val day = NexusFormatters.formatIsoDate(timestampMs)
         return "nexuspos_errors_$day.txt"
     }
 
     fun reportFileName(timestampMs: Long = System.currentTimeMillis()): String {
-        val stamp = SimpleDateFormat("yyyy-MM-dd_HHmmss", Locale.US).format(Date(timestampMs))
+        val stamp = NexusFormatters.formatFileStamp(timestampMs)
         return "nexuspos_error_report_$stamp.txt"
     }
 
@@ -103,13 +101,22 @@ object DownloadsLogWriter {
                     put(MediaStore.MediaColumns.IS_PENDING, 1)
                 }
                 targetUri = resolver.insert(collection, values) ?: return@runCatching null
-                resolver.openOutputStream(targetUri, "wt")?.use { out ->
-                    out.write(bytes)
-                    out.flush()
-                } ?: return@runCatching null
-
-                val done = ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }
-                resolver.update(targetUri, done, null, null)
+                try {
+                    val stream = resolver.openOutputStream(targetUri, "wt")
+                        ?: run {
+                            runCatching { resolver.delete(targetUri, null, null) }
+                            return@runCatching null
+                        }
+                    stream.use { out ->
+                        out.write(bytes)
+                        out.flush()
+                    }
+                    val done = ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }
+                    resolver.update(targetUri, done, null, null)
+                } catch (e: Exception) {
+                    runCatching { resolver.delete(targetUri, null, null) }
+                    throw e
+                }
             } else {
                 resolver.openOutputStream(targetUri, "wt")?.use { out ->
                     out.write(bytes)

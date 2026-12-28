@@ -25,6 +25,10 @@ service cloud.firestore {
       return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
     }
 
+    function isValidShopCode(code) {
+      return code is string && code.matches('^[A-Z0-9]{6,10}$');
+    }
+
     function isValidTimestamp(ts) {
       return ts is timestamp && ts <= request.time;
     }
@@ -40,6 +44,22 @@ service cloud.firestore {
       return !(field in data) || (data[field] is string && data[field].size() <= maxLen);
     }
 
+    function isOptionalNumber(data, field) {
+      return !(field in data) || (data[field] is number);
+    }
+
+    function isOrgOwner(orgId) {
+      return isSignedIn() &&
+             exists(/databases/$(database)/documents/orgs/$(orgId)) &&
+             get(/databases/$(database)/documents/orgs/$(orgId)).data.ownerUid == request.auth.uid;
+    }
+
+    function isOrgMember(orgId) {
+      return isSignedIn() &&
+             exists(/databases/$(database)/documents/orgs/$(orgId)) &&
+             request.auth.uid in get(/databases/$(database)/documents/orgs/$(orgId)).data.memberUids;
+    }
+
     // --- Validation Blueprints ---
     function isValidUserOrgLink(data) {
       return data.userId is string && data.userId == request.auth.uid &&
@@ -53,16 +73,28 @@ service cloud.firestore {
              isValidMemberList(data.memberUids) &&
              data.ownerUid in data.memberUids &&
              data.businessName is string && data.businessName.size() >= 2 && data.businessName.size() <= 120 &&
-             data.businessType in ['GROCERY', 'SUPERMARKET', 'GARMENTS', 'ELECTRONICS', 'PHARMACY', 'WHOLESALE', 'GENERAL'] &&
+             data.businessType in ['GROCERY', 'SUPERMARKET', 'CAFE', 'BAKERY', 'RESTAURANT', 'GARMENTS', 'ELECTRONICS', 'PHARMACY', 'WHOLESALE', 'GENERAL'] &&
              data.currencyCode is string && data.currencyCode.size() >= 3 && data.currencyCode.size() <= 6 &&
              data.taxScheme in ['GST', 'VAT', 'SALES_TAX', 'NONE'] &&
              isOptionalString(data, 'gstin', 32) &&
              isOptionalString(data, 'phone', 32) &&
              isOptionalString(data, 'address', 300) &&
+             isOptionalString(data, 'joinCode', 10) &&
              data.defaultLanguage in ['en', 'hi', 'gu'] &&
              data.syncVersion is int && data.syncVersion >= 1 &&
              isValidTimestamp(data.createdAt) &&
              isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidShopCodeDoc(data, code) {
+      return data.code is string && data.code == code && isValidShopCode(code) &&
+             data.orgId is string && isValidId(data.orgId) &&
+             data.ownerUid is string && isValidId(data.ownerUid) &&
+             data.orgName is string && data.orgName.size() >= 2 && data.orgName.size() <= 120 &&
+             data.defaultRole in ['MANAGER', 'CASHIER', 'INVENTORY'] &&
+             data.active is bool &&
+             data.expiresAtMs is int && data.expiresAtMs >= 0 &&
+             isValidTimestamp(data.createdAt);
     }
 
     function isValidBranch(data, orgId) {
@@ -93,6 +125,158 @@ service cloud.firestore {
              isValidTimestamp(data.createdAt);
     }
 
+    function isValidProduct(data, orgId) {
+      return data.orgId is string && data.orgId == orgId &&
+             data.name is string && data.name.size() >= 1 && data.name.size() <= 160 &&
+             data.sku is string && data.sku.size() >= 1 && data.sku.size() <= 64 &&
+             isOptionalString(data, 'barcode', 64) &&
+             isOptionalString(data, 'categoryName', 80) &&
+             isOptionalString(data, 'brandName', 80) &&
+             isOptionalString(data, 'description', 500) &&
+             isOptionalString(data, 'hsnCode', 32) &&
+             isOptionalString(data, 'unit', 24) &&
+             isOptionalString(data, 'tags', 500) &&
+             isOptionalString(data, 'variantSummary', 300) &&
+             data.purchasePrice is number && data.purchasePrice >= 0 &&
+             data.sellingPrice is number && data.sellingPrice >= 0 &&
+             data.wholesalePrice is number && data.wholesalePrice >= 0 &&
+             data.mrp is number && data.mrp >= 0 &&
+             data.taxRatePercent is number && data.taxRatePercent >= 0 && data.taxRatePercent <= 100 &&
+             data.minStock is number && data.minStock >= 0 &&
+             data.maxStock is number && data.maxStock >= 0 &&
+             data.stockQty is number &&
+             data.sellByWeight is bool &&
+             data.hasVariants is bool &&
+             data.status in ['ACTIVE', 'ARCHIVED'] &&
+             data.createdAtMs is int && data.createdAtMs >= 0 &&
+             data.updatedAtMs is int && data.updatedAtMs >= 0 &&
+             isOptionalString(data, 'updatedByUid', 128) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidStockMovement(data, orgId) {
+      return data.orgId is string && data.orgId == orgId &&
+             data.idempotencyKey is string && data.idempotencyKey.size() >= 1 && data.idempotencyKey.size() <= 160 &&
+             data.branchId is string && isValidId(data.branchId) &&
+             data.productId is string && isValidId(data.productId) &&
+             data.productName is string && data.productName.size() >= 1 && data.productName.size() <= 160 &&
+             isOptionalString(data, 'variantId', 128) &&
+             isOptionalString(data, 'variantName', 120) &&
+             isOptionalString(data, 'batchNumber', 64) &&
+             data.refType is string && data.refType.size() >= 1 && data.refType.size() <= 48 &&
+             isOptionalString(data, 'refId', 128) &&
+             data.qtyDelta is number &&
+             data.balanceAfter is number &&
+             isOptionalNumber(data, 'unitCost') &&
+             isOptionalString(data, 'note', 400) &&
+             data.employeeId is string && isValidId(data.employeeId) &&
+             data.employeeName is string && data.employeeName.size() >= 1 && data.employeeName.size() <= 100 &&
+             data.createdAtMs is int && data.createdAtMs >= 0 &&
+             isOptionalString(data, 'createdByUid', 128) &&
+             isValidTimestamp(data.createdAt);
+    }
+
+    function isValidSale(data, orgId) {
+      return data.orgId is string && data.orgId == orgId &&
+             data.branchId is string && isValidId(data.branchId) &&
+             data.invoiceNo is string && data.invoiceNo.size() >= 1 && data.invoiceNo.size() <= 64 &&
+             data.docType in ['INVOICE', 'QUOTATION', 'SALES_ORDER'] &&
+             data.status is string && data.status.size() >= 1 && data.status.size() <= 32 &&
+             isOptionalString(data, 'customerId', 128) &&
+             isOptionalString(data, 'customerName', 120) &&
+             data.cashierId is string && isValidId(data.cashierId) &&
+             data.cashierName is string && data.cashierName.size() >= 1 && data.cashierName.size() <= 100 &&
+             data.taxInclusive is bool &&
+             data.subtotal is number &&
+             data.discountTotal is number &&
+             data.invoiceDiscountType in ['FIXED', 'PERCENT'] &&
+             data.invoiceDiscountValue is number &&
+             data.taxTotal is number &&
+             data.grandTotal is number &&
+             data.costTotal is number &&
+             data.paidTotal is number &&
+             data.creditTotal is number &&
+             isOptionalString(data, 'paymentSummary', 240) &&
+             isOptionalString(data, 'notes', 500) &&
+             isOptionalString(data, 'refSaleId', 128) &&
+             data.docstatus in [0, 1, 2] &&
+             isOptionalString(data, 'amendedFrom', 128) &&
+             data.amendmentSeq is int && data.amendmentSeq >= 0 &&
+             isOptionalString(data, 'appliedPricingRuleSummary', 500) &&
+             data.itemsJson is string && data.itemsJson.size() <= 50000 &&
+             data.paymentsJson is string && data.paymentsJson.size() <= 16000 &&
+             data.createdAtMs is int && data.createdAtMs >= 0 &&
+             data.updatedAtMs is int && data.updatedAtMs >= 0 &&
+             isOptionalString(data, 'updatedByUid', 128) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidCustomer(data, orgId) {
+      return data.orgId is string && data.orgId == orgId &&
+             data.customerCode is string && data.customerCode.size() >= 1 && data.customerCode.size() <= 40 &&
+             data.name is string && data.name.size() >= 1 && data.name.size() <= 120 &&
+             isOptionalString(data, 'phone', 32) &&
+             isOptionalString(data, 'email', 120) &&
+             isOptionalString(data, 'address', 300) &&
+             isOptionalString(data, 'gstin', 32) &&
+             isOptionalString(data, 'dobText', 32) &&
+             data.segment in ['REGULAR', 'VIP', 'WHOLESALE', 'NEW'] &&
+             data.creditLimit is number && data.creditLimit >= 0 &&
+             data.defaultDiscountPercent is number && data.defaultDiscountPercent >= 0 && data.defaultDiscountPercent <= 100 &&
+             data.defaultDueDays is int && data.defaultDueDays >= 0 && data.defaultDueDays <= 365 &&
+             data.reminderConsent is bool &&
+             data.overdueChargeEnabled is bool &&
+             data.autoCreditSmsEnabled is bool &&
+             isOptionalString(data, 'creditSmsPresetId', 64) &&
+             isOptionalString(data, 'notes', 500) &&
+             data.status in ['ACTIVE', 'ARCHIVED'] &&
+             data.createdAtMs is int && data.createdAtMs >= 0 &&
+             data.updatedAtMs is int && data.updatedAtMs >= 0 &&
+             isOptionalString(data, 'updatedByUid', 128) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidCreditLedgerEntry(data, orgId) {
+      return data.orgId is string && data.orgId == orgId &&
+             data.idempotencyKey is string && data.idempotencyKey.size() >= 1 && data.idempotencyKey.size() <= 160 &&
+             data.branchId is string && isValidId(data.branchId) &&
+             data.customerId is string && isValidId(data.customerId) &&
+             data.customerName is string && data.customerName.size() >= 1 && data.customerName.size() <= 120 &&
+             data.entryType in ['OPENING', 'SALE_CREDIT', 'PAYMENT', 'ADVANCE', 'REFUND', 'ADJUSTMENT', 'REVERSAL', 'OVERDUE_CHARGE'] &&
+             isOptionalString(data, 'refId', 128) &&
+             data.debit is number && data.debit >= 0 &&
+             data.credit is number && data.credit >= 0 &&
+             isOptionalString(data, 'paymentMode', 32) &&
+             data.dueDateMs is int && data.dueDateMs >= 0 &&
+             isOptionalString(data, 'note', 500) &&
+             isOptionalString(data, 'billSaleId', 128) &&
+             isOptionalString(data, 'billInvoiceNo', 64) &&
+             data.employeeId is string && isValidId(data.employeeId) &&
+             data.employeeName is string && data.employeeName.size() >= 1 && data.employeeName.size() <= 100 &&
+             data.createdAtMs is int && data.createdAtMs >= 0 &&
+             isOptionalString(data, 'createdByUid', 128) &&
+             isValidTimestamp(data.createdAt);
+    }
+
+    function isValidExpense(data, orgId) {
+      return data.orgId is string && data.orgId == orgId &&
+             data.branchId is string && isValidId(data.branchId) &&
+             data.category is string && data.category.size() >= 1 && data.category.size() <= 40 &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 160 &&
+             data.amount is number && data.amount >= 0 &&
+             data.paymentMode in ['CASH', 'UPI', 'CARD', 'BANK'] &&
+             isOptionalString(data, 'vendorName', 120) &&
+             isOptionalString(data, 'referenceNo', 80) &&
+             isOptionalString(data, 'note', 500) &&
+             data.employeeId is string && isValidId(data.employeeId) &&
+             data.employeeName is string && data.employeeName.size() >= 1 && data.employeeName.size() <= 100 &&
+             data.incurredAtMs is int && data.incurredAtMs >= 0 &&
+             data.createdAtMs is int && data.createdAtMs >= 0 &&
+             data.deleted is bool &&
+             isOptionalString(data, 'createdByUid', 128) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
     // --- /users/{userId} ---
     match /users/{userId} {
       allow get: if isSignedIn() && isValidId(userId) && request.auth.uid == userId;
@@ -115,6 +299,24 @@ service cloud.firestore {
       allow delete: if isSignedIn() && isValidId(userId) && request.auth.uid == userId;
     }
 
+    // --- /shop_codes/{code} ---
+    // Exact-code lookup only (no list/enumeration) so staff can redeem an owner-issued invite code.
+    match /shop_codes/{code} {
+      allow get: if isSignedIn() && isValidShopCode(code);
+      allow list: if false;
+
+      allow create: if isSignedIn() &&
+                       isValidShopCode(code) &&
+                       incoming().keys().hasAll(['code', 'orgId', 'ownerUid', 'orgName', 'defaultRole', 'active', 'expiresAtMs', 'createdAt']) &&
+                       incoming().keys().hasOnly(['code', 'orgId', 'ownerUid', 'orgName', 'defaultRole', 'active', 'expiresAtMs', 'createdAt']) &&
+                       incoming().ownerUid == request.auth.uid &&
+                       isValidShopCodeDoc(incoming(), code) &&
+                       isOrgOwner(incoming().orgId);
+
+      allow update: if false;
+      allow delete: if isSignedIn() && isValidShopCode(code) && existing().ownerUid == request.auth.uid;
+    }
+
     // --- /orgs/{orgId} ---
     match /orgs/{orgId} {
       allow get: if isSignedIn() && isValidId(orgId) && request.auth.uid in existing().memberUids;
@@ -123,7 +325,7 @@ service cloud.firestore {
       allow create: if isSignedIn() &&
                        isValidId(orgId) &&
                        incoming().keys().hasAll(['ownerUid', 'memberUids', 'businessName', 'businessType', 'currencyCode', 'taxScheme', 'defaultLanguage', 'syncVersion', 'createdAt', 'updatedAt']) &&
-                       incoming().keys().hasOnly(['ownerUid', 'memberUids', 'businessName', 'businessType', 'currencyCode', 'taxScheme', 'gstin', 'phone', 'address', 'defaultLanguage', 'syncVersion', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['ownerUid', 'memberUids', 'businessName', 'businessType', 'currencyCode', 'taxScheme', 'gstin', 'phone', 'address', 'joinCode', 'defaultLanguage', 'syncVersion', 'createdAt', 'updatedAt']) &&
                        incoming().ownerUid == request.auth.uid &&
                        request.auth.uid in incoming().memberUids &&
                        isValidOrganisation(incoming());
@@ -131,17 +333,34 @@ service cloud.firestore {
       allow update: if isSignedIn() &&
                        isValidId(orgId) &&
                        isValidOrganisation(incoming()) &&
-                       existing().ownerUid == request.auth.uid &&
                        incoming().ownerUid == existing().ownerUid &&
                        incoming().createdAt == existing().createdAt &&
-                       incoming().diff(existing()).affectedKeys().hasOnly(['businessName', 'businessType', 'currencyCode', 'taxScheme', 'gstin', 'phone', 'address', 'defaultLanguage', 'memberUids', 'syncVersion', 'updatedAt']);
+                       (
+                         (
+                           existing().ownerUid == request.auth.uid &&
+                           incoming().diff(existing()).affectedKeys().hasOnly(['businessName', 'businessType', 'currencyCode', 'taxScheme', 'gstin', 'phone', 'address', 'joinCode', 'defaultLanguage', 'memberUids', 'syncVersion', 'updatedAt'])
+                         ) ||
+                         (
+                           // Staff self-join using an active owner-issued shop code
+                           incoming().diff(existing()).affectedKeys().hasOnly(['memberUids', 'joinCode', 'updatedAt']) &&
+                           'joinCode' in incoming() &&
+                           isValidShopCode(incoming().joinCode) &&
+                           exists(/databases/$(database)/documents/shop_codes/$(incoming().joinCode)) &&
+                           get(/databases/$(database)/documents/shop_codes/$(incoming().joinCode)).data.orgId == orgId &&
+                           get(/databases/$(database)/documents/shop_codes/$(incoming().joinCode)).data.active == true &&
+                           request.auth.uid in incoming().memberUids &&
+                           incoming().memberUids.hasAll(existing().memberUids) &&
+                           incoming().memberUids.size() <= existing().memberUids.size() + 1 &&
+                           incoming().memberUids.size() <= 50
+                         )
+                       );
 
       allow delete: if isSignedIn() && isValidId(orgId) && existing().ownerUid == request.auth.uid;
 
       // --- /orgs/{orgId}/branches/{branchId} ---
       match /branches/{branchId} {
-        allow get: if isSignedIn() && isValidId(orgId) && isValidId(branchId) && request.auth.uid in existing().memberUids;
-        allow list: if isSignedIn() && request.auth.uid in resource.data.memberUids;
+        allow get: if isSignedIn() && isValidId(orgId) && isValidId(branchId) && (request.auth.uid in existing().memberUids || isOrgMember(orgId));
+        allow list: if isSignedIn() && (request.auth.uid in resource.data.memberUids || isOrgMember(orgId));
 
         allow create: if isSignedIn() &&
                          isValidId(orgId) && isValidId(branchId) &&
@@ -150,8 +369,7 @@ service cloud.firestore {
                          incoming().ownerUid == request.auth.uid &&
                          request.auth.uid in incoming().memberUids &&
                          isValidBranch(incoming(), orgId) &&
-                         exists(/databases/$(database)/documents/orgs/$(orgId)) &&
-                         get(/databases/$(database)/documents/orgs/$(orgId)).data.ownerUid == request.auth.uid;
+                         isOrgOwner(orgId);
 
         allow update: if isSignedIn() &&
                          isValidId(orgId) && isValidId(branchId) &&
@@ -167,8 +385,8 @@ service cloud.firestore {
 
       // --- /orgs/{orgId}/audit_logs/{logId} (STRICT APPEND-ONLY) ---
       match /audit_logs/{logId} {
-        allow get: if isSignedIn() && isValidId(orgId) && isValidId(logId) && request.auth.uid in existing().memberUids;
-        allow list: if isSignedIn() && request.auth.uid in resource.data.memberUids;
+        allow get: if isSignedIn() && isValidId(orgId) && isValidId(logId) && (request.auth.uid in existing().memberUids || isOrgMember(orgId));
+        allow list: if isSignedIn() && (request.auth.uid in resource.data.memberUids || isOrgMember(orgId));
 
         allow create: if isSignedIn() &&
                          isValidId(orgId) && isValidId(logId) &&
@@ -176,11 +394,101 @@ service cloud.firestore {
                          incoming().keys().hasOnly(['orgId', 'ownerUid', 'memberUids', 'branchId', 'employeeId', 'employeeName', 'action', 'entityType', 'entityId', 'details', 'createdAt']) &&
                          request.auth.uid in incoming().memberUids &&
                          isValidAuditLog(incoming(), orgId) &&
-                         exists(/databases/$(database)/documents/orgs/$(orgId)) &&
-                         request.auth.uid in get(/databases/$(database)/documents/orgs/$(orgId)).data.memberUids;
+                         isOrgMember(orgId);
 
         allow update: if false;
         allow delete: if isSignedIn() && isValidId(orgId) && isValidId(logId) && existing().ownerUid == request.auth.uid;
+      }
+
+      // --- /orgs/{orgId}/products/{productId} (Latest-update-wins catalog sync) ---
+      match /products/{productId} {
+        allow get, list: if isValidId(orgId) && isOrgMember(orgId);
+
+        allow create: if isValidId(orgId) && isValidId(productId) &&
+                         isOrgMember(orgId) &&
+                         isValidProduct(incoming(), orgId);
+
+        allow update: if isValidId(orgId) && isValidId(productId) &&
+                         isOrgMember(orgId) &&
+                         incoming().orgId == existing().orgId &&
+                         isValidProduct(incoming(), orgId);
+
+        allow delete: if isValidId(orgId) && isValidId(productId) && isOrgOwner(orgId);
+      }
+
+      // --- /orgs/{orgId}/stock_movements/{movementId} (STRICT APPEND-ONLY replay log) ---
+      match /stock_movements/{movementId} {
+        allow get, list: if isValidId(orgId) && isOrgMember(orgId);
+
+        allow create: if isValidId(orgId) && isValidId(movementId) &&
+                         isOrgMember(orgId) &&
+                         isValidStockMovement(incoming(), orgId);
+
+        allow update: if false;
+        allow delete: if isValidId(orgId) && isValidId(movementId) && isOrgOwner(orgId);
+      }
+
+      // --- /orgs/{orgId}/sales/{saleId} (Embedded itemsJson/paymentsJson for atomic sync) ---
+      match /sales/{saleId} {
+        allow get, list: if isValidId(orgId) && isOrgMember(orgId);
+
+        allow create: if isValidId(orgId) && isValidId(saleId) &&
+                         isOrgMember(orgId) &&
+                         isValidSale(incoming(), orgId);
+
+        allow update: if isValidId(orgId) && isValidId(saleId) &&
+                         isOrgMember(orgId) &&
+                         incoming().orgId == existing().orgId &&
+                         isValidSale(incoming(), orgId);
+
+        allow delete: if isValidId(orgId) && isValidId(saleId) && isOrgOwner(orgId);
+      }
+
+      // --- /orgs/{orgId}/customers/{customerId} (Latest-update-wins directory sync) ---
+      match /customers/{customerId} {
+        allow get, list: if isValidId(orgId) && isOrgMember(orgId);
+
+        allow create: if isValidId(orgId) && isValidId(customerId) &&
+                         isOrgMember(orgId) &&
+                         isValidCustomer(incoming(), orgId);
+
+        allow update: if isValidId(orgId) && isValidId(customerId) &&
+                         isOrgMember(orgId) &&
+                         incoming().orgId == existing().orgId &&
+                         isValidCustomer(incoming(), orgId);
+
+        allow delete: if isValidId(orgId) && isValidId(customerId) && isOrgOwner(orgId);
+      }
+
+      // --- /orgs/{orgId}/credit_ledger/{entryId} (STRICT APPEND-ONLY khata ledger) ---
+      match /credit_ledger/{entryId} {
+        allow get, list: if isValidId(orgId) && isOrgMember(orgId);
+
+        allow create: if isValidId(orgId) && isValidId(entryId) &&
+                         isOrgMember(orgId) &&
+                         isValidCreditLedgerEntry(incoming(), orgId);
+
+        allow update: if false;
+        allow delete: if isValidId(orgId) && isValidId(entryId) && isOrgOwner(orgId);
+      }
+
+      // --- /orgs/{orgId}/expenses/{expenseId} (Member create, owner-only soft-delete/delete) ---
+      match /expenses/{expenseId} {
+        allow get, list: if isValidId(orgId) && isOrgMember(orgId);
+
+        allow create: if isValidId(orgId) && isValidId(expenseId) &&
+                         isOrgMember(orgId) &&
+                         incoming().deleted == false &&
+                         isValidExpense(incoming(), orgId);
+
+        allow update: if isValidId(orgId) && isValidId(expenseId) &&
+                         isOrgOwner(orgId) &&
+                         incoming().orgId == existing().orgId &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['deleted', 'updatedAt']) &&
+                         incoming().deleted is bool &&
+                         isValidTimestamp(incoming().updatedAt);
+
+        allow delete: if isValidId(orgId) && isValidId(expenseId) && isOrgOwner(orgId);
       }
     }
   }

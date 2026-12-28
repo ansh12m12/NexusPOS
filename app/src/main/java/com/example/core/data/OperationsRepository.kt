@@ -12,6 +12,7 @@ import com.example.core.database.StockMovementEntity
 import com.example.core.database.SyncConflictEntity
 import com.example.core.database.SyncQueueEntity
 import com.example.core.datastore.AppPreferences
+import com.example.core.domain.ValidationGuards
 import com.example.core.security.EmployeeRole
 import com.example.core.security.EncryptedBackupEngine
 import com.example.core.security.Permission
@@ -124,6 +125,7 @@ class OperationsRepository(
         val now = System.currentTimeMillis()
         db.withTransaction {
             val branch = db.branchDao().getById(branchId) ?: error("Branch not found.")
+            ValidationGuards.requireSameOrg(branch.orgId, orgId, "Branch")
             val all = db.branchDao().getAllByOrg(orgId)
             if (!active) {
                 check(all.count { it.active } > 1) { "At least one branch must remain active." }
@@ -151,17 +153,24 @@ class OperationsRepository(
     ): Result<BranchTransferEntity> = runGuarded {
         requirePermission(actor.role, Permission.EDIT_CATALOG_AND_STOCK)
         require(fromBranchId != toBranchId) { "Choose two different branches for transfer." }
-        require(qty > 0.0) { "Transfer quantity must be greater than zero." }
+        ValidationGuards.requireFinitePositive(qty, "Transfer quantity")
         val now = System.currentTimeMillis()
         db.withTransaction {
             val from = db.branchDao().getById(fromBranchId) ?: error("Source branch not found.")
             val to = db.branchDao().getById(toBranchId) ?: error("Destination branch not found.")
             val product = db.productDao().getById(productId) ?: error("Product not found.")
+            ValidationGuards.requireSameOrg(from.orgId, orgId, "Source branch")
+            ValidationGuards.requireSameOrg(to.orgId, orgId, "Destination branch")
+            ValidationGuards.requireSameOrg(product.orgId, orgId, "Product")
             check(product.stockQty + 0.0001 >= qty) {
                 "Insufficient stock (${product.stockQty} available) to transfer $qty."
             }
-            val seq = db.branchTransferDao().countByOrg(orgId) + 1
-            val transferNo = "TR-${from.branchCode}-${seq.toString().padStart(5, '0')}"
+            val prefix = "TR-${from.branchCode}-"
+            val existingNos = db.branchTransferDao().getTransferNumbersWithPrefix(orgId, prefix)
+            val seqRegex = Regex("""^${Regex.escape(prefix)}(\d+)$""")
+            val maxSeq = existingNos.mapNotNull { seqRegex.matchEntire(it)?.groupValues?.get(1)?.toIntOrNull() }.maxOrNull() ?: 0
+            val seq = maxSeq + 1
+            val transferNo = "$prefix${seq.toString().padStart(5, '0')}"
             val transfer = BranchTransferEntity(
                 id = "trf_${UUID.randomUUID().toString().replace("-", "").take(12)}",
                 orgId = orgId,
@@ -261,6 +270,7 @@ class OperationsRepository(
         val status = if (keepLocal) "KEPT_LOCAL" else "ACCEPTED_CLOUD"
         db.withTransaction {
             val conflict = db.syncConflictDao().getById(conflictId) ?: error("Conflict not found.")
+            ValidationGuards.requireSameOrg(conflict.orgId, orgId, "Sync conflict")
             db.syncConflictDao().resolve(conflictId, status, now)
             appendAudit(
                 orgId, branchId, actor, "SYNC_CONFLICT_RESOLVED", conflict.entityType, conflict.entityId,
@@ -362,6 +372,7 @@ class OperationsRepository(
         nowMs: Long = System.currentTimeMillis()
     ): Result<PharmacyDispenseLogEntity> = runGuarded {
         requirePermission(actor.role, Permission.POS_CHECKOUT)
+        ValidationGuards.requireSameOrg(product.orgId, orgId, "Product")
         val sched = scheduleClass.uppercase()
         val cleanBatch = batchNumber.trim()
         val cleanDoc = doctorName.trim()
@@ -416,7 +427,7 @@ class OperationsRepository(
         db.auditLogDao().append(
             AuditLogEntity(
                 id = "log_${UUID.randomUUID().toString().replace("-", "").take(16)}",
-                idempotencyKey = "${action}_${entityId}_$now",
+                idempotencyKey = ValidationGuards.uniqueAuditKey(action, entityId, now),
                 orgId = orgId,
                 branchId = branchId,
                 employeeId = actor.id,

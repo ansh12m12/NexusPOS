@@ -191,9 +191,9 @@ data class AutomationSettings(
         upiLink: String
     ): String {
         val preset = resolveCreditSmsPreset(presetId)
-        val billFmt = "$currencySymbol${String.format(Locale.getDefault(), "%.2f", billTotal)}"
-        val creditFmt = "$currencySymbol${String.format(Locale.getDefault(), "%.2f", creditAmount)}"
-        val balFmt = "$currencySymbol${String.format(Locale.getDefault(), "%.2f", totalBalance.coerceAtLeast(0.0))}"
+        val billFmt = com.example.core.util.NexusFormatters.formatMoney(currencySymbol, billTotal)
+        val creditFmt = com.example.core.util.NexusFormatters.formatMoney(currencySymbol, creditAmount)
+        val balFmt = com.example.core.util.NexusFormatters.formatMoney(currencySymbol, totalBalance.coerceAtLeast(0.0))
         val upiBlock = if (autoCreditSmsIncludeUpi && upiLink.isNotBlank()) " Pay UPI: $upiLink" else ""
         return creditPresetTemplateFor(preset)
             .replace("{shop}", shopName.trim().ifBlank { "our store" })
@@ -218,7 +218,7 @@ data class AutomationSettings(
         dueDateText: String,
         upiLink: String
     ): String {
-        val formattedAmt = "$currencySymbol${String.format(Locale.getDefault(), "%.2f", amountDue)}"
+        val formattedAmt = com.example.core.util.NexusFormatters.formatMoney(currencySymbol, amountDue)
         val upiBlock = if (upiLink.isNotBlank()) "\nPay via UPI: $upiLink" else ""
         return templateFor(tone)
             .replace("{shop}", shopName.trim().ifBlank { "our store" })
@@ -237,11 +237,11 @@ data class AutomationSettings(
         paymentMode: String,
         remainingBalance: Double
     ): String {
-        val paidFmt = "$currencySymbol${String.format(Locale.getDefault(), "%.2f", amountPaid)}"
+        val paidFmt = com.example.core.util.NexusFormatters.formatMoney(currencySymbol, amountPaid)
         val remFmt = if (remainingBalance <= 0.01) {
             "Settled (0.00)"
         } else {
-            "$currencySymbol${String.format(Locale.getDefault(), "%.2f", remainingBalance)}"
+            com.example.core.util.NexusFormatters.formatMoney(currencySymbol, remainingBalance)
         }
         return templateReceipt.ifBlank { DEFAULT_RECEIPT_TEMPLATE }
             .replace("{shop}", shopName.trim().ifBlank { "our store" })
@@ -352,11 +352,11 @@ data class AutomationSettings(
                 defaultCountryCode = map[KEY_COUNTRY_CODE]?.filter(Char::isDigit)?.ifBlank { "91" } ?: "91",
                 overdueEnabled = map[KEY_OVERDUE_ENABLED]?.toBooleanStrictOrNull() ?: false,
                 overdueMode = OverdueChargeMode.fromRaw(map[KEY_OVERDUE_MODE]),
-                overdueFlatFee = map[KEY_OVERDUE_FLAT]?.toDoubleOrNull()?.coerceAtLeast(0.0) ?: 50.0,
-                overduePercentRate = map[KEY_OVERDUE_PERCENT]?.toDoubleOrNull()?.coerceIn(0.0, 100.0) ?: 2.0,
+                overdueFlatFee = map[KEY_OVERDUE_FLAT]?.toDoubleOrNull()?.takeIf { it.isFinite() }?.coerceAtLeast(0.0) ?: 50.0,
+                overduePercentRate = map[KEY_OVERDUE_PERCENT]?.toDoubleOrNull()?.takeIf { it.isFinite() }?.coerceIn(0.0, 100.0) ?: 2.0,
                 overdueGraceDays = map[KEY_OVERDUE_GRACE_DAYS]?.toIntOrNull()?.coerceAtLeast(0) ?: 3,
                 overdueCycleDays = map[KEY_OVERDUE_CYCLE_DAYS]?.toIntOrNull()?.coerceAtLeast(1) ?: 30,
-                overdueMaxCap = map[KEY_OVERDUE_MAX_CAP]?.toDoubleOrNull()?.coerceAtLeast(0.0) ?: 0.0,
+                overdueMaxCap = map[KEY_OVERDUE_MAX_CAP]?.toDoubleOrNull()?.takeIf { it.isFinite() }?.coerceAtLeast(0.0) ?: 0.0,
                 reminderCooldownHours = map[KEY_REMINDER_COOLDOWN_HRS]?.toIntOrNull()?.coerceIn(1, 720) ?: 24,
                 templatePolite = map[KEY_TPL_POLITE].orEmpty().ifBlank { DEFAULT_POLITE_TEMPLATE },
                 templateFirm = map[KEY_TPL_FIRM].orEmpty().ifBlank { DEFAULT_FIRM_TEMPLATE },
@@ -366,7 +366,7 @@ data class AutomationSettings(
                 autoCreditSmsOnPartial = map[KEY_AUTO_CREDIT_SMS_PARTIAL]?.toBooleanStrictOrNull() ?: true,
                 autoCreditSmsManualKhata = map[KEY_AUTO_CREDIT_SMS_MANUAL]?.toBooleanStrictOrNull() ?: true,
                 autoCreditSmsIncludeUpi = map[KEY_AUTO_CREDIT_SMS_UPI]?.toBooleanStrictOrNull() ?: true,
-                autoCreditSmsMinAmount = map[KEY_AUTO_CREDIT_SMS_MIN_AMT]?.toDoubleOrNull()?.coerceAtLeast(0.0) ?: 0.0,
+                autoCreditSmsMinAmount = map[KEY_AUTO_CREDIT_SMS_MIN_AMT]?.toDoubleOrNull()?.takeIf { it.isFinite() }?.coerceAtLeast(0.0) ?: 0.0,
                 defaultCreditSmsPresetId = CreditSmsPreset.fromId(map[KEY_DEFAULT_CREDIT_SMS_PRESET]).id,
                 templateCreditStandard = map[KEY_TPL_CREDIT_STANDARD].orEmpty().ifBlank { CreditSmsPreset.STANDARD.defaultTemplate },
                 templateCreditFriendly = map[KEY_TPL_CREDIT_FRIENDLY].orEmpty().ifBlank { CreditSmsPreset.FRIENDLY.defaultTemplate },

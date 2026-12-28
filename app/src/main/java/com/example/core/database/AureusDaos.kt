@@ -15,6 +15,7 @@ interface RecordActivityDao {
         SELECT * FROM record_activities
         WHERE org_id = :orgId AND entity_type = :entityType AND entity_id = :entityId
         ORDER BY created_at_ms DESC
+        LIMIT 200
     """)
     fun observeForRecord(orgId: String, entityType: String, entityId: String): Flow<List<RecordActivityEntity>>
 
@@ -22,6 +23,7 @@ interface RecordActivityDao {
         SELECT * FROM record_activities
         WHERE org_id = :orgId AND activity_type = 'FOLLOW_UP' AND is_done = 0
         ORDER BY CASE WHEN due_at_ms > 0 THEN due_at_ms ELSE 9223372036854775807 END ASC, created_at_ms DESC
+        LIMIT 200
     """)
     fun observeOpenFollowUps(orgId: String): Flow<List<RecordActivityEntity>>
 

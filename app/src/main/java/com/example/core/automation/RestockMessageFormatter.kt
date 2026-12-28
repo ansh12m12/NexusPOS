@@ -2,8 +2,7 @@ package com.example.core.automation
 
 import com.example.core.database.ProductEntity
 import com.example.core.database.SupplierEntity
-import java.text.SimpleDateFormat
-import java.util.Date
+import com.example.core.util.NexusFormatters
 import java.util.Locale
 import kotlin.math.ceil
 import kotlin.math.max
@@ -12,7 +11,13 @@ data class RestockLine(
     val product: ProductEntity,
     val orderQty: Double
 ) {
-    val estimatedCost: Double get() = orderQty * product.purchasePrice.coerceAtLeast(0.0)
+    val estimatedCost: Double
+        get() {
+            val qty = if (orderQty.isFinite()) orderQty.coerceAtLeast(0.0) else 0.0
+            val price = if (product.purchasePrice.isFinite()) product.purchasePrice.coerceAtLeast(0.0) else 0.0
+            val total = qty * price
+            return if (total.isFinite()) total else 0.0
+        }
 }
 
 data class SupplierRestockGroup(
@@ -32,9 +37,13 @@ data class SupplierRestockGroup(
 object RestockMessageFormatter {
     const val UNASSIGNED_ID = "__unassigned__"
 
+    private fun safeFinite(value: Double): Double = if (value.isFinite()) value else 0.0
+
     fun suggestQty(product: ProductEntity): Double {
-        val target = if (product.minStock > 0.0) product.minStock * 2.0 else 10.0
-        val deficit = target - product.stockQty.coerceAtLeast(0.0)
+        val minStock = safeFinite(product.minStock).coerceAtLeast(0.0)
+        val stock = safeFinite(product.stockQty).coerceAtLeast(0.0)
+        val target = if (minStock > 0.0) minStock * 2.0 else 10.0
+        val deficit = target - stock
         return max(1.0, ceil(deficit))
     }
 
@@ -44,7 +53,7 @@ object RestockMessageFormatter {
     ): List<SupplierRestockGroup> {
         val supplierMap = suppliers.associateBy { it.id }
         return products
-            .filter { it.status == "ACTIVE" && it.stockQty <= it.minStock }
+            .filter { it.status == "ACTIVE" && safeFinite(it.stockQty) <= safeFinite(it.minStock).coerceAtLeast(0.0) }
             .groupBy { if (it.supplierId.isNotBlank() && it.supplierId in supplierMap) it.supplierId else UNASSIGNED_ID }
             .map { (supId, items) ->
                 val sup = supplierMap[supId]
@@ -68,7 +77,7 @@ object RestockMessageFormatter {
         deliveryNote: String = "",
         nowMs: Long = System.currentTimeMillis()
     ): String {
-        val dateText = SimpleDateFormat("dd MMM yyyy", Locale.getDefault()).format(Date(nowMs))
+        val dateText = NexusFormatters.formatDateFull(nowMs)
         val sb = StringBuilder()
         sb.appendLine("Restock Request — ${shopName.trim().ifBlank { "Store" }}")
         sb.appendLine("Date: $dateText")
@@ -77,12 +86,11 @@ object RestockMessageFormatter {
         }
         sb.appendLine()
         sb.appendLine("Required items:")
-        lines.filter { it.orderQty > 0.0 }.forEachIndexed { idx, line ->
-            val qtyStr = if (line.orderQty % 1.0 == 0.0) line.orderQty.toLong().toString()
-            else String.format(Locale.US, "%.2f", line.orderQty)
+        lines.filter { it.orderQty.isFinite() && it.orderQty > 0.0 }.forEachIndexed { idx, line ->
+            val qtyStr = NexusFormatters.formatQty(line.orderQty)
             val skuPart = if (line.product.sku.isNotBlank()) " (${line.product.sku})" else ""
-            val costPart = if (includeEstimatedCost && line.product.purchasePrice > 0.0) {
-                " ~ $currencySymbol${String.format(Locale.getDefault(), "%.2f", line.estimatedCost)}"
+            val costPart = if (includeEstimatedCost && line.product.purchasePrice.isFinite() && line.product.purchasePrice > 0.0) {
+                " ~ ${NexusFormatters.formatMoney(currencySymbol, line.estimatedCost)}"
             } else ""
             sb.appendLine("${idx + 1}. ${line.product.name}$skuPart — $qtyStr ${line.product.unit}$costPart")
         }
@@ -90,7 +98,7 @@ object RestockMessageFormatter {
             val total = lines.filter { it.orderQty > 0.0 }.sumOf { it.estimatedCost }
             if (total > 0.0) {
                 sb.appendLine()
-                sb.appendLine("Est. Total: $currencySymbol${String.format(Locale.getDefault(), "%.2f", total)}")
+                sb.appendLine("Est. Total: ${com.example.core.util.NexusFormatters.formatMoney(currencySymbol, total)}")
             }
         }
         if (deliveryNote.isNotBlank()) {

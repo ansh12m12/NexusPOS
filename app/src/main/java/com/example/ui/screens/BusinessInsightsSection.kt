@@ -29,7 +29,8 @@ import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
+import com.example.ui.components.NexusCardSkeleton
+import com.example.ui.components.NexusListRowSkeleton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
@@ -109,13 +110,12 @@ internal fun BusinessInsightsTab(
 
         if (snapshot == null) {
             item {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 40.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    CircularProgressIndicator()
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    NexusCardSkeleton(height = 148.dp)
+                    NexusCardSkeleton(height = 112.dp)
+                    repeat(3) {
+                        NexusListRowSkeleton(showAvatar = true)
+                    }
                 }
             }
             return@LazyColumn
@@ -202,7 +202,8 @@ internal fun BusinessInsightsTab(
             }
             items(
                 items = snapshot.alerts,
-                key = { "${it.severity.name}_${it.title}_${it.detail}" }
+                key = { "${it.severity.name}_${it.title}_${it.detail}" },
+                contentType = { "smart_alert" }
             ) { alert ->
                 SmartAlertCard(alert = alert)
             }
@@ -345,7 +346,7 @@ private fun DeltaKpiCard(
     val badgeContainer = if (delta.isImproving) semantics.successContainer else MaterialTheme.colorScheme.errorContainer
     val pctText = delta.deltaPercent?.let {
         val sign = if (it >= 0.0) "+" else ""
-        "$sign${String.format(Locale.US, "%.1f", it)}%"
+        "$sign${com.example.core.util.NexusFormatters.formatDecimal1(it)}%"
     } ?: if (delta.currentValue > 0.0) "New" else "0%"
 
     Surface(
@@ -419,7 +420,7 @@ private fun PeakHoursCard(
     val barColor = MaterialTheme.colorScheme.primary
     val peakColor = MaterialTheme.colorScheme.tertiary
     val trackColor = MaterialTheme.colorScheme.surfaceVariant
-    val maxRev = buckets.maxOfOrNull { it.revenue }?.coerceAtLeast(1.0) ?: 1.0
+    val maxRev = (buckets.maxOfOrNull { if (it.revenue.isFinite()) it.revenue else 0.0 } ?: 1.0).coerceAtLeast(1.0)
 
     Surface(
         shape = MaterialTheme.shapes.medium,
@@ -450,8 +451,9 @@ private fun PeakHoursCard(
                             size = Size(barW, size.height),
                             cornerRadius = CornerRadius(4f, 4f)
                         )
-                        if (bucket.revenue > 0.0) {
-                            val h = ((bucket.revenue / maxRev) * size.height).toFloat().coerceAtLeast(6f)
+                        val safeRev = if (bucket.revenue.isFinite()) bucket.revenue.coerceAtLeast(0.0) else 0.0
+                        if (safeRev > 0.0) {
+                            val h = ((safeRev / maxRev) * size.height).toFloat().coerceIn(6f, size.height)
                             drawRoundRect(
                                 color = if (bucket.isPeak) peakColor else barColor,
                                 topLeft = Offset(left, size.height - h),
@@ -504,9 +506,9 @@ private fun CategoryMarginsCard(
                         Text(row.category, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                         Text(
                             text = if (canSeeProfit) {
-                                "${fmtMoney(currencySymbol, row.revenue)} · ${String.format(Locale.US, "%.1f", row.marginPercent)}% margin"
+                                "${fmtMoney(currencySymbol, row.revenue)} · ${com.example.core.util.NexusFormatters.formatDecimal1(row.marginPercent)}% margin"
                             } else {
-                                "${fmtMoney(currencySymbol, row.revenue)} (${String.format(Locale.US, "%.0f", row.sharePercent)}%)"
+                                "${fmtMoney(currencySymbol, row.revenue)} (${com.example.core.util.NexusFormatters.formatDecimal0(row.sharePercent)}%)"
                             },
                             style = MaterialTheme.typography.bodySmall.merge(TabularNumberStyle),
                             fontWeight = FontWeight.SemiBold
@@ -571,13 +573,13 @@ private fun ReorderForecastCard(
                     val daysText = when (val d = item.daysRemaining) {
                         null -> "Below min"
                         0.0 -> "OUT"
-                        else -> "${String.format(Locale.US, "%.1f", d)}d left"
+                        else -> "${com.example.core.util.NexusFormatters.formatDecimal1(d)}d left"
                     }
                     Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(item.productName, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             Text(
-                                text = "Stock ${trimPosQty(item.currentStock)} · Burn ${String.format(Locale.US, "%.1f", item.avgDailySales)}/d · Order ${trimPosQty(item.suggestedOrderQty)} ${item.unit}" +
+                                text = "Stock ${trimPosQty(item.currentStock)} · Burn ${com.example.core.util.NexusFormatters.formatDecimal1(item.avgDailySales)}/d · Order ${trimPosQty(item.suggestedOrderQty)} ${item.unit}" +
                                     if (canSeeProfit && item.estimatedCost > 0.0) " (${fmtMoney(currencySymbol, item.estimatedCost)})" else "",
                                 style = MaterialTheme.typography.labelSmall.merge(TabularNumberStyle),
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -633,7 +635,7 @@ private fun ReceivablesAgingCard(
     totalReceivables: Double,
     currencySymbol: String
 ) {
-    val safeTotal = totalReceivables.coerceAtLeast(1.0)
+    val safeTotal = (if (totalReceivables.isFinite()) totalReceivables else 0.0).coerceAtLeast(1.0)
     Surface(
         shape = MaterialTheme.shapes.medium,
         color = MaterialTheme.colorScheme.surface,
@@ -646,7 +648,8 @@ private fun ReceivablesAgingCard(
                 Text(fmtMoney(currencySymbol, totalReceivables), style = MaterialTheme.typography.labelMedium.merge(TabularNumberStyle), fontWeight = FontWeight.Bold)
             }
             buckets.forEach { b ->
-                val frac = (abs(b.amount) / safeTotal).toFloat().coerceIn(0f, 1f)
+                val safeAmt = if (b.amount.isFinite()) abs(b.amount) else 0.0
+                val frac = (safeAmt / safeTotal).toFloat().coerceIn(0f, 1f)
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                         Text("${b.label} (${b.customerCount} acct)", style = MaterialTheme.typography.bodySmall)

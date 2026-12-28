@@ -218,6 +218,10 @@ class RetailCoreViewModel(
         viewModelScope.launch { preferences.setScanBeepEnabled(enabled) }
     }
 
+    fun setThermalPaperWidthChars(widthChars: Int) {
+        viewModelScope.launch { preferences.setThermalPaperWidthChars(widthChars) }
+    }
+
     fun setDockItems(items: List<String>) {
         viewModelScope.launch { preferences.setDockItems(items) }
     }
@@ -261,16 +265,51 @@ class RetailCoreViewModel(
         val org = organisation.value ?: return
         val actor = _activeEmployee.value ?: return
         val branchId = activeBranch.value?.id ?: return
+        if (enabled && actor.pinHash.isBlank()) {
+            _feedback.value = SessionEvent.Message("Create a 4–6 digit PIN first to enable app lock.", isError = true)
+            return
+        }
         val updated = featureFlags.value.copy(pinLockEnabled = enabled)
         viewModelScope.launch {
             val res = repository.saveFeatureFlags(org, branchId, actor, updated)
             res.onSuccess {
                 _feedback.value = SessionEvent.Message(
-                    if (enabled) "Counter PIN lock turned on."
-                    else "Counter PIN lock turned off. App will open directly without asking for a PIN."
+                    if (enabled) "App lock turned on."
+                    else "App lock turned off. App will open directly without asking for a PIN."
                 )
             }.onFailure { err ->
-                _feedback.value = SessionEvent.Message(err.message ?: "Unable to update PIN lock setting", isError = true)
+                _feedback.value = SessionEvent.Message(err.message ?: "Unable to update app lock setting", isError = true)
+            }
+        }
+    }
+
+    fun updateOwnerPin(newPin: String, enableLockAfterSave: Boolean = false, onSaved: () -> Unit = {}) {
+        val org = organisation.value ?: return
+        val actor = _activeEmployee.value ?: return
+        val branchId = activeBranch.value?.id ?: return
+        viewModelScope.launch {
+            val res = repository.updateEmployeePin(org, branchId, actor, actor, newPin)
+            res.onSuccess { updatedEmp ->
+                _activeEmployee.value = updatedEmp
+                if (enableLockAfterSave) {
+                    val flagRes = repository.saveFeatureFlags(
+                        org,
+                        branchId,
+                        updatedEmp,
+                        featureFlags.value.copy(pinLockEnabled = true)
+                    )
+                    flagRes.onSuccess {
+                        _feedback.value = SessionEvent.Message("App lock PIN saved and enabled.")
+                        onSaved()
+                    }.onFailure { err ->
+                        _feedback.value = SessionEvent.Message(err.message ?: "PIN saved, but could not enable lock.", isError = true)
+                    }
+                } else {
+                    _feedback.value = SessionEvent.Message("App lock PIN updated.")
+                    onSaved()
+                }
+            }.onFailure { err ->
+                _feedback.value = SessionEvent.Message(err.message ?: "Unable to update PIN", isError = true)
             }
         }
     }
@@ -302,6 +341,7 @@ class RetailCoreViewModel(
         address: String,
         ownerName: String,
         ownerPin: String,
+        enablePinLock: Boolean = false,
         onCreated: () -> Unit = {}
     ) {
         if (_busy.value) return
@@ -321,7 +361,8 @@ class RetailCoreViewModel(
                     address = address,
                     ownerName = ownerName,
                     ownerPin = ownerPin,
-                    defaultLanguage = userPrefs.value.language.code
+                    defaultLanguage = userPrefs.value.language.code,
+                    enablePinLock = enablePinLock
                 )
             )
             _busy.value = false

@@ -8,7 +8,7 @@ enum class EmployeeRole(val label: String) {
 
     companion object {
         fun fromRaw(raw: String): EmployeeRole =
-            entries.firstOrNull { it.name.equals(raw, ignoreCase = true) } ?: CASHIER
+            entries.firstOrNull { it.name.equals(raw.trim(), ignoreCase = true) } ?: CASHIER
     }
 }
 

@@ -2,24 +2,41 @@
   "entities": {
     "Organisation": {
       "title": "Organisation",
-      "description": "Root tenant document representing a retail business registered by an authenticated Google owner.",
+      "description": "Root tenant document representing a retail or hospitality business registered by an authenticated Google owner.",
       "type": "object",
       "properties": {
         "ownerUid": { "type": "string", "description": "Firebase Auth UID of the business owner." },
         "memberUids": { "type": "array", "description": "Bounded list of authorised Firebase Auth UIDs belonging to this business (max 50)." },
         "businessName": { "type": "string", "description": "Display name of the retail business." },
-        "businessType": { "type": "string", "enum": ["GROCERY", "SUPERMARKET", "GARMENTS", "ELECTRONICS", "PHARMACY", "WHOLESALE", "GENERAL"] },
+        "businessType": { "type": "string", "enum": ["GROCERY", "SUPERMARKET", "CAFE", "BAKERY", "RESTAURANT", "GARMENTS", "ELECTRONICS", "PHARMACY", "WHOLESALE", "GENERAL"] },
         "currencyCode": { "type": "string", "description": "ISO 4217 currency code such as INR, USD." },
         "taxScheme": { "type": "string", "enum": ["GST", "VAT", "SALES_TAX", "NONE"] },
         "gstin": { "type": "string", "description": "Optional business tax registration number." },
         "phone": { "type": "string", "description": "Business contact phone." },
         "address": { "type": "string", "description": "Registered business address." },
+        "joinCode": { "type": "string", "description": "Optional active shop code used by a staff member to join." },
         "defaultLanguage": { "type": "string", "enum": ["en", "hi", "gu"] },
         "syncVersion": { "type": "integer" },
         "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp via FieldValue.serverTimestamp()." },
         "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp via FieldValue.serverTimestamp()." }
       },
       "required": ["ownerUid", "memberUids", "businessName", "businessType", "currencyCode", "taxScheme", "defaultLanguage", "syncVersion", "createdAt", "updatedAt"]
+    },
+    "ShopCode": {
+      "title": "ShopCode",
+      "description": "Immutable owner-issued invite code allowing staff Google accounts to join an organisation for multi-device sync.",
+      "type": "object",
+      "properties": {
+        "code": { "type": "string" },
+        "orgId": { "type": "string" },
+        "ownerUid": { "type": "string" },
+        "orgName": { "type": "string" },
+        "defaultRole": { "type": "string", "enum": ["MANAGER", "CASHIER", "INVENTORY"] },
+        "active": { "type": "boolean" },
+        "expiresAtMs": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["code", "orgId", "ownerUid", "orgName", "defaultRole", "active", "expiresAtMs", "createdAt"]
     },
     "Branch": {
       "title": "Branch",
@@ -59,6 +76,107 @@
       },
       "required": ["orgId", "ownerUid", "memberUids", "branchId", "employeeId", "employeeName", "action", "entityType", "details", "createdAt"]
     },
+    "Product": {
+      "title": "Product",
+      "description": "Synced catalog product or menu item using latest-update-wins for metadata.",
+      "type": "object",
+      "properties": {
+        "orgId": { "type": "string" },
+        "name": { "type": "string" },
+        "sku": { "type": "string" },
+        "barcode": { "type": "string" },
+        "categoryName": { "type": "string" },
+        "brandName": { "type": "string" },
+        "description": { "type": "string" },
+        "purchasePrice": { "type": "number" },
+        "sellingPrice": { "type": "number" },
+        "wholesalePrice": { "type": "number" },
+        "mrp": { "type": "number" },
+        "taxRatePercent": { "type": "number" },
+        "hsnCode": { "type": "string" },
+        "unit": { "type": "string" },
+        "minStock": { "type": "number" },
+        "maxStock": { "type": "number" },
+        "stockQty": { "type": "number" },
+        "sellByWeight": { "type": "boolean" },
+        "hasVariants": { "type": "boolean" },
+        "variantSummary": { "type": "string" },
+        "tags": { "type": "string" },
+        "status": { "type": "string", "enum": ["ACTIVE", "ARCHIVED"] },
+        "createdAtMs": { "type": "integer" },
+        "updatedAtMs": { "type": "integer" },
+        "updatedByUid": { "type": "string" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["orgId", "name", "sku", "purchasePrice", "sellingPrice", "wholesalePrice", "mrp", "taxRatePercent", "minStock", "maxStock", "stockQty", "sellByWeight", "hasVariants", "status", "createdAtMs", "updatedAtMs", "updatedAt"]
+    },
+    "StockMovement": {
+      "title": "StockMovement",
+      "description": "Append-only stock ledger entry replayed across devices to compute accurate inventory without lost updates.",
+      "type": "object",
+      "properties": {
+        "orgId": { "type": "string" },
+        "idempotencyKey": { "type": "string" },
+        "branchId": { "type": "string" },
+        "productId": { "type": "string" },
+        "productName": { "type": "string" },
+        "variantId": { "type": "string" },
+        "variantName": { "type": "string" },
+        "batchNumber": { "type": "string" },
+        "refType": { "type": "string" },
+        "refId": { "type": "string" },
+        "qtyDelta": { "type": "number" },
+        "balanceAfter": { "type": "number" },
+        "unitCost": { "type": "number" },
+        "note": { "type": "string" },
+        "employeeId": { "type": "string" },
+        "employeeName": { "type": "string" },
+        "createdAtMs": { "type": "integer" },
+        "createdByUid": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["orgId", "idempotencyKey", "branchId", "productId", "productName", "refType", "qtyDelta", "balanceAfter", "employeeId", "employeeName", "createdAtMs", "createdAt"]
+    },
+    "Sale": {
+      "title": "Sale",
+      "description": "Synced invoice, quotation, or sales order with embedded line items and payments JSON for atomic delivery.",
+      "type": "object",
+      "properties": {
+        "orgId": { "type": "string" },
+        "branchId": { "type": "string" },
+        "invoiceNo": { "type": "string" },
+        "docType": { "type": "string", "enum": ["INVOICE", "QUOTATION", "SALES_ORDER"] },
+        "status": { "type": "string" },
+        "customerId": { "type": "string" },
+        "customerName": { "type": "string" },
+        "cashierId": { "type": "string" },
+        "cashierName": { "type": "string" },
+        "taxInclusive": { "type": "boolean" },
+        "subtotal": { "type": "number" },
+        "discountTotal": { "type": "number" },
+        "invoiceDiscountType": { "type": "string", "enum": ["FIXED", "PERCENT"] },
+        "invoiceDiscountValue": { "type": "number" },
+        "taxTotal": { "type": "number" },
+        "grandTotal": { "type": "number" },
+        "costTotal": { "type": "number" },
+        "paidTotal": { "type": "number" },
+        "creditTotal": { "type": "number" },
+        "paymentSummary": { "type": "string" },
+        "notes": { "type": "string" },
+        "refSaleId": { "type": "string" },
+        "docstatus": { "type": "integer" },
+        "amendedFrom": { "type": "string" },
+        "amendmentSeq": { "type": "integer" },
+        "appliedPricingRuleSummary": { "type": "string" },
+        "itemsJson": { "type": "string" },
+        "paymentsJson": { "type": "string" },
+        "createdAtMs": { "type": "integer" },
+        "updatedAtMs": { "type": "integer" },
+        "updatedByUid": { "type": "string" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["orgId", "branchId", "invoiceNo", "docType", "status", "cashierId", "cashierName", "taxInclusive", "subtotal", "discountTotal", "invoiceDiscountType", "invoiceDiscountValue", "taxTotal", "grandTotal", "costTotal", "paidTotal", "creditTotal", "docstatus", "amendmentSeq", "itemsJson", "paymentsJson", "createdAtMs", "updatedAtMs", "updatedAt"]
+    },
     "UserOrgLink": {
       "title": "UserOrgLink",
       "description": "Maps an authenticated user UID to their active organisation ID.",
@@ -70,12 +188,97 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["userId", "orgId", "role", "updatedAt"]
+    },
+    "Customer": {
+      "title": "Customer",
+      "description": "Synced customer directory record using latest-update-wins.",
+      "type": "object",
+      "properties": {
+        "orgId": { "type": "string" },
+        "customerCode": { "type": "string" },
+        "name": { "type": "string" },
+        "phone": { "type": "string" },
+        "email": { "type": "string" },
+        "address": { "type": "string" },
+        "gstin": { "type": "string" },
+        "dobText": { "type": "string" },
+        "segment": { "type": "string", "enum": ["REGULAR", "VIP", "WHOLESALE", "NEW"] },
+        "creditLimit": { "type": "number" },
+        "defaultDiscountPercent": { "type": "number" },
+        "defaultDueDays": { "type": "integer" },
+        "reminderConsent": { "type": "boolean" },
+        "overdueChargeEnabled": { "type": "boolean" },
+        "autoCreditSmsEnabled": { "type": "boolean" },
+        "creditSmsPresetId": { "type": "string" },
+        "notes": { "type": "string" },
+        "status": { "type": "string", "enum": ["ACTIVE", "ARCHIVED"] },
+        "createdAtMs": { "type": "integer" },
+        "updatedAtMs": { "type": "integer" },
+        "updatedByUid": { "type": "string" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["orgId", "customerCode", "name", "segment", "creditLimit", "defaultDiscountPercent", "defaultDueDays", "reminderConsent", "overdueChargeEnabled", "autoCreditSmsEnabled", "status", "createdAtMs", "updatedAtMs", "updatedAt"]
+    },
+    "CreditLedgerEntry": {
+      "title": "CreditLedgerEntry",
+      "description": "Strict append-only khata ledger entry deduplicated by idempotencyKey.",
+      "type": "object",
+      "properties": {
+        "orgId": { "type": "string" },
+        "idempotencyKey": { "type": "string" },
+        "branchId": { "type": "string" },
+        "customerId": { "type": "string" },
+        "customerName": { "type": "string" },
+        "entryType": { "type": "string" },
+        "refId": { "type": "string" },
+        "debit": { "type": "number" },
+        "credit": { "type": "number" },
+        "paymentMode": { "type": "string" },
+        "dueDateMs": { "type": "integer" },
+        "note": { "type": "string" },
+        "billSaleId": { "type": "string" },
+        "billInvoiceNo": { "type": "string" },
+        "employeeId": { "type": "string" },
+        "employeeName": { "type": "string" },
+        "createdAtMs": { "type": "integer" },
+        "createdByUid": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["orgId", "idempotencyKey", "branchId", "customerId", "customerName", "entryType", "debit", "credit", "dueDateMs", "employeeId", "employeeName", "createdAtMs", "createdAt"]
+    },
+    "Expense": {
+      "title": "Expense",
+      "description": "Synced store expense record supporting member creation and owner-only soft deletion.",
+      "type": "object",
+      "properties": {
+        "orgId": { "type": "string" },
+        "branchId": { "type": "string" },
+        "category": { "type": "string" },
+        "title": { "type": "string" },
+        "amount": { "type": "number" },
+        "paymentMode": { "type": "string", "enum": ["CASH", "UPI", "CARD", "BANK"] },
+        "vendorName": { "type": "string" },
+        "referenceNo": { "type": "string" },
+        "note": { "type": "string" },
+        "employeeId": { "type": "string" },
+        "employeeName": { "type": "string" },
+        "incurredAtMs": { "type": "integer" },
+        "createdAtMs": { "type": "integer" },
+        "deleted": { "type": "boolean" },
+        "createdByUid": { "type": "string" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["orgId", "branchId", "category", "title", "amount", "paymentMode", "employeeId", "employeeName", "incurredAtMs", "createdAtMs", "deleted", "updatedAt"]
     }
   },
   "firestore": {
     "/users/{userId}": {
       "schema": { "$ref": "#/entities/UserOrgLink" },
       "description": "Private user-to-organisation binding document."
+    },
+    "/shop_codes/{code}": {
+      "schema": { "$ref": "#/entities/ShopCode" },
+      "description": "Exact-lookup invite codes allowing staff to join an organisation."
     },
     "/orgs/{orgId}": {
       "schema": { "$ref": "#/entities/Organisation" },
@@ -88,6 +291,30 @@
     "/orgs/{orgId}/audit_logs/{logId}": {
       "schema": { "$ref": "#/entities/AuditLog" },
       "description": "Append-only immutable audit log entries for security accountability."
+    },
+    "/orgs/{orgId}/products/{productId}": {
+      "schema": { "$ref": "#/entities/Product" },
+      "description": "Synced catalog products and menu items."
+    },
+    "/orgs/{orgId}/stock_movements/{movementId}": {
+      "schema": { "$ref": "#/entities/StockMovement" },
+      "description": "Append-only stock movement ledger for multi-device replay."
+    },
+    "/orgs/{orgId}/sales/{saleId}": {
+      "schema": { "$ref": "#/entities/Sale" },
+      "description": "Synced POS sales, items, and payments."
+    },
+    "/orgs/{orgId}/customers/{customerId}": {
+      "schema": { "$ref": "#/entities/Customer" },
+      "description": "Synced customer directory records."
+    },
+    "/orgs/{orgId}/credit_ledger/{entryId}": {
+      "schema": { "$ref": "#/entities/CreditLedgerEntry" },
+      "description": "Strict append-only khata ledger entries for deterministic customer balances."
+    },
+    "/orgs/{orgId}/expenses/{expenseId}": {
+      "schema": { "$ref": "#/entities/Expense" },
+      "description": "Synced store expenses with owner-only soft deletion."
     }
   }
 }

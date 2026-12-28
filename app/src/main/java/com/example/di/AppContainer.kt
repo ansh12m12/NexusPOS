@@ -89,4 +89,14 @@ class AppContainer(context: Context) {
         timelineSubscriber
         com.example.core.data.ActivityRepository(db = database, eventBus = domainEventBus)
     }
+
+    val multiDeviceSyncEngine: com.example.core.cloud.MultiDeviceSyncEngine by lazy {
+        com.example.core.cloud.MultiDeviceSyncEngine(
+            db = database,
+            cloud = cloudSyncBackend,
+            prefs = preferences,
+            eventBus = domainEventBus,
+            connectivity = connectivityMonitor
+        )
+    }
 }

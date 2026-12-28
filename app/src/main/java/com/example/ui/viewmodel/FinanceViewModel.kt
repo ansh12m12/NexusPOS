@@ -21,7 +21,9 @@ import kotlinx.coroutines.launch
 class FinanceViewModel(
     private val repo: FinanceRepository,
     private val orgId: String,
-    private val branchId: String
+    private val branchId: String,
+    private val onExpenseRecorded: ((String) -> Unit)? = null,
+    private val onExpenseDeleted: ((String) -> Unit)? = null
 ) : ViewModel() {
 
     val expenses: StateFlow<List<ExpenseEntity>> = repo.observeExpenses(orgId)
@@ -106,6 +108,7 @@ class FinanceViewModel(
         viewModelScope.launch {
             val res = repo.recordExpense(orgId, branchId, actor.toProxy(), category, title, amount, paymentMode, vendor, "", note)
             if (res.isSuccess) {
+                res.getOrNull()?.let { onExpenseRecorded?.invoke(it.id) }
                 refreshAnalytics()
                 refreshInsights()
                 refreshLiveCash(openDrawer.value)
@@ -118,6 +121,7 @@ class FinanceViewModel(
         viewModelScope.launch {
             val res = repo.deleteExpense(orgId, branchId, actor.toProxy(), expenseId)
             if (res.isSuccess) {
+                onExpenseDeleted?.invoke(expenseId)
                 refreshAnalytics()
                 refreshInsights()
                 refreshLiveCash(openDrawer.value)

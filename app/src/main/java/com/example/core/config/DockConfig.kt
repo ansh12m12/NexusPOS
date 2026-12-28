@@ -72,8 +72,9 @@ enum class DockFunctionId(
         }
 
         fun move(current: List<String>, id: String, delta: Int): List<String> {
+            val normalizedId = fromId(id)?.id ?: return sanitize(current)
             val list = sanitize(current).toMutableList()
-            val idx = list.indexOf(id)
+            val idx = list.indexOf(normalizedId)
             if (idx == -1) return list
             val target = (idx + delta).coerceIn(0, list.lastIndex)
             if (target == idx) return list
@@ -91,9 +92,10 @@ enum class DockFunctionId(
         }
 
         fun unpin(current: List<String>, id: String): List<String> {
+            val normalizedId = fromId(id)?.id ?: return sanitize(current)
             val list = sanitize(current).toMutableList()
-            if (list.size <= MIN_PINNED || id !in list) return list
-            list.remove(id)
+            if (list.size <= MIN_PINNED || normalizedId !in list) return list
+            list.remove(normalizedId)
             return list
         }
 

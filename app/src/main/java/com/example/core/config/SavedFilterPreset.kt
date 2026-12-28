@@ -53,10 +53,10 @@ data class SavedFilterPreset(
                         if (name.isEmpty() || scope.isEmpty()) continue
                         add(
                             SavedFilterPreset(
-                                id = obj.optString("id").ifBlank { "flt_$i" },
+                                id = obj.optString("id").trim().ifBlank { "flt_$i" },
                                 scope = scope,
                                 name = name,
-                                filterKey = obj.optString("filterKey", "ALL"),
+                                filterKey = obj.optString("filterKey", "ALL").trim().ifBlank { "ALL" },
                                 query = obj.optString("query", ""),
                                 tagFilter = obj.optString("tagFilter", "")
                             )

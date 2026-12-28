@@ -125,7 +125,7 @@ fun BillSplitSheet(
     val customAmounts = remember(totalAmount) {
         mutableStateMapOf<Int, String>().apply {
             val eq = BillSplitCalculator.splitEqual(totalAmount, 2)
-            eq.forEachIndexed { idx, amt -> put(idx + 1, String.format(Locale.US, "%.2f", amt)) }
+            eq.forEachIndexed { idx, amt -> put(idx + 1, com.example.core.util.NexusFormatters.formatDecimal2(amt)) }
         }
     }
     val itemAssignments = remember(cartLines) {
@@ -138,7 +138,7 @@ fun BillSplitSheet(
     fun syncCustomAmountsForCount(newCount: Int) {
         val eq = BillSplitCalculator.splitEqual(totalAmount, newCount)
         customAmounts.clear()
-        eq.forEachIndexed { idx, amt -> customAmounts[idx + 1] = String.format(Locale.US, "%.2f", amt) }
+        eq.forEachIndexed { idx, amt -> customAmounts[idx + 1] = com.example.core.util.NexusFormatters.formatDecimal2(amt) }
         itemAssignments.keys.toList().forEach { key ->
             val current = itemAssignments[key] ?: 1
             if (current > newCount) itemAssignments[key] = 1
@@ -442,7 +442,7 @@ fun BillSplitSheet(
                                 onValueChange = { customAmounts[share.guestIndex] = it },
                                 label = "${share.label} Amount ($currencySymbol)",
                                 infoText = "Exact share to collect from ${share.label}. All guest shares must match the bill total.",
-                                infoExample = String.format(Locale.US, "%.2f", totalAmount / guestCount),
+                                infoExample = com.example.core.util.NexusFormatters.formatDecimal2(totalAmount / guestCount),
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                                 showClearButton = false,
                                 inputTestTag = "split_custom_amt_g${share.guestIndex}",

@@ -5,6 +5,7 @@ import com.example.core.database.RetailCoreDatabase
 import com.example.core.domain.DomainEvent
 import com.example.core.domain.DomainEventBus
 import com.example.core.domain.StoreContext
+import com.example.core.domain.ValidationGuards
 import kotlinx.coroutines.flow.Flow
 import java.util.UUID
 
@@ -32,7 +33,7 @@ class ActivityRepository(
         summary: String,
         dueAtMs: Long = 0L,
         nowMs: Long = System.currentTimeMillis()
-    ): Result<RecordActivityEntity> = runCatching {
+    ): Result<RecordActivityEntity> = ValidationGuards.runGuarded {
         val cleanSummary = summary.trim()
         require(cleanSummary.isNotEmpty()) { "Enter a note or follow-up message." }
         require(entityType.isNotBlank() && entityId.isNotBlank()) { "Missing linked record." }
@@ -61,15 +62,20 @@ class ActivityRepository(
         activityId: String,
         done: Boolean,
         nowMs: Long = System.currentTimeMillis()
-    ): Result<Unit> = runCatching {
+    ): Result<Unit> = ValidationGuards.runGuarded {
         val existing = db.recordActivityDao().getById(activityId) ?: error("Follow-up not found.")
+        ValidationGuards.requireSameOrg(existing.orgId, orgId, "Follow-up")
         db.recordActivityDao().setDone(activityId, done, if (done) nowMs else 0L)
         if (done) {
             eventBus.emit(DomainEvent.FollowUpCompleted(orgId, activityId, existing.entityType, existing.entityId))
         }
     }
 
-    suspend fun deleteActivity(activityId: String): Result<Unit> = runCatching {
+    suspend fun deleteActivity(activityId: String, expectedOrgId: String? = null): Result<Unit> = ValidationGuards.runGuarded {
+        if (!expectedOrgId.isNullOrBlank()) {
+            val existing = db.recordActivityDao().getById(activityId) ?: error("Activity not found.")
+            ValidationGuards.requireSameOrg(existing.orgId, expectedOrgId, "Activity")
+        }
         db.recordActivityDao().deleteById(activityId)
     }
 }

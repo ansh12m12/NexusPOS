@@ -52,6 +52,7 @@ import com.example.core.data.TierInfo
 import com.example.core.database.CustomerEntity
 import com.example.core.database.LoyaltyCardEntity
 import com.example.core.database.OrganisationEntity
+import com.example.core.domain.ValidationGuards
 import com.example.core.security.LoyaltyQrEngine
 import com.example.ui.theme.TabularNumberStyle
 import kotlinx.coroutines.Dispatchers
@@ -86,7 +87,7 @@ fun LoyaltyQrCardDialog(
         val card = activeCard
         if (uri != null && card != null) {
             scope.launch {
-                runCatching {
+                ValidationGuards.runGuarded {
                     val png = withContext(Dispatchers.Default) {
                         LoyaltyQrEngine.renderPrintableCardPng(
                             businessName = org.businessName,
@@ -96,10 +97,14 @@ fun LoyaltyQrCardDialog(
                             qrPayload = card.qrPayload
                         )
                     }
-                    withContext(Dispatchers.IO) {
-                        context.contentResolver.openOutputStream(uri)?.use { out ->
-                            png.compress(Bitmap.CompressFormat.PNG, 100, out)
-                        } ?: error("Cannot write PNG")
+                    try {
+                        withContext(Dispatchers.IO) {
+                            context.contentResolver.openOutputStream(uri)?.use { out ->
+                                check(png.compress(Bitmap.CompressFormat.PNG, 100, out)) { "PNG compression failed." }
+                            } ?: error("Cannot write PNG")
+                        }
+                    } finally {
+                        if (!png.isRecycled) png.recycle()
                     }
                 }.onSuccess {
                     onShowMessage("Saved printable QR card ${card.cardNumber}")

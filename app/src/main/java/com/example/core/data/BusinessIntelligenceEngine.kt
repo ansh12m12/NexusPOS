@@ -6,7 +6,7 @@ import com.example.core.database.PeriodSalesMetrics
 import com.example.core.database.ProductEntity
 import com.example.core.database.SaleEntity
 import com.example.core.database.SaleLineAnalyticsRow
-import java.text.SimpleDateFormat
+import com.example.core.util.NexusFormatters
 import java.util.Calendar
 import java.util.Date
 import java.util.Locale
@@ -192,7 +192,7 @@ object BusinessIntelligenceEngine {
             currentNetProfit = currentNetProfit
         )
 
-        val dateLabel = SimpleDateFormat("dd MMM yyyy", Locale.getDefault()).format(Date(nowMs))
+        val dateLabel = NexusFormatters.formatDateFull(nowMs)
         val digest = buildDailyDigest(
             businessName = businessName,
             periodLabel = period.label,
@@ -239,16 +239,20 @@ object BusinessIntelligenceEngine {
         )
     }
 
+    private fun safeFinite(v: Double): Double = if (v.isFinite()) v else 0.0
+
     fun buildDelta(label: String, current: Double, previous: Double, isPositiveBetter: Boolean = true): PeriodDelta {
-        val pct = if (abs(previous) < 0.005) {
+        val safeCur = safeFinite(current)
+        val safePrev = safeFinite(previous)
+        val pct = if (abs(safePrev) < 0.005) {
             null
         } else {
-            round2(((current - previous) / abs(previous)) * 100.0)
+            round2(((safeCur - safePrev) / abs(safePrev)) * 100.0)
         }
         return PeriodDelta(
             label = label,
-            currentValue = round2(current),
-            previousValue = round2(previous),
+            currentValue = round2(safeCur),
+            previousValue = round2(safePrev),
             deltaPercent = pct,
             isPositiveBetter = isPositiveBetter
         )
@@ -263,7 +267,7 @@ object BusinessIntelligenceEngine {
             cal.timeInMillis = sale.createdAtMs
             val hour = cal.get(Calendar.HOUR_OF_DAY).coerceIn(0, 23)
             val blockIdx = hour / 2
-            revenueByBlock[blockIdx] += sale.grandTotal
+            revenueByBlock[blockIdx] += safeFinite(sale.grandTotal)
             billsByBlock[blockIdx] += 1
         }
 
@@ -291,12 +295,13 @@ object BusinessIntelligenceEngine {
 
         val map = linkedMapOf<String, Accum>()
         for (row in lineRows) {
-            if (row.qtyNet <= 0.0) continue
+            val qty = safeFinite(row.qtyNet)
+            if (qty <= 0.0) continue
             val cat = productById[row.productId]?.categoryName?.trim().orEmpty().ifBlank { "Uncategorized" }
             val acc = map.getOrPut(cat) { Accum() }
-            acc.revenue += row.lineRevenue
-            acc.cost += row.lineCost
-            acc.units += row.qtyNet
+            acc.revenue += safeFinite(row.lineRevenue)
+            acc.cost += safeFinite(row.lineCost)
+            acc.units += qty
         }
 
         val totalRevenue = map.values.sumOf { it.revenue }.coerceAtLeast(0.0)
@@ -323,24 +328,27 @@ object BusinessIntelligenceEngine {
         last30DaysLineRows: List<SaleLineAnalyticsRow>,
         targetCoverDays: Int = TARGET_STOCK_COVER_DAYS
     ): List<ReorderForecastItem> {
+        val safeCoverDays = targetCoverDays.coerceAtLeast(1)
         val soldByProduct = mutableMapOf<String, Double>()
         for (row in last30DaysLineRows) {
-            if (row.qtyNet > 0.0) {
-                soldByProduct[row.productId] = (soldByProduct[row.productId] ?: 0.0) + row.qtyNet
+            val qty = safeFinite(row.qtyNet)
+            if (qty > 0.0) {
+                soldByProduct[row.productId] = (soldByProduct[row.productId] ?: 0.0) + qty
             }
         }
 
         return products.filter { it.status == "ACTIVE" }.mapNotNull { p ->
             val sold30 = round2(soldByProduct[p.id] ?: 0.0)
             val avgDaily = if (sold30 > 0.0) sold30 / VELOCITY_WINDOW_DAYS.toDouble() else 0.0
-            val currentStock = p.stockQty
+            val currentStock = safeFinite(p.stockQty)
+            val minStock = safeFinite(p.minStock).coerceAtLeast(0.0)
             val daysLeft = when {
                 currentStock <= 0.0 -> 0.0
                 avgDaily > 0.0 -> round2(currentStock / avgDaily)
                 else -> null
             }
 
-            val belowMin = currentStock <= p.minStock
+            val belowMin = currentStock <= minStock
             val risk = when {
                 currentStock <= 0.0 -> ReorderRisk.CRITICAL
                 daysLeft != null && daysLeft <= 3.0 -> ReorderRisk.CRITICAL
@@ -351,12 +359,12 @@ object BusinessIntelligenceEngine {
             if (risk == ReorderRisk.OK) return@mapNotNull null
 
             val targetStock = maxOf(
-                p.minStock * 2.0,
-                avgDaily * targetCoverDays.toDouble()
+                minStock * 2.0,
+                avgDaily * safeCoverDays.toDouble()
             ).coerceAtLeast(1.0)
             val rawSuggested = (targetStock - currentStock.coerceAtLeast(0.0)).coerceAtLeast(1.0)
             val suggestedQty = ceil(rawSuggested)
-            val estCost = round2(suggestedQty * p.purchasePrice.coerceAtLeast(0.0))
+            val estCost = round2(suggestedQty * safeFinite(p.purchasePrice).coerceAtLeast(0.0))
 
             ReorderForecastItem(
                 productId = p.id,
@@ -384,27 +392,30 @@ object BusinessIntelligenceEngine {
         last30DaysLineRows: List<SaleLineAnalyticsRow>,
         slowThresholdUnits: Double = 1.0
     ): List<DeadStockItem> {
+        val safeThreshold = safeFinite(slowThresholdUnits).coerceAtLeast(0.0)
         val soldByProduct = mutableMapOf<String, Double>()
         for (row in last30DaysLineRows) {
-            if (row.qtyNet > 0.0) {
-                soldByProduct[row.productId] = (soldByProduct[row.productId] ?: 0.0) + row.qtyNet
+            val qty = safeFinite(row.qtyNet)
+            if (qty > 0.0) {
+                soldByProduct[row.productId] = (soldByProduct[row.productId] ?: 0.0) + qty
             }
         }
 
         return products
-            .filter { it.status == "ACTIVE" && it.stockQty > 0.0 }
+            .filter { it.status == "ACTIVE" && safeFinite(it.stockQty) > 0.0 }
             .mapNotNull { p ->
                 val sold30 = round2(soldByProduct[p.id] ?: 0.0)
-                if (sold30 > slowThresholdUnits) return@mapNotNull null
-                val unitCost = p.purchasePrice.coerceAtLeast(0.0)
-                val tiedUp = round2(p.stockQty * unitCost)
+                if (sold30 > safeThreshold) return@mapNotNull null
+                val stock = safeFinite(p.stockQty)
+                val unitCost = safeFinite(p.purchasePrice).coerceAtLeast(0.0)
+                val tiedUp = round2(stock * unitCost)
                 DeadStockItem(
                     productId = p.id,
                     productName = p.name,
                     sku = p.sku,
                     category = p.categoryName.ifBlank { "General" },
                     unit = p.unit.ifBlank { "PCS" },
-                    stockQty = round2(p.stockQty),
+                    stockQty = round2(stock),
                     unitCost = round2(unitCost),
                     tiedUpValue = tiedUp,
                     soldLast30Days = sold30
@@ -435,18 +446,19 @@ object BusinessIntelligenceEngine {
         var overdueCount = 0
 
         for ((_, entries) in entriesByCustomer) {
-            val balance = round2(entries.sumOf { it.debit - it.credit })
+            val balance = round2(entries.sumOf { safeFinite(it.debit) - safeFinite(it.credit) })
             if (balance <= 0.01) continue
             total += balance
 
             // Approximate age from the oldest unpaid charge using FIFO against total payments.
-            val totalCredit = entries.sumOf { it.credit }
+            val totalCredit = entries.sumOf { safeFinite(it.credit) }
             var remainingCredit = totalCredit
             var oldestUnpaidMs = entries.last().createdAtMs
             for (e in entries) {
-                if (e.debit <= 0.0) continue
-                if (remainingCredit >= e.debit) {
-                    remainingCredit -= e.debit
+                val debit = safeFinite(e.debit)
+                if (debit <= 0.0) continue
+                if (remainingCredit >= debit) {
+                    remainingCredit -= debit
                 } else {
                     oldestUnpaidMs = e.createdAtMs
                     break
@@ -622,8 +634,7 @@ object BusinessIntelligenceEngine {
         }
     }
 
-    private fun format2(value: Double): String = String.format(Locale.US, "%,.2f", value)
-    private fun format1(value: Double): String = String.format(Locale.US, "%.1f", value)
-    private fun formatQty(value: Double): String =
-        if (value == value.toLong().toDouble()) value.toLong().toString() else String.format(Locale.US, "%.1f", value)
+    private fun format2(value: Double): String = com.example.core.util.NexusFormatters.formatMoneyGrouped("", value)
+    private fun format1(value: Double): String = com.example.core.util.NexusFormatters.formatDecimal1(value)
+    private fun formatQty(value: Double): String = com.example.core.util.NexusFormatters.formatQty1(value)
 }

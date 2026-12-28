@@ -13,7 +13,8 @@ import com.example.core.database.RetailCoreDatabase
 import kotlinx.coroutines.flow.Flow
 import org.json.JSONArray
 import org.json.JSONObject
-import java.text.SimpleDateFormat
+import com.example.core.domain.ValidationGuards
+import com.example.core.util.NexusFormatters
 import java.util.Date
 import java.util.Locale
 import java.util.UUID
@@ -53,16 +54,19 @@ data class DiningOrderLine(
     }
 
     companion object {
+        private fun safeFinite(raw: Double, fallback: Double = 0.0): Double =
+            if (raw.isFinite()) raw else fallback
+
         fun fromJson(obj: JSONObject): DiningOrderLine = DiningOrderLine(
             id = obj.optString("id", UUID.randomUUID().toString()),
             productId = obj.optString("productId"),
             productName = obj.optString("productName"),
-            unitPrice = obj.optDouble("unitPrice", 0.0),
-            qty = obj.optDouble("qty", 1.0),
-            sentToKitchenQty = obj.optDouble("sentToKitchenQty", 0.0),
-            taxRatePercent = obj.optDouble("taxRatePercent", 0.0),
+            unitPrice = safeFinite(obj.optDouble("unitPrice", 0.0)).coerceAtLeast(0.0),
+            qty = safeFinite(obj.optDouble("qty", 1.0), 1.0).coerceAtLeast(0.0),
+            sentToKitchenQty = safeFinite(obj.optDouble("sentToKitchenQty", 0.0)).coerceAtLeast(0.0),
+            taxRatePercent = safeFinite(obj.optDouble("taxRatePercent", 0.0)).coerceIn(0.0, 100.0),
             modifiersSummary = obj.optString("modifiersSummary"),
-            modifierDelta = obj.optDouble("modifierDelta", 0.0),
+            modifierDelta = safeFinite(obj.optDouble("modifierDelta", 0.0)).coerceAtLeast(0.0),
             kitchenNote = obj.optString("kitchenNote"),
             station = obj.optString("station", "KITCHEN"),
             dietaryTag = obj.optString("dietaryTag", "NONE")
@@ -76,7 +80,9 @@ data class DiningOrderLine(
 
         fun decodeList(raw: String): List<DiningOrderLine> = runCatching {
             val arr = JSONArray(raw)
-            (0 until arr.length()).mapNotNull { i -> arr.optJSONObject(i)?.let(::fromJson) }
+            (0 until arr.length()).mapNotNull { i ->
+                arr.optJSONObject(i)?.let(::fromJson)?.takeIf { it.productId.isNotBlank() && it.qty > 0.0 }
+            }
         }.getOrDefault(emptyList())
     }
 }
@@ -132,11 +138,14 @@ class RestaurantRepository(private val db: RetailCoreDatabase) {
         zone: String,
         capacity: Int,
         existingId: String? = null
-    ): Result<RestaurantTableEntity> = runCatching {
+    ): Result<RestaurantTableEntity> = ValidationGuards.runGuarded {
         require(label.isNotBlank()) { "Table label is required." }
         require(capacity in 1..40) { "Capacity must be between 1 and 40." }
         val now = System.currentTimeMillis()
         val existing = existingId?.let { tableDao.getById(it) }
+        if (existing != null) {
+            ValidationGuards.requireSameOrg(existing.orgId, orgId, "Table")
+        }
         val entity = existing?.copy(
             label = label.trim().uppercase(Locale.getDefault()),
             zone = zone.trim().ifBlank { "Main Hall" },
@@ -157,8 +166,11 @@ class RestaurantRepository(private val db: RetailCoreDatabase) {
         entity
     }
 
-    suspend fun setTableReserved(tableId: String, reserved: Boolean) {
+    suspend fun setTableReserved(tableId: String, reserved: Boolean, expectedOrgId: String? = null) {
         val t = tableDao.getById(tableId) ?: return
+        if (!expectedOrgId.isNullOrBlank()) {
+            ValidationGuards.requireSameOrg(t.orgId, expectedOrgId, "Table")
+        }
         if (t.status == "OCCUPIED" || t.status == "BILLED") return
         val now = System.currentTimeMillis()
         tableDao.updateOccupancy(
@@ -171,8 +183,11 @@ class RestaurantRepository(private val db: RetailCoreDatabase) {
         )
     }
 
-    suspend fun deleteTable(tableId: String): Result<Unit> = runCatching {
+    suspend fun deleteTable(tableId: String, expectedOrgId: String? = null): Result<Unit> = ValidationGuards.runGuarded {
         val t = tableDao.getById(tableId) ?: error("Table not found.")
+        if (!expectedOrgId.isNullOrBlank()) {
+            ValidationGuards.requireSameOrg(t.orgId, expectedOrgId, "Table")
+        }
         require(t.status == "AVAILABLE" || t.status == "RESERVED") {
             "Settle or transfer the active order before removing ${t.label}."
         }
@@ -185,16 +200,16 @@ class RestaurantRepository(private val db: RetailCoreDatabase) {
         tableId: String,
         guestCount: Int,
         cashierName: String
-    ): Result<DiningOrderEntity> = runCatching {
+    ): Result<DiningOrderEntity> = ValidationGuards.runGuarded {
         val now = System.currentTimeMillis()
         db.withTransaction {
             val table = tableDao.getById(tableId) ?: error("Table not found.")
+            ValidationGuards.requireSameOrg(table.orgId, orgId, "Table")
             if (table.activeOrderId.isNotBlank()) {
                 orderDao.getById(table.activeOrderId)?.let { return@withTransaction it }
             }
-            val datePrefix = SimpleDateFormat("yyMMdd", Locale.US).format(Date(now))
-            val seq = orderDao.countWithPrefix(orgId, "ORD-$datePrefix-") + 1
-            val orderNo = "ORD-$datePrefix-${seq.toString().padStart(3, '0')}"
+            val datePrefix = NexusFormatters.formatOrderDatePrefix(now)
+            val orderNo = nextOrderNumber(orgId, datePrefix)
             val order = DiningOrderEntity(
                 id = UUID.randomUUID().toString(),
                 orgId = orgId,
@@ -237,30 +252,36 @@ class RestaurantRepository(private val db: RetailCoreDatabase) {
         serviceChargePercent: Double = 0.0,
         tipAmount: Double = 0.0,
         notes: String = ""
-    ): Result<List<KotTicketEntity>> = runCatching {
+    ): Result<List<KotTicketEntity>> = ValidationGuards.runGuarded {
         require(lines.isNotEmpty()) { "Add at least one item before sending KOT." }
+        ValidationGuards.requireFiniteNonNegative(serviceChargePercent, "Service charge")
+        ValidationGuards.requireFiniteNonNegative(tipAmount, "Tip amount")
+        lines.forEach {
+            ValidationGuards.requireFinitePositive(it.qty, "Quantity for ${it.productName}")
+            ValidationGuards.requireFiniteNonNegative(it.unitPrice, "Price for ${it.productName}")
+            ValidationGuards.requireFiniteNonNegative(it.modifierDelta, "Modifier price for ${it.productName}")
+        }
         val deltaLines = lines.filter { it.pendingKotQty > 0.0001 }
         require(deltaLines.isNotEmpty()) { "All items are already sent to the kitchen." }
         val now = System.currentTimeMillis()
         db.withTransaction {
-            val datePrefix = SimpleDateFormat("yyMMdd", Locale.US).format(Date(now))
+            val datePrefix = NexusFormatters.formatOrderDatePrefix(now)
             val resolvedOrder = if (!orderId.isNullOrBlank()) {
-                orderDao.getById(orderId)
+                orderDao.getById(orderId)?.also {
+                    ValidationGuards.requireSameOrg(it.orgId, orgId, "Dining order")
+                }
             } else null
 
             val effectiveOrderId = resolvedOrder?.id ?: UUID.randomUUID().toString()
-            val effectiveOrderNo = resolvedOrder?.orderNo ?: run {
-                val seq = orderDao.countWithPrefix(orgId, "ORD-$datePrefix-") + 1
-                "ORD-$datePrefix-${seq.toString().padStart(3, '0')}"
-            }
+            val effectiveOrderNo = resolvedOrder?.orderNo ?: nextOrderNumber(orgId, datePrefix)
 
             val updatedLines = lines.map { line ->
                 if (line.pendingKotQty > 0.0001) line.copy(sentToKitchenQty = line.qty) else line
             }
-            val subtotal = updatedLines.sumOf { it.lineSubtotal }
-            val tax = updatedLines.sumOf { it.lineSubtotal * (it.taxRatePercent / 100.0) }
-            val serviceAmt = if (serviceChargePercent > 0.0) subtotal * (serviceChargePercent / 100.0) else 0.0
-            val grand = subtotal + tax + serviceAmt + tipAmount.coerceAtLeast(0.0)
+            val subtotal = round2(updatedLines.sumOf { it.lineSubtotal })
+            val tax = round2(updatedLines.sumOf { it.lineSubtotal * (it.taxRatePercent / 100.0) })
+            val serviceAmt = if (serviceChargePercent > 0.0) round2(subtotal * (serviceChargePercent / 100.0)) else 0.0
+            val grand = round2(subtotal + tax + serviceAmt + tipAmount.coerceAtLeast(0.0))
 
             val savedOrder = (resolvedOrder ?: DiningOrderEntity(
                 id = effectiveOrderId,
@@ -295,6 +316,7 @@ class RestaurantRepository(private val db: RetailCoreDatabase) {
             if (tableId.isNotBlank()) {
                 val t = tableDao.getById(tableId)
                 if (t != null) {
+                    ValidationGuards.requireSameOrg(t.orgId, orgId, "Table")
                     tableDao.updateOccupancy(
                         id = tableId,
                         status = "OCCUPIED",
@@ -308,10 +330,11 @@ class RestaurantRepository(private val db: RetailCoreDatabase) {
 
             val groupedByStation = deltaLines.groupBy { it.station.ifBlank { "KITCHEN" } }
             val createdTickets = mutableListOf<KotTicketEntity>()
-            var baseSeq = kotDao.countWithPrefix(orgId, "KOT-$datePrefix-")
+            val kotPrefix = "KOT-$datePrefix-"
+            var baseSeq = extractMaxSequence(kotDao.getKotNumbersWithPrefix(orgId, kotPrefix), kotPrefix)
             for ((station, stationLines) in groupedByStation) {
                 baseSeq += 1
-                val kotNo = "KOT-$datePrefix-${baseSeq.toString().padStart(3, '0')}"
+                val kotNo = "$kotPrefix${baseSeq.toString().padStart(3, '0')}"
                 val ticketId = UUID.randomUUID().toString()
                 val ticket = KotTicketEntity(
                     id = ticketId,
@@ -352,12 +375,13 @@ class RestaurantRepository(private val db: RetailCoreDatabase) {
         kotDao.updateTicketStatus(ticketId, nextStatus, voidReason, System.currentTimeMillis())
     }
 
-    suspend fun transferTable(fromTableId: String, toTableId: String): Result<Unit> = runCatching {
+    suspend fun transferTable(fromTableId: String, toTableId: String): Result<Unit> = ValidationGuards.runGuarded {
         require(fromTableId != toTableId) { "Pick a different destination table." }
         val now = System.currentTimeMillis()
         db.withTransaction {
             val from = tableDao.getById(fromTableId) ?: error("Source table not found.")
             val to = tableDao.getById(toTableId) ?: error("Target table not found.")
+            ValidationGuards.requireSameOrg(to.orgId, from.orgId, "Target table")
             require(from.activeOrderId.isNotBlank()) { "${from.label} has no active order." }
             require(to.activeOrderId.isBlank() && to.status == "AVAILABLE") {
                 "${to.label} must be available for transfer."
@@ -368,22 +392,25 @@ class RestaurantRepository(private val db: RetailCoreDatabase) {
         }
     }
 
-    suspend fun mergeTables(sourceTableId: String, targetTableId: String): Result<Unit> = runCatching {
+    suspend fun mergeTables(sourceTableId: String, targetTableId: String): Result<Unit> = ValidationGuards.runGuarded {
         require(sourceTableId != targetTableId) { "Pick a different table to merge." }
         val now = System.currentTimeMillis()
         db.withTransaction {
             val source = tableDao.getById(sourceTableId) ?: error("Source table not found.")
             val target = tableDao.getById(targetTableId) ?: error("Target table not found.")
+            ValidationGuards.requireSameOrg(target.orgId, source.orgId, "Target table")
             require(source.activeOrderId.isNotBlank() && target.activeOrderId.isNotBlank()) {
                 "Both tables must have open orders to merge."
             }
             val srcOrder = orderDao.getById(source.activeOrderId) ?: error("Source order missing.")
             val tgtOrder = orderDao.getById(target.activeOrderId) ?: error("Target order missing.")
+            ValidationGuards.requireSameOrg(srcOrder.orgId, source.orgId, "Source order")
+            ValidationGuards.requireSameOrg(tgtOrder.orgId, target.orgId, "Target order")
             val combined = DiningOrderLine.decodeList(tgtOrder.itemsJson) + DiningOrderLine.decodeList(srcOrder.itemsJson)
-            val subtotal = combined.sumOf { it.lineSubtotal }
-            val tax = combined.sumOf { it.lineSubtotal * (it.taxRatePercent / 100.0) }
-            val sChg = subtotal * (tgtOrder.serviceChargePercent / 100.0)
-            val grand = subtotal + tax + sChg + tgtOrder.tipAmount
+            val subtotal = round2(combined.sumOf { it.lineSubtotal })
+            val tax = round2(combined.sumOf { it.lineSubtotal * (it.taxRatePercent / 100.0) })
+            val sChg = round2(subtotal * (tgtOrder.serviceChargePercent / 100.0))
+            val grand = round2(subtotal + tax + sChg + tgtOrder.tipAmount)
             orderDao.upsert(
                 tgtOrder.copy(
                     guestCount = tgtOrder.guestCount + srcOrder.guestCount,
@@ -421,9 +448,10 @@ class RestaurantRepository(private val db: RetailCoreDatabase) {
         priceDelta: Double,
         dietaryTag: String = "NONE",
         existingGroupId: String? = null
-    ): Result<Unit> = runCatching {
+    ): Result<Unit> = ValidationGuards.runGuarded {
         require(groupName.isNotBlank()) { "Group name is required." }
         require(optionName.isNotBlank()) { "Option name is required." }
+        ValidationGuards.requireFiniteNonNegative(priceDelta, "Modifier price")
         val now = System.currentTimeMillis()
         val groupId = existingGroupId?.takeIf { it.isNotBlank() } ?: UUID.randomUUID().toString()
         if (existingGroupId.isNullOrBlank()) {
@@ -437,6 +465,9 @@ class RestaurantRepository(private val db: RetailCoreDatabase) {
                     createdAtMs = now
                 )
             )
+        } else {
+            val existingGroup = modifierDao.getGroupById(groupId) ?: error("Modifier group not found.")
+            ValidationGuards.requireSameOrg(existingGroup.orgId, orgId, "Modifier group")
         }
         modifierDao.upsertOption(
             ModifierOptionEntity(
@@ -449,7 +480,11 @@ class RestaurantRepository(private val db: RetailCoreDatabase) {
         )
     }
 
-    suspend fun deleteModifierGroup(groupId: String) {
+    suspend fun deleteModifierGroup(groupId: String, expectedOrgId: String? = null) {
+        if (!expectedOrgId.isNullOrBlank()) {
+            val existing = modifierDao.getGroupById(groupId) ?: return
+            ValidationGuards.requireSameOrg(existing.orgId, expectedOrgId, "Modifier group")
+        }
         modifierDao.deleteGroup(groupId)
     }
 
@@ -457,8 +492,19 @@ class RestaurantRepository(private val db: RetailCoreDatabase) {
         modifierDao.upsertProductMeta(meta)
     }
 
+    private suspend fun nextOrderNumber(orgId: String, datePrefix: String): String {
+        val prefix = "ORD-$datePrefix-"
+        val next = extractMaxSequence(orderDao.getOrderNumbersWithPrefix(orgId, prefix), prefix) + 1
+        return "$prefix${next.toString().padStart(3, '0')}"
+    }
+
+    private fun extractMaxSequence(numbers: List<String>, prefix: String): Int {
+        val regex = Regex("""^${Regex.escape(prefix)}(\d+)$""")
+        return numbers.mapNotNull { regex.matchEntire(it)?.groupValues?.get(1)?.toIntOrNull() }.maxOrNull() ?: 0
+    }
+
     fun formatKotSlipText(ticket: KotTicketEntity, items: List<KotItemEntity>, businessName: String): String {
-        val timeFmt = SimpleDateFormat("dd MMM HH:mm", Locale.US).format(Date(ticket.createdAtMs))
+        val timeFmt = NexusFormatters.formatKotTime(ticket.createdAtMs)
         return buildString {
             appendLine(businessName.uppercase(Locale.getDefault()))
             appendLine("*** KOT · ${ticket.station} ***")
@@ -467,7 +513,7 @@ class RestaurantRepository(private val db: RetailCoreDatabase) {
             if (ticket.waiterName.isNotBlank()) appendLine("Staff: ${ticket.waiterName}")
             appendLine("--------------------------------")
             items.forEach { item ->
-                val qtyStr = if (item.qty % 1.0 == 0.0) item.qty.toInt().toString() else String.format(Locale.US, "%.2f", item.qty)
+                val qtyStr = com.example.core.util.NexusFormatters.formatQty(item.qty)
                 appendLine("${qtyStr}x  ${item.productName}")
                 if (item.modifiersSummary.isNotBlank()) appendLine("    + ${item.modifiersSummary}")
                 if (item.kitchenNote.isNotBlank()) appendLine("    NOTE: ${item.kitchenNote}")

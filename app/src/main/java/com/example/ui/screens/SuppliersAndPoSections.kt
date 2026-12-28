@@ -101,7 +101,7 @@ import com.example.ui.theme.MonoTabularStyle
 import com.example.ui.theme.TabularNumberStyle
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.launch
-import java.text.SimpleDateFormat
+
 import java.util.Date
 import java.util.Locale
 
@@ -507,7 +507,7 @@ private fun SupplierPaymentDialog(
     onDismiss: () -> Unit,
     onPay: (Double, String, String) -> Unit
 ) {
-    var amount by remember { mutableStateOf(if (currentDue > 0) String.format(Locale.US, "%.2f", currentDue) else "") }
+    var amount by remember { mutableStateOf(if (currentDue > 0) com.example.core.util.NexusFormatters.formatDecimal2(currentDue) else "") }
     var mode by remember { mutableStateOf("UPI") }
     var note by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
@@ -517,7 +517,7 @@ private fun SupplierPaymentDialog(
         title = { Text("Pay ${supplier.name}") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("Current Payable: $currencySymbol${String.format(Locale.getDefault(), "%.2f", currentDue)}")
+                Text("Current Payable: ${com.example.core.util.NexusFormatters.formatMoney(currencySymbol, currentDue)}")
                 NexusTextField(amount, { amount = it; error = null }, label = "Payment Amount", infoText = "Amount paid to this supplier. Immediately reduces your payable balance.", infoExample = "2500.00", keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.fillMaxWidth())
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
                     listOf("UPI", "CASH", "BANK", "CARD").forEach { m ->

@@ -21,6 +21,9 @@ import kotlinx.coroutines.tasks.await
 class FirebaseCloudSyncBackend(private val db: FirebaseFirestore) : CloudSyncBackend {
     constructor(context: Context) : this(resolveFirestore(context))
 
+    private val multiDeviceOps = FirebaseMultiDeviceSyncOps(db, ::requireUid)
+    private val customerFinanceOps = FirebaseCustomerFinanceSyncOps(db, ::requireUid)
+
     companion object {
         private const val PLACEHOLDER_DB_ID = "YOUR_FIRESTORE_DATABASE_ID"
 
@@ -80,7 +83,8 @@ class FirebaseCloudSyncBackend(private val db: FirebaseFirestore) : CloudSyncBac
     override suspend fun updateOrganisation(org: OrganisationEntity, ownerUid: String): Result<Unit> {
         val path = "orgs/${org.id}"
         return try {
-            requireUid()
+            val uid = requireUid()
+            check(uid == ownerUid) { "Owner UID mismatch" }
             val payload = mutableMapOf<String, Any?>(
                 "businessName" to org.businessName.take(120),
                 "businessType" to org.businessType,
@@ -127,7 +131,8 @@ class FirebaseCloudSyncBackend(private val db: FirebaseFirestore) : CloudSyncBac
     override suspend fun upsertBranch(branch: BranchEntity, ownerUid: String): Result<Unit> {
         val path = "orgs/${branch.orgId}/branches/${branch.id}"
         return try {
-            requireUid()
+            val uid = requireUid()
+            check(uid == ownerUid) { "Owner UID mismatch" }
             val payload = mutableMapOf<String, Any?>(
                 "orgId" to branch.orgId,
                 "ownerUid" to ownerUid,
@@ -156,7 +161,8 @@ class FirebaseCloudSyncBackend(private val db: FirebaseFirestore) : CloudSyncBac
     override suspend fun pushAuditLog(entry: AuditLogEntity, ownerUid: String): Result<Unit> {
         val path = "orgs/${entry.orgId}/audit_logs/${entry.id}"
         return try {
-            requireUid()
+            val uid = requireUid()
+            check(uid == ownerUid) { "Owner UID mismatch" }
             val payload = mutableMapOf<String, Any?>(
                 "orgId" to entry.orgId,
                 "ownerUid" to ownerUid,
@@ -262,4 +268,65 @@ class FirebaseCloudSyncBackend(private val db: FirebaseFirestore) : CloudSyncBac
             Result.failure(e)
         }
     }
+
+    override suspend fun createShopCode(
+        code: String,
+        orgId: String,
+        ownerUid: String,
+        orgName: String,
+        defaultRole: String,
+        expiresAtMs: Long
+    ) = multiDeviceOps.createShopCode(code, orgId, ownerUid, orgName, defaultRole, expiresAtMs)
+
+    override suspend fun revokeShopCode(code: String, ownerUid: String) =
+        multiDeviceOps.revokeShopCode(code, ownerUid)
+
+    override suspend fun fetchShopCode(code: String) = multiDeviceOps.fetchShopCode(code)
+
+    override suspend fun joinOrganisationWithShopCode(code: String, userUid: String) =
+        multiDeviceOps.joinOrganisationWithShopCode(code, userUid)
+
+    override suspend fun pushProduct(product: com.example.core.database.ProductEntity) =
+        multiDeviceOps.pushProduct(product)
+
+    override suspend fun pushStockMovement(movement: com.example.core.database.StockMovementEntity) =
+        multiDeviceOps.pushStockMovement(movement)
+
+    override suspend fun pushSale(bundle: CloudSaleBundle) = multiDeviceOps.pushSale(bundle)
+
+    override suspend fun fetchProducts(orgId: String) = multiDeviceOps.fetchProducts(orgId)
+
+    override suspend fun fetchStockMovements(orgId: String) = multiDeviceOps.fetchStockMovements(orgId)
+
+    override suspend fun fetchSales(orgId: String) = multiDeviceOps.fetchSales(orgId)
+
+    override fun observeRemoteProducts(orgId: String) = multiDeviceOps.observeRemoteProducts(orgId)
+
+    override fun observeRemoteStockMovements(orgId: String) = multiDeviceOps.observeRemoteStockMovements(orgId)
+
+    override fun observeRemoteSales(orgId: String) = multiDeviceOps.observeRemoteSales(orgId)
+
+    override suspend fun pushCustomer(customer: com.example.core.database.CustomerEntity) =
+        customerFinanceOps.pushCustomer(customer)
+
+    override suspend fun pushCreditLedgerEntry(entry: com.example.core.database.CreditLedgerEntity) =
+        customerFinanceOps.pushCreditLedgerEntry(entry)
+
+    override suspend fun pushExpense(expense: com.example.core.database.ExpenseEntity) =
+        customerFinanceOps.pushExpense(expense)
+
+    override suspend fun softDeleteExpense(orgId: String, expenseId: String) =
+        customerFinanceOps.softDeleteExpense(orgId, expenseId)
+
+    override suspend fun fetchCustomers(orgId: String) = customerFinanceOps.fetchCustomers(orgId)
+
+    override suspend fun fetchCreditLedger(orgId: String) = customerFinanceOps.fetchCreditLedger(orgId)
+
+    override suspend fun fetchExpenses(orgId: String) = customerFinanceOps.fetchExpenses(orgId)
+
+    override fun observeRemoteCustomers(orgId: String) = customerFinanceOps.observeRemoteCustomers(orgId)
+
+    override fun observeRemoteCreditLedger(orgId: String) = customerFinanceOps.observeRemoteCreditLedger(orgId)
+
+    override fun observeRemoteExpenses(orgId: String) = customerFinanceOps.observeRemoteExpenses(orgId)
 }

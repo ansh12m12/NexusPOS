@@ -63,11 +63,14 @@ import com.example.R
 import com.example.core.database.EmployeeEntity
 import com.example.core.security.EmployeeRole
 import com.example.ui.components.MotionSpec
+import com.example.ui.components.NexusBrandMark
 import com.example.ui.components.RoleChip
 import com.example.ui.components.confirmTick
 import com.example.ui.components.rememberReducedMotion
 import com.example.ui.components.staggeredEntrance
 import com.example.ui.components.tapLight
+import com.example.ui.theme.LocalNexusSemanticColors
+import com.example.ui.theme.NexusRadius
 import com.example.ui.theme.TabularNumberStyle
 import kotlin.math.roundToInt
 
@@ -87,6 +90,7 @@ fun PinLockScreen(
     val selected = activeEmployees.firstOrNull { it.id == selectedId } ?: activeEmployees.firstOrNull()
     var pin by remember { mutableStateOf("") }
 
+    val semantics = LocalNexusSemanticColors.current
     val reducedMotion = rememberReducedMotion()
     // Shake animation when an invalid PIN is reported
     val shakeOffset = remember { Animatable(0f) }
@@ -126,48 +130,27 @@ fun PinLockScreen(
                 .padding(horizontal = 24.dp, vertical = 20.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            // Tactile Lock Emblem
-            Surface(
-                shape = RoundedCornerShape(22.dp),
-                color = MaterialTheme.colorScheme.primary,
-                shadowElevation = 4.dp,
-                modifier = Modifier
-                    .size(64.dp)
-                    .staggeredEntrance(0, reducedMotion)
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        imageVector = Icons.Rounded.Lock,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onPrimary,
-                        modifier = Modifier.size(30.dp)
-                    )
-                }
-            }
+            NexusBrandMark(
+                size = 52.dp,
+                cornerRadius = 15.dp,
+                border = BorderStroke(1.dp, semantics.borderSubtle),
+                shadowElevation = 3.dp,
+                modifier = Modifier.staggeredEntrance(0, reducedMotion)
+            )
             Spacer(Modifier.height(14.dp))
             Text(
                 text = businessName,
                 style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
+                color = MaterialTheme.colorScheme.onBackground,
                 textAlign = TextAlign.Center
             )
             Spacer(Modifier.height(4.dp))
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(5.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.VerifiedUser,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(14.dp)
-                )
-                Text(
-                    text = stringResource(R.string.pin_subtitle),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    textAlign = TextAlign.Center
-                )
-            }
+            Text(
+                text = stringResource(R.string.pin_subtitle),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center
+            )
 
             Spacer(Modifier.height(18.dp))
             // Staff avatar selector strip
@@ -277,7 +260,7 @@ fun PinLockScreen(
                     )
                 } else {
                     Text(
-                        text = "${pin.length}/6 digits · salted PBKDF2 security",
+                        text = if (pin.isEmpty()) "Enter 4–6 digit staff PIN" else "${pin.length} of 6 digits",
                         style = TabularNumberStyle.merge(MaterialTheme.typography.labelSmall),
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -322,10 +305,10 @@ fun PinLockScreen(
                                 },
                                 interactionSource = interactionSource,
                                 shape = CircleShape,
-                                color = if (key == "CLR" || key == "DEL") MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f)
-                                else MaterialTheme.colorScheme.surface,
-                                shadowElevation = if (key == "CLR" || key == "DEL") 0.dp else 1.5.dp,
-                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                                color = if (key == "CLR" || key == "DEL") semantics.inputResting
+                                else semantics.cardElevated,
+                                shadowElevation = if (key == "CLR" || key == "DEL") 0.dp else 1.dp,
+                                border = BorderStroke(1.dp, semantics.borderSubtle),
                                 modifier = Modifier
                                     .size(72.dp)
                                     .scale(scale)
@@ -364,10 +347,10 @@ fun PinLockScreen(
                     }
                 },
                 enabled = selected != null && pin.length in 4..6,
-                shape = MaterialTheme.shapes.medium,
+                shape = RoundedCornerShape(NexusRadius.sm),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(52.dp)
+                    .height(54.dp)
                     .testTag("pin_unlock_button")
             ) {
                 Text(stringResource(R.string.pin_enter_button), style = MaterialTheme.typography.labelLarge)

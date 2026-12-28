@@ -49,7 +49,7 @@ import com.example.ui.components.FoldingActionCard
 import com.example.ui.components.MorphingFilterTriggerButton
 import com.example.ui.theme.LocalNexusSemanticColors
 import com.example.ui.theme.TabularNumberStyle
-import java.text.SimpleDateFormat
+import com.example.core.util.NexusFormatters
 import java.util.Date
 import java.util.Locale
 
@@ -120,16 +120,29 @@ internal fun OrdersAndQuotesList(
     onCancelDoc: (SaleEntity) -> Unit = {},
     onAmendDoc: (SaleEntity) -> Unit = {},
     onOpenTimeline: ((SaleEntity) -> Unit)? = null,
+    onResetFilter: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
-    val fmt = remember { SimpleDateFormat("dd MMM, hh:mm a", Locale.getDefault()) }
     if (docs.isEmpty()) {
         Box(modifier = modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-            Text(
-                "No quotations or sales orders match this view.",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Text(
+                    "No quotations or sales orders match this view.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                if (onResetFilter != null) {
+                    TextButton(
+                        onClick = onResetFilter,
+                        modifier = Modifier.testTag("quotes_reset_filter_button")
+                    ) {
+                        Text("Reset Filter")
+                    }
+                }
+            }
         }
         return
     }
@@ -139,7 +152,7 @@ internal fun OrdersAndQuotesList(
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        items(docs, key = { it.id }) { doc ->
+        items(docs, key = { it.id }, contentType = { "quote_order_doc" }) { doc ->
             val docState = DocStatus.fromCode(doc.docstatus)
             val isExpanded = expandedDocId == doc.id
             FoldingActionCard(
@@ -156,7 +169,7 @@ internal fun OrdersAndQuotesList(
                     ) {
                         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             Text("${doc.invoiceNo} · ${doc.docType.replace("_", " ")}", style = MaterialTheme.typography.titleSmall)
-                            Text("${doc.customerName} · ${fmt.format(Date(doc.createdAtMs))}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text("${doc.customerName} · ${NexusFormatters.formatDateTimeShort(doc.createdAtMs)}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             AmendedFromHint(doc.amendedFrom)
                         }
                         Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -217,9 +230,9 @@ internal fun InvoicesHistoryList(
     onCancelDoc: (SaleEntity) -> Unit = {},
     onAmendDoc: (SaleEntity) -> Unit = {},
     onOpenTimeline: ((SaleEntity) -> Unit)? = null,
+    onResetFilter: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
-    val fmt = remember { SimpleDateFormat("dd MMM, hh:mm a", Locale.getDefault()) }
     var expandedInvId by remember { mutableStateOf<String?>(null) }
     LazyColumn(
         modifier = modifier.fillMaxWidth(),
@@ -248,15 +261,28 @@ internal fun InvoicesHistoryList(
         if (invoices.isEmpty()) {
             item(key = "empty_invoices") {
                 Box(modifier = Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) {
-                    Text(
-                        "No invoices match this view.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Text(
+                            "No invoices match this view.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        if (onResetFilter != null) {
+                            TextButton(
+                                onClick = onResetFilter,
+                                modifier = Modifier.testTag("invoices_reset_filter_button")
+                            ) {
+                                Text("Reset Filter")
+                            }
+                        }
+                    }
                 }
             }
         } else {
-            items(invoices, key = { it.id }) { inv ->
+            items(invoices, key = { it.id }, contentType = { "invoice_row" }) { inv ->
                 val docState = DocStatus.fromCode(inv.docstatus)
                 val isExpanded = expandedInvId == inv.id
                 FoldingActionCard(
@@ -273,7 +299,7 @@ internal fun InvoicesHistoryList(
                         ) {
                             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                 Text(inv.invoiceNo, style = MaterialTheme.typography.titleSmall)
-                                Text("${inv.customerName} · ${inv.cashierName} · ${fmt.format(Date(inv.createdAtMs))}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text("${inv.customerName} · ${inv.cashierName} · ${NexusFormatters.formatDateTimeShort(inv.createdAtMs)}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 Text(inv.paymentSummary, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 if (inv.appliedPricingRuleSummary.isNotBlank()) {
                                     Text(

@@ -85,7 +85,7 @@ data class ProductFormDraft(
                     sellingPrice = obj.optString("sellingPrice", ""),
                     mrp = obj.optString("mrp", ""),
                     wholesalePrice = obj.optString("wholesalePrice", ""),
-                    taxRate = obj.optDouble("taxRate", 0.0),
+                    taxRate = obj.optDouble("taxRate", 0.0).takeIf { it.isFinite() }?.coerceIn(0.0, 100.0) ?: 0.0,
                     hsn = obj.optString("hsn", ""),
                     unit = obj.optString("unit", "PCS"),
                     minStock = obj.optString("minStock", "5"),

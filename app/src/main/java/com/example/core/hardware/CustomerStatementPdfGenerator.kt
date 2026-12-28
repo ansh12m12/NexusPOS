@@ -9,7 +9,7 @@ import com.example.core.database.CreditLedgerEntity
 import com.example.core.database.CustomerEntity
 import com.example.core.database.OrganisationEntity
 import java.io.OutputStream
-import java.text.SimpleDateFormat
+import com.example.core.util.NexusFormatters
 import java.util.Date
 import java.util.Locale
 
@@ -31,7 +31,6 @@ object CustomerStatementPdfGenerator {
         val pageHeight = 842
         val margin = 40f
         val doc = PdfDocument()
-        val dateFmt = SimpleDateFormat("dd MMM yyyy", Locale.getDefault())
 
         val titlePaint = Paint().apply {
             color = Color.rgb(13, 110, 82)
@@ -64,6 +63,7 @@ object CustomerStatementPdfGenerator {
             style = Paint.Style.FILL
         }
 
+        try {
         var pageNumber = 1
         var page = doc.startPage(PdfDocument.PageInfo.Builder(pageWidth, pageHeight, pageNumber).create())
         var canvas = page.canvas
@@ -85,7 +85,7 @@ object CustomerStatementPdfGenerator {
             y += 20f
 
             canvas.drawText("CUSTOMER CREDIT STATEMENT", margin, y, headingPaint)
-            canvas.drawText("Generated: ${dateFmt.format(Date())}", pageWidth - margin - 140f, y, mutedPaint)
+            canvas.drawText("Generated: ${NexusFormatters.formatDateFull(System.currentTimeMillis())}", pageWidth - margin - 140f, y, mutedPaint)
             y += 18f
 
             canvas.drawText("Customer: ${customer.name} (${customer.customerCode})", margin, y, bodyPaint)
@@ -98,7 +98,9 @@ object CustomerStatementPdfGenerator {
             canvas.drawText(custInfo, margin, y, mutedPaint)
             y += 18f
 
-            val balance = entriesAsc.sumOf { it.debit - it.credit }
+            val balance = entriesAsc.sumOf {
+                (if (it.debit.isFinite()) it.debit else 0.0) - (if (it.credit.isFinite()) it.credit else 0.0)
+            }
             canvas.drawRect(margin, y, pageWidth - margin, y + 38f, headerBgPaint)
             canvas.drawText("Closing Balance: ${fmt(currencySymbol, balance)}", margin + 10f, y + 16f, headingPaint)
             val ageingText = "0-30d: ${fmt(currencySymbol, ageing.days0To30)}  |  31-60d: ${fmt(currencySymbol, ageing.days31To60)}  |  61-90d: ${fmt(currencySymbol, ageing.days61To90)}  |  90+d: ${fmt(currencySymbol, ageing.days90Plus)}"
@@ -130,20 +132,30 @@ object CustomerStatementPdfGenerator {
                 canvas.drawText("${customer.name} — Statement (cont.)", margin, y, headingPaint)
                 y += 20f
             }
-            runningBalance += entry.debit - entry.credit
-            canvas.drawText(dateFmt.format(Date(entry.createdAtMs)), margin, y, bodyPaint)
+            val safeDebit = if (entry.debit.isFinite()) entry.debit else 0.0
+            val safeCredit = if (entry.credit.isFinite()) entry.credit else 0.0
+            runningBalance += safeDebit - safeCredit
+            canvas.drawText(NexusFormatters.formatDateFull(entry.createdAtMs), margin, y, bodyPaint)
             val desc = "${entry.entryType.replace("_", " ")} - ${entry.note}".take(38)
             canvas.drawText(desc, margin + 80f, y, bodyPaint)
-            if (entry.debit > 0.0) {
-                canvas.drawText(fmt(currencySymbol, entry.debit), margin + 320f, y, bodyPaint)
+            if (safeDebit > 0.0) {
+                canvas.drawText(fmt(currencySymbol, safeDebit), margin + 320f, y, bodyPaint)
             }
-            if (entry.credit > 0.0) {
-                canvas.drawText(fmt(currencySymbol, entry.credit), margin + 390f, y, bodyPaint)
+            if (safeCredit > 0.0) {
+                canvas.drawText(fmt(currencySymbol, safeCredit), margin + 390f, y, bodyPaint)
             }
             canvas.drawText(fmt(currencySymbol, runningBalance), margin + 455f, y, bodyPaint)
             y += 16f
         }
 
+        if (y > pageHeight - 72f) {
+            canvas.drawText("Page $pageNumber", pageWidth / 2f - 18f, pageHeight - 24f, mutedPaint)
+            doc.finishPage(page)
+            pageNumber++
+            page = doc.startPage(PdfDocument.PageInfo.Builder(pageWidth, pageHeight, pageNumber).create())
+            canvas = page.canvas
+            y = 48f
+        }
         canvas.drawLine(margin, y, pageWidth - margin, y, linePaint)
         y += 18f
         canvas.drawText("All balances are derived from immutable append-only ledger records.", margin, y, mutedPaint)
@@ -151,9 +163,11 @@ object CustomerStatementPdfGenerator {
         doc.finishPage(page)
 
         doc.writeTo(outputStream)
-        doc.close()
+        } finally {
+            doc.close()
+        }
     }
 
     private fun fmt(symbol: String, value: Double): String =
-        "$symbol${String.format(Locale.getDefault(), "%.2f", value)}"
+        com.example.core.util.NexusFormatters.formatMoney(symbol, value)
 }

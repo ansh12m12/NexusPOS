@@ -594,7 +594,7 @@ private fun TablesGridSection(
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Text(
-                                        "$currencyCode ${String.format(Locale.US, "%.0f", order.grandTotal)}",
+                                        "$currencyCode ${com.example.core.util.NexusFormatters.formatDecimal0(order.grandTotal)}",
                                         style = TabularNumberStyle.merge(MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)),
                                         color = MaterialTheme.colorScheme.onSurface
                                     )
@@ -849,7 +849,7 @@ private fun KitchenDisplaySection(
                             }
 
                             items.forEach { item ->
-                                val qtyStr = if (item.qty % 1.0 == 0.0) item.qty.toInt().toString() else String.format(Locale.US, "%.1f", item.qty)
+                                val qtyStr = com.example.core.util.NexusFormatters.formatQty1(item.qty)
                                 Column {
                                     Text(
                                         "${qtyStr}×  ${item.productName}",
@@ -978,7 +978,7 @@ private fun ModifiersAndTagsSection(
                                     Text(opt.name, style = MaterialTheme.typography.bodyMedium)
                                 }
                                 Text(
-                                    if (opt.priceDelta > 0.0) "+$currencyCode ${String.format(Locale.US, "%.2f", opt.priceDelta)}" else "Included",
+                                    if (opt.priceDelta > 0.0) "+$currencyCode ${com.example.core.util.NexusFormatters.formatDecimal2(opt.priceDelta)}" else "Included",
                                     style = TabularNumberStyle.merge(MaterialTheme.typography.bodySmall),
                                     color = MaterialTheme.colorScheme.primary
                                 )

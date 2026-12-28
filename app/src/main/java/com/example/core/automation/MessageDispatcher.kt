@@ -12,9 +12,13 @@ import android.net.Uri
 import android.os.Build
 import android.telephony.SmsManager
 import androidx.core.content.ContextCompat
+import com.example.core.diagnostics.AppErrorLogger
 import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
 import java.util.UUID
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReference
 
 sealed class SmsDispatchResult {
     data class Dispatched(val partCount: Int) : SmsDispatchResult()
@@ -95,31 +99,55 @@ object MessageDispatcher {
             val delivAction = "${ACTION_SMS_DELIVERED}_$reqId"
             val parts = smsManager.divideMessage(message)
 
+            val partCount = parts.size.coerceAtLeast(1)
             val pendingFlags = PendingIntent.FLAG_ONE_SHOT or PendingIntent.FLAG_IMMUTABLE
+            val remainingSent = AtomicInteger(partCount)
+            val anySentError = AtomicBoolean(false)
+            val firstSentError = AtomicReference("")
+            val remainingDeliv = AtomicInteger(partCount)
+            val allDelivOk = AtomicBoolean(true)
 
             val sentReceiver = object : BroadcastReceiver() {
                 override fun onReceive(ctx: Context?, intent: Intent?) {
-                    try {
-                        appCtx.unregisterReceiver(this)
-                    } catch (_: Exception) {
+                    val partErr = when (resultCode) {
+                        Activity.RESULT_OK -> ""
+                        SmsManager.RESULT_ERROR_GENERIC_FAILURE -> "Carrier send failure"
+                        SmsManager.RESULT_ERROR_NO_SERVICE -> "No cellular service"
+                        SmsManager.RESULT_ERROR_RADIO_OFF -> "Airplane mode / radio off"
+                        SmsManager.RESULT_ERROR_NULL_PDU -> "Invalid SMS payload"
+                        else -> "SMS failed (code $resultCode)"
                     }
-                    when (resultCode) {
-                        Activity.RESULT_OK -> onSentResult(true, "")
-                        SmsManager.RESULT_ERROR_GENERIC_FAILURE -> onSentResult(false, "Carrier send failure")
-                        SmsManager.RESULT_ERROR_NO_SERVICE -> onSentResult(false, "No cellular service")
-                        SmsManager.RESULT_ERROR_RADIO_OFF -> onSentResult(false, "Airplane mode / radio off")
-                        SmsManager.RESULT_ERROR_NULL_PDU -> onSentResult(false, "Invalid SMS payload")
-                        else -> onSentResult(false, "SMS failed (code $resultCode)")
+                    if (partErr.isNotEmpty()) {
+                        anySentError.set(true)
+                        firstSentError.compareAndSet("", partErr)
+                    }
+                    if (remainingSent.decrementAndGet() <= 0) {
+                        try {
+                            appCtx.unregisterReceiver(this)
+                        } catch (e: Exception) {
+                            AppErrorLogger.logWarning("SMS", "Failed to unregister SMS sent receiver", "MessageDispatcher", e)
+                        }
+                        if (anySentError.get()) {
+                            onSentResult(false, firstSentError.get().ifBlank { "SMS send failed" })
+                        } else {
+                            onSentResult(true, "")
+                        }
                     }
                 }
             }
             val delivReceiver = object : BroadcastReceiver() {
                 override fun onReceive(ctx: Context?, intent: Intent?) {
-                    try {
-                        appCtx.unregisterReceiver(this)
-                    } catch (_: Exception) {
+                    if (resultCode != Activity.RESULT_OK) {
+                        allDelivOk.set(false)
                     }
-                    if (resultCode == Activity.RESULT_OK) onDelivered()
+                    if (remainingDeliv.decrementAndGet() <= 0) {
+                        try {
+                            appCtx.unregisterReceiver(this)
+                        } catch (e: Exception) {
+                            AppErrorLogger.logWarning("SMS", "Failed to unregister SMS delivery receiver", "MessageDispatcher", e)
+                        }
+                        if (allDelivOk.get()) onDelivered()
+                    }
                 }
             }
 
@@ -136,24 +164,30 @@ object MessageDispatcher {
                 ContextCompat.RECEIVER_NOT_EXPORTED
             )
 
-            if (parts.size > 1) {
-                val sentIntents = ArrayList<PendingIntent>(parts.size)
-                val delivIntents = ArrayList<PendingIntent>(parts.size)
-                parts.indices.forEach { idx ->
-                    sentIntents.add(
-                        PendingIntent.getBroadcast(appCtx, reqId.hashCode() + idx, Intent(sentAction).setPackage(appCtx.packageName), pendingFlags)
-                    )
-                    delivIntents.add(
-                        PendingIntent.getBroadcast(appCtx, reqId.hashCode() + 100 + idx, Intent(delivAction).setPackage(appCtx.packageName), pendingFlags)
-                    )
+            try {
+                if (parts.size > 1) {
+                    val sentIntents = ArrayList<PendingIntent>(parts.size)
+                    val delivIntents = ArrayList<PendingIntent>(parts.size)
+                    parts.indices.forEach { idx ->
+                        sentIntents.add(
+                            PendingIntent.getBroadcast(appCtx, reqId.hashCode() + idx, Intent(sentAction).setPackage(appCtx.packageName), pendingFlags)
+                        )
+                        delivIntents.add(
+                            PendingIntent.getBroadcast(appCtx, reqId.hashCode() + 100 + idx, Intent(delivAction).setPackage(appCtx.packageName), pendingFlags)
+                        )
+                    }
+                    smsManager.sendMultipartTextMessage(target, null, parts, sentIntents, delivIntents)
+                } else {
+                    val sentPi = PendingIntent.getBroadcast(appCtx, reqId.hashCode(), Intent(sentAction).setPackage(appCtx.packageName), pendingFlags)
+                    val delivPi = PendingIntent.getBroadcast(appCtx, reqId.hashCode() + 100, Intent(delivAction).setPackage(appCtx.packageName), pendingFlags)
+                    smsManager.sendTextMessage(target, null, message, sentPi, delivPi)
                 }
-                smsManager.sendMultipartTextMessage(target, null, parts, sentIntents, delivIntents)
-            } else {
-                val sentPi = PendingIntent.getBroadcast(appCtx, reqId.hashCode(), Intent(sentAction).setPackage(appCtx.packageName), pendingFlags)
-                val delivPi = PendingIntent.getBroadcast(appCtx, reqId.hashCode() + 100, Intent(delivAction).setPackage(appCtx.packageName), pendingFlags)
-                smsManager.sendTextMessage(target, null, message, sentPi, delivPi)
+            } catch (sendErr: Exception) {
+                runCatching { appCtx.unregisterReceiver(sentReceiver) }
+                runCatching { appCtx.unregisterReceiver(delivReceiver) }
+                throw sendErr
             }
-            SmsDispatchResult.Dispatched(parts.size)
+            SmsDispatchResult.Dispatched(partCount)
         } catch (e: SecurityException) {
             SmsDispatchResult.PermissionRequired("SMS permission denied.")
         } catch (e: Exception) {
@@ -204,7 +238,8 @@ object MessageDispatcher {
             } else {
                 openShareSheet(context, message, "Send via WhatsApp")
             }
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            AppErrorLogger.logWarning("WHATSAPP", "Failed to launch WhatsApp; falling back to share sheet", "MessageDispatcher", e)
             openShareSheet(context, message, "Send Message")
         }
     }
@@ -222,7 +257,8 @@ object MessageDispatcher {
             }
             context.startActivity(intent)
             true
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            AppErrorLogger.logWarning("SMS", "Failed to launch SMS composer; falling back to share sheet", "MessageDispatcher", e)
             openShareSheet(context, message, "Send SMS")
         }
     }
@@ -242,7 +278,8 @@ object MessageDispatcher {
             }
             context.startActivity(chooser)
             true
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            AppErrorLogger.logWarning("SHARE", "Failed to launch Android share sheet", "MessageDispatcher", e)
             false
         }
     }

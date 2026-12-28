@@ -4,9 +4,7 @@ import com.example.core.config.AutomationSettings
 import com.example.core.config.OverdueChargeMode
 import com.example.core.database.CreditLedgerEntity
 import com.example.core.database.CustomerEntity
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
+import com.example.core.util.NexusFormatters
 import kotlin.math.round
 
 data class OverdueChargePreview(
@@ -36,7 +34,7 @@ object OverdueChargeCalculator {
 
     fun buildCycleKey(nowMs: Long = System.currentTimeMillis(), cycleDays: Int = 30): String {
         return if (cycleDays in 28..31) {
-            SimpleDateFormat("yyyy-MM", Locale.US).format(Date(nowMs))
+            NexusFormatters.formatYearMonth(nowMs)
         } else {
             val safeDays = cycleDays.coerceAtLeast(1).toLong()
             val bucket = nowMs / (safeDays * DAY_MS)
@@ -52,13 +50,15 @@ object OverdueChargeCalculator {
         graceDays: Int,
         nowMs: Long = System.currentTimeMillis()
     ): Pair<Double, Int> {
-        var remainingCredit = entriesAsc.sumOf { it.credit.coerceAtLeast(0.0) }
+        var remainingCredit = entriesAsc.sumOf {
+            if (it.credit.isFinite() && it.credit > 0.0) it.credit else 0.0
+        }
         var eligible = 0.0
         var maxDaysPastDue = 0
         val graceMs = graceDays.coerceAtLeast(0).toLong() * DAY_MS
 
         for (e in entriesAsc) {
-            if (e.debit <= 0.0) continue
+            if (!e.debit.isFinite() || e.debit <= 0.0) continue
             val covered = minOf(e.debit, remainingCredit)
             remainingCredit -= covered
             val open = e.debit - covered
@@ -110,17 +110,20 @@ object OverdueChargeCalculator {
             )
         }
 
+        val safeFlatFee = if (settings.overdueFlatFee.isFinite() && settings.overdueFlatFee > 0.0) settings.overdueFlatFee else 0.0
+        val safeRate = if (settings.overduePercentRate.isFinite()) settings.overduePercentRate.coerceIn(0.0, 100.0) else 0.0
+        val safeCap = if (settings.overdueMaxCap.isFinite() && settings.overdueMaxCap > 0.0) settings.overdueMaxCap else 0.0
         val flat = when (settings.overdueMode) {
-            OverdueChargeMode.FLAT, OverdueChargeMode.BOTH -> settings.overdueFlatFee.coerceAtLeast(0.0)
+            OverdueChargeMode.FLAT, OverdueChargeMode.BOTH -> safeFlatFee
             OverdueChargeMode.PERCENT -> 0.0
         }
         val pct = when (settings.overdueMode) {
             OverdueChargeMode.PERCENT, OverdueChargeMode.BOTH ->
-                round2(eligible * (settings.overduePercentRate.coerceIn(0.0, 100.0) / 100.0))
+                round2(eligible * (safeRate / 100.0))
             OverdueChargeMode.FLAT -> 0.0
         }
         val raw = round2(flat + pct)
-        val cap = settings.overdueMaxCap.coerceAtLeast(0.0)
+        val cap = safeCap
         val capped = if (cap > 0.0 && raw > cap) round2(cap) else raw
 
         return OverdueChargePreview(
@@ -139,5 +142,6 @@ object OverdueChargeCalculator {
         )
     }
 
-    private fun round2(value: Double): Double = round(value * 100.0) / 100.0
+    private fun round2(value: Double): Double =
+        if (!value.isFinite()) 0.0 else round(value * 100.0) / 100.0
 }

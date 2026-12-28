@@ -24,6 +24,9 @@ interface OrganisationDao {
     @Query("SELECT * FROM organisations WHERE id = :orgId LIMIT 1")
     suspend fun getById(orgId: String): OrganisationEntity?
 
+    @Query("SELECT * FROM organisations WHERE id = :orgId LIMIT 1")
+    fun observeById(orgId: String): Flow<OrganisationEntity?>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(org: OrganisationEntity)
 
@@ -71,6 +74,9 @@ interface EmployeeDao {
 
     @Query("SELECT * FROM employees WHERE id = :employeeId LIMIT 1")
     suspend fun getById(employeeId: String): EmployeeEntity?
+
+    @Query("SELECT * FROM employees WHERE org_id = :orgId ORDER BY created_at_ms ASC")
+    suspend fun getAllByOrg(orgId: String): List<EmployeeEntity>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(employee: EmployeeEntity)

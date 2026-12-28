@@ -11,17 +11,26 @@ import android.graphics.Paint
 import android.graphics.Typeface
 import android.graphics.pdf.PdfDocument
 import android.os.Build
+import android.os.Bundle
+import android.os.CancellationSignal
+import android.os.ParcelFileDescriptor
+import android.print.PageRange
+import android.print.PrintAttributes
+import android.print.PrintDocumentAdapter
+import android.print.PrintDocumentInfo
+import android.print.PrintManager
 import androidx.core.content.ContextCompat
 import com.example.core.data.SaleDetail
 import com.example.core.data.round2
 import com.example.core.database.OrganisationEntity
+import com.example.core.util.NexusFormatters
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
+import java.io.FileOutputStream
 import java.io.OutputStream
 import java.nio.charset.Charset
-import java.text.SimpleDateFormat
-import java.util.Date
 import java.util.Locale
 import java.util.UUID
 
@@ -41,7 +50,6 @@ object InvoicePdfGenerator {
         val pageHeight = 842
         val margin = 38f
         val doc = PdfDocument()
-        val dateFmt = SimpleDateFormat("dd MMM yyyy, hh:mm a", Locale.getDefault())
 
         val titlePaint = Paint().apply {
             color = Color.rgb(13, 110, 82)
@@ -74,6 +82,7 @@ object InvoicePdfGenerator {
             style = Paint.Style.FILL
         }
 
+        try {
         var pageNumber = 1
         var page = doc.startPage(PdfDocument.PageInfo.Builder(pageWidth, pageHeight, pageNumber).create())
         var canvas = page.canvas
@@ -101,7 +110,7 @@ object InvoicePdfGenerator {
         y += 18f
 
         canvas.drawText("Invoice No: ${sale.invoiceNo}", margin, y, headingPaint)
-        canvas.drawText("Date: ${dateFmt.format(Date(sale.createdAtMs))}", pageWidth - margin - 190f, y, bodyPaint)
+        canvas.drawText("Date: ${NexusFormatters.formatDateTimeFull(sale.createdAtMs)}", pageWidth - margin - 190f, y, bodyPaint)
         y += 14f
         canvas.drawText("Bill To: ${sale.customerName}", margin, y, bodyPaint)
         canvas.drawText("Cashier: ${sale.cashierName}", pageWidth - margin - 190f, y, bodyPaint)
@@ -164,6 +173,16 @@ object InvoicePdfGenerator {
             y += 16f
         }
 
+        if (y > pageHeight - 170f) {
+            canvas.drawText("Page $pageNumber", pageWidth / 2f - 16f, pageHeight - 24f, mutedPaint)
+            doc.finishPage(page)
+            pageNumber++
+            page = doc.startPage(PdfDocument.PageInfo.Builder(pageWidth, pageHeight, pageNumber).create())
+            canvas = page.canvas
+            y = 46f
+            canvas.drawText("${sale.invoiceNo} — Summary (cont.)", margin, y, headingPaint)
+            y += 18f
+        }
         canvas.drawLine(margin, y, pageWidth - margin, y, linePaint)
         y += 18f
 
@@ -212,14 +231,16 @@ object InvoicePdfGenerator {
         doc.finishPage(page)
 
         doc.writeTo(outputStream)
-        doc.close()
+        } finally {
+            doc.close()
+        }
     }
 
     private fun fmt(symbol: String, value: Double): String =
-        "$symbol${String.format(Locale.getDefault(), "%.2f", value)}"
+        NexusFormatters.formatMoney(symbol, value)
 
     private fun trimQty(qty: Double): String =
-        if (qty % 1.0 == 0.0) qty.toLong().toString() else String.format(Locale.getDefault(), "%.2f", qty)
+        NexusFormatters.formatQty(qty)
 }
 
 /**
@@ -237,7 +258,6 @@ object ThermalReceiptFormatter {
         val w = widthChars.coerceIn(28, 64)
         val sep = "-".repeat(w)
         val sale = detail.sale
-        val dateFmt = SimpleDateFormat("dd/MM/yy HH:mm", Locale.getDefault())
         val sb = StringBuilder()
 
         fun center(text: String) {
@@ -260,7 +280,7 @@ object ThermalReceiptFormatter {
         sb.appendLine(sep)
         pair("Doc: ${sale.invoiceNo}", sale.docType.take(7))
         if (sale.amendedFrom.isNotBlank()) pair("Revision:", "AMENDED")
-        pair("Date:", dateFmt.format(Date(sale.createdAtMs)))
+        pair("Date:", NexusFormatters.formatCompactReceiptDate(sale.createdAtMs))
         pair("Customer:", sale.customerName)
         pair("Cashier:", sale.cashierName)
         if (sale.appliedPricingRuleSummary.isNotBlank()) {
@@ -278,15 +298,15 @@ object ThermalReceiptFormatter {
             val left = if (item.isFreeItem) {
                 "  $qtyStr $unitLabel [FREE]"
             } else {
-                "  $qtyStr $unitLabel x ${String.format(Locale.US, "%.2f", item.unitPriceSnapshot)}"
+                "  $qtyStr $unitLabel x ${NexusFormatters.formatDecimal2(item.unitPriceSnapshot)}"
             }
-            val right = "$currencySymbol${String.format(Locale.US, "%.2f", item.lineTotal)}"
+            val right = NexusFormatters.formatMoney(currencySymbol, item.lineTotal)
             pair(left, right)
             if (kotlin.math.abs(item.conversionFactor - 1.0) > 0.0001) {
                 pair("  Conv", "${com.example.core.data.WeightUnitHelper.formatQty(item.stockQty)} base units")
             }
             if (item.discountAmount > 0.0) {
-                pair("  Disc", "-${String.format(Locale.US, "%.2f", item.discountAmount)}")
+                pair("  Disc", "-${NexusFormatters.formatDecimal2(item.discountAmount)}")
             }
             if (item.appliedRuleTitle.isNotBlank()) {
                 sb.appendLine("  Promo: ${item.appliedRuleTitle}".take(w))
@@ -342,10 +362,10 @@ object ThermalReceiptFormatter {
     }
 
     private fun money(symbol: String, v: Double): String =
-        "$symbol${String.format(Locale.US, "%.2f", v)}"
+        NexusFormatters.formatMoney(symbol, v)
 
     private fun trimQty(q: Double): String =
-        if (q % 1.0 == 0.0) q.toLong().toString() else String.format(Locale.US, "%.2f", q)
+        NexusFormatters.formatQty(q)
 }
 
 data class PairedPrinterDevice(
@@ -388,6 +408,9 @@ object BluetoothThermalPrinterHelper {
         deviceAddress: String,
         escPosBytes: ByteArray
     ): Result<Unit> = withContext(Dispatchers.IO) {
+        if (deviceAddress.isBlank()) {
+            return@withContext Result.failure(IllegalArgumentException("Select a valid printer address."))
+        }
         if (!hasConnectPermission(context)) {
             return@withContext Result.failure(SecurityException("Bluetooth permission denied."))
         }
@@ -407,8 +430,78 @@ object BluetoothThermalPrinterHelper {
                 }
             }
             Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             Result.failure(IllegalStateException("Could not print to $deviceAddress: ${e.message ?: "connection failed"}"))
         }
     }
 }
+
+/**
+ * Native Android PrintManager bridge that sends GST-ready A4 PDF invoices
+ * directly to Wi-Fi/Mopria printers or "Save as PDF" with zero extra permissions.
+ */
+object InvoicePrintHelper {
+    fun printInvoice(
+        context: Context,
+        org: OrganisationEntity,
+        detail: SaleDetail,
+        currencySymbol: String
+    ): Result<Unit> {
+        val printManager = context.getSystemService(Context.PRINT_SERVICE) as? PrintManager
+            ?: return Result.failure(IllegalStateException("System Print Service is unavailable on this device."))
+        val jobName = "NexusPOS_${detail.sale.invoiceNo}"
+        return try {
+            val adapter = object : PrintDocumentAdapter() {
+                override fun onLayout(
+                    oldAttributes: PrintAttributes?,
+                    newAttributes: PrintAttributes?,
+                    cancellationSignal: CancellationSignal?,
+                    callback: LayoutResultCallback?,
+                    extras: Bundle?
+                ) {
+                    if (cancellationSignal?.isCanceled == true) {
+                        callback?.onLayoutCancelled()
+                        return
+                    }
+                    val info = PrintDocumentInfo.Builder("$jobName.pdf")
+                        .setContentType(PrintDocumentInfo.CONTENT_TYPE_DOCUMENT)
+                        .setPageCount(PrintDocumentInfo.PAGE_COUNT_UNKNOWN)
+                        .build()
+                    callback?.onLayoutFinished(info, true)
+                }
+
+                override fun onWrite(
+                    pages: Array<out PageRange>?,
+                    destination: ParcelFileDescriptor?,
+                    cancellationSignal: CancellationSignal?,
+                    callback: WriteResultCallback?
+                ) {
+                    if (cancellationSignal?.isCanceled == true) {
+                        callback?.onWriteCancelled()
+                        return
+                    }
+                    val fd = destination?.fileDescriptor
+                    if (fd == null) {
+                        callback?.onWriteFailed("Print destination unavailable.")
+                        return
+                    }
+                    try {
+                        FileOutputStream(fd).use { out ->
+                            InvoicePdfGenerator.writeInvoicePdf(out, org, detail, currencySymbol)
+                        }
+                        callback?.onWriteFinished(arrayOf(PageRange.ALL_PAGES))
+                    } catch (e: Exception) {
+                        callback?.onWriteFailed(e.message ?: "Unable to render invoice PDF.")
+                    }
+                }
+            }
+            printManager.print(jobName, adapter, PrintAttributes.Builder().build())
+            Result.success(Unit)
+        } catch (e: Exception) {
+            Result.failure(IllegalStateException("Could not open print dialog: ${e.message ?: "unknown error"}"))
+        }
+    }
+}
+

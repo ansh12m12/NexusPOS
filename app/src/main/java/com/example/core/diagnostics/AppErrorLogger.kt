@@ -14,7 +14,7 @@ import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
-import java.text.SimpleDateFormat
+import com.example.core.util.NexusFormatters
 import java.util.Date
 import java.util.Locale
 import java.util.UUID
@@ -218,11 +218,10 @@ object AppErrorLogger {
         items: List<ErrorLogEntry>,
         generatedAtMs: Long = System.currentTimeMillis()
     ): String {
-        val dt = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US)
         val sb = StringBuilder()
         sb.appendLine("========================================")
         sb.appendLine("NexusPOS Error & Crash Report")
-        sb.appendLine("Generated: ${dt.format(Date(generatedAtMs))}")
+        sb.appendLine("Generated: ${NexusFormatters.formatLogTimestamp(generatedAtMs)}")
         sb.appendLine("App Version: ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})")
         sb.appendLine("Device: ${Build.MANUFACTURER} ${Build.MODEL} (Android ${Build.VERSION.RELEASE}, API ${Build.VERSION.SDK_INT})")
         sb.appendLine("Total Entries: ${items.size}")
@@ -236,7 +235,7 @@ object AppErrorLogger {
         }
 
         items.forEachIndexed { idx, e ->
-            sb.appendLine("[${idx + 1}] ${dt.format(Date(e.timestampMs))} | ${e.severity.name} | ${e.category}")
+            sb.appendLine("[${idx + 1}] ${NexusFormatters.formatLogTimestamp(e.timestampMs)} | ${e.severity.name} | ${e.category}")
             if (e.screenOrAction.isNotBlank()) {
                 sb.appendLine("Source: ${e.screenOrAction}")
             }
@@ -270,7 +269,9 @@ object AppErrorLogger {
     ): ErrorLogEntry? {
         val cleanMsg = SensitiveDataRedactor.redact(message.trim().ifBlank { "Unknown error" })
         val cleanSource = SensitiveDataRedactor.redact(screenOrAction.trim())
-        val rawTrace = throwable?.let { Log.getStackTraceString(it).take(4000) }.orEmpty()
+        val rawTrace = throwable?.let { t ->
+            runCatching { Log.getStackTraceString(t) }.getOrElse { t.stackTraceToString() }.take(4000)
+        }.orEmpty()
         val cleanTrace = SensitiveDataRedactor.redact(rawTrace)
         val now = System.currentTimeMillis()
         val sig = "$severity|$category|$cleanMsg|$cleanSource"
@@ -334,7 +335,13 @@ object AppErrorLogger {
                     }
                 )
             }
-            internalHistoryFile(context).writeText(arr.toString(), Charsets.UTF_8)
+            val target = internalHistoryFile(context)
+            val tmp = File(target.parentFile, "${target.name}.tmp")
+            tmp.writeText(arr.toString(), Charsets.UTF_8)
+            if (!tmp.renameTo(target)) {
+                target.writeText(arr.toString(), Charsets.UTF_8)
+                tmp.delete()
+            }
         }
     }
 

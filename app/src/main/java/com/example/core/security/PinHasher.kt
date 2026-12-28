@@ -1,6 +1,7 @@
 package com.example.core.security
 
 import android.util.Base64
+import com.example.core.diagnostics.AppErrorLogger
 import java.security.MessageDigest
 import java.security.SecureRandom
 import javax.crypto.SecretKeyFactory
@@ -29,10 +30,14 @@ object PinHasher {
             "PIN must be 4 to 6 digits"
         }
         val salt = Base64.decode(saltBase64, Base64.NO_WRAP)
+        require(salt.isNotEmpty()) { "Salt cannot be empty" }
         val spec = PBEKeySpec(pin.toCharArray(), salt, ITERATIONS, KEY_LENGTH_BITS)
-        val factory = SecretKeyFactory.getInstance(ALGORITHM)
-        val hash = factory.generateSecret(spec).encoded
-        spec.clearPassword()
+        val hash = try {
+            val factory = SecretKeyFactory.getInstance(ALGORITHM)
+            factory.generateSecret(spec).encoded
+        } finally {
+            spec.clearPassword()
+        }
         return Base64.encodeToString(hash, Base64.NO_WRAP)
     }
 
@@ -42,7 +47,8 @@ object PinHasher {
             val computed = Base64.decode(hashPin(pin, saltBase64), Base64.NO_WRAP)
             val expected = Base64.decode(expectedHashBase64, Base64.NO_WRAP)
             MessageDigest.isEqual(computed, expected)
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            AppErrorLogger.logWarning("SECURITY", "Failed to verify PIN hash format", "PinHasher", e)
             false
         }
     }

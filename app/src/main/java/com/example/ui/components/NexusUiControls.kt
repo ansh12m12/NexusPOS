@@ -11,6 +11,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -63,6 +64,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import com.example.ui.theme.NexusElevation
+import com.example.ui.theme.NexusRadius
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
@@ -588,12 +591,13 @@ fun NexusNavigationBar(
 ) {
     val haptic = LocalHapticFeedback.current
     val semantics = LocalNexusSemanticColors.current
+    val primary = MaterialTheme.colorScheme.primary
     val reducedMotion = rememberReducedMotion()
     val trayBorder = remember(semantics.borderSubtle) {
-        BorderStroke(1.dp, semantics.borderSubtle.copy(alpha = 0.75f))
+        BorderStroke(1.dp, semantics.borderSubtle.copy(alpha = 0.85f))
     }
-    val activePillBorder = remember(semantics.borderSubtle) {
-        BorderStroke(0.75.dp, semantics.borderSubtle.copy(alpha = 0.6f))
+    val activePillBorder = remember(primary, semantics.borderSubtle) {
+        BorderStroke(0.75.dp, primary.copy(alpha = 0.16f))
     }
     Box(
         modifier = modifier
@@ -604,9 +608,9 @@ fun NexusNavigationBar(
     ) {
         Surface(
             color = semantics.dockBackground,
-            tonalElevation = 2.dp,
-            shadowElevation = 12.dp,
-            shape = RoundedCornerShape(30.dp),
+            tonalElevation = NexusElevation.card,
+            shadowElevation = NexusElevation.dock,
+            shape = RoundedCornerShape(NexusRadius.dock),
             border = trayBorder,
             modifier = Modifier.fillMaxWidth()
         ) {
@@ -617,14 +621,14 @@ fun NexusNavigationBar(
                         .fillMaxWidth()
                         .padding(horizontal = 24.dp)
                         .height(1.dp)
-                        .background(semantics.dockActivePill.copy(alpha = 0.65f))
+                        .background(semantics.dockActivePill.copy(alpha = 0.7f))
                         .align(Alignment.TopCenter)
                 )
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(64.dp)
-                        .padding(horizontal = 6.dp, vertical = 6.dp),
+                        .height(60.dp)
+                        .padding(horizontal = 6.dp, vertical = 5.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
@@ -634,34 +638,34 @@ fun NexusNavigationBar(
                         if (showDividerBefore) {
                             Box(
                                 modifier = Modifier
-                                    .padding(horizontal = 2.dp)
+                                    .padding(horizontal = 3.dp)
                                     .width(1.dp)
-                                    .height(26.dp)
+                                    .height(24.dp)
                                     .background(semantics.borderSubtle.copy(alpha = 0.9f))
                             )
                         }
                         val pillBg by animateColorAsState(
                             targetValue = if (isSelected) semantics.dockActivePill else Color.Transparent,
-                            animationSpec = tween(if (reducedMotion) 0 else 200),
+                            animationSpec = tween(if (reducedMotion) 0 else 180),
                             label = "dock_pill_bg"
                         )
                         val pillElev by animateDpAsState(
-                            targetValue = if (isSelected) 3.dp else 0.dp,
-                            animationSpec = tween(if (reducedMotion) 0 else 180),
+                            targetValue = if (isSelected) 2.dp else 0.dp,
+                            animationSpec = tween(if (reducedMotion) 0 else 160),
                             label = "dock_pill_elev"
                         )
                         val iconTint by animateColorAsState(
-                            targetValue = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                            animationSpec = tween(if (reducedMotion) 0 else 160),
+                            targetValue = if (isSelected) primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                            animationSpec = tween(if (reducedMotion) 0 else 150),
                             label = "dock_icon_tint"
                         )
                         val iconScale by animateFloatAsState(
-                            targetValue = if (!reducedMotion && isSelected) 1.06f else 1f,
+                            targetValue = if (!reducedMotion && isSelected) 1.05f else 1f,
                             animationSpec = if (reducedMotion) tween(0) else MotionSpec.snappySpring(),
                             label = "dock_icon_scale"
                         )
                         val animatedWeight by animateFloatAsState(
-                            targetValue = if (isSelected) 1.6f else 1f,
+                            targetValue = if (isSelected) 1.55f else 1f,
                             animationSpec = if (reducedMotion) tween(0) else MotionSpec.snappySpring(),
                             label = "dock_pill_weight"
                         )
@@ -672,10 +676,10 @@ fun NexusNavigationBar(
                             },
                             color = pillBg,
                             shadowElevation = pillElev,
-                            shape = RoundedCornerShape(24.dp),
+                            shape = RoundedCornerShape(NexusRadius.xl),
                             border = if (isSelected) activePillBorder else null,
                             modifier = Modifier
-                                .height(50.dp)
+                                .height(48.dp)
                                 .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
                                 .weight(animatedWeight)
                                 .padding(horizontal = 2.dp)
@@ -697,14 +701,17 @@ fun NexusNavigationBar(
                                         contentDescription = dest.label,
                                         tint = iconTint,
                                         modifier = Modifier
-                                            .size(22.dp)
+                                            .size(21.dp)
                                             .scale(iconScale)
                                     )
                                     if (dest.badgeDot) {
                                         Box(
                                             modifier = Modifier
                                                 .align(Alignment.TopEnd)
-                                                .size(7.dp)
+                                                .size(9.dp)
+                                                .clip(CircleShape)
+                                                .background(if (isSelected) semantics.dockActivePill else semantics.dockBackground)
+                                                .padding(1.5.dp)
                                                 .clip(CircleShape)
                                                 .background(semantics.warning)
                                         )
@@ -713,15 +720,16 @@ fun NexusNavigationBar(
                                 AnimatedVisibility(
                                     visible = isSelected,
                                     enter = expandHorizontally(if (reducedMotion) tween(0) else MotionSpec.snappySpring()) +
-                                        fadeIn(tween(if (reducedMotion) 0 else 140)),
-                                    exit = shrinkHorizontally(tween(if (reducedMotion) 0 else 120)) +
-                                        fadeOut(tween(if (reducedMotion) 0 else 90))
+                                        fadeIn(tween(if (reducedMotion) 0 else 130)),
+                                    exit = shrinkHorizontally(tween(if (reducedMotion) 0 else 110)) +
+                                        fadeOut(tween(if (reducedMotion) 0 else 80))
                                 ) {
                                     Text(
                                         text = dest.label,
                                         style = MaterialTheme.typography.labelMedium.copy(
                                             fontSize = 12.sp,
-                                            fontWeight = FontWeight.Bold
+                                            fontWeight = FontWeight.SemiBold,
+                                            letterSpacing = 0.sp
                                         ),
                                         color = MaterialTheme.colorScheme.onSurface,
                                         maxLines = 1,
@@ -750,20 +758,21 @@ fun NexusNavigationRail(
 ) {
     val haptic = LocalHapticFeedback.current
     val semantics = LocalNexusSemanticColors.current
+    val primary = MaterialTheme.colorScheme.primary
     val reducedMotion = rememberReducedMotion()
     Surface(
         color = semantics.dockBackground,
-        tonalElevation = 1.dp,
+        tonalElevation = NexusElevation.flat,
         modifier = modifier.fillMaxHeight()
     ) {
         Row(modifier = Modifier.fillMaxHeight()) {
             Column(
                 modifier = Modifier
-                    .width(84.dp)
+                    .width(82.dp)
                     .fillMaxHeight()
-                    .padding(vertical = 12.dp, horizontal = 8.dp),
+                    .padding(vertical = 14.dp, horizontal = 8.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+                verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 destinations.forEach { dest ->
                     val isSelected = dest.id == selectedId
@@ -773,12 +782,12 @@ fun NexusNavigationRail(
                         label = "rail_pill_color"
                     )
                     val iconTint by animateColorAsState(
-                        targetValue = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                        animationSpec = tween(if (reducedMotion) 0 else 160),
+                        targetValue = if (isSelected) primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                        animationSpec = tween(if (reducedMotion) 0 else 150),
                         label = "rail_icon_tint"
                     )
                     val iconScale by animateFloatAsState(
-                        targetValue = if (!reducedMotion && isSelected) 1.08f else 1f,
+                        targetValue = if (!reducedMotion && isSelected) 1.06f else 1f,
                         animationSpec = if (reducedMotion) tween(0) else MotionSpec.snappySpring(),
                         label = "rail_icon_scale"
                     )
@@ -786,7 +795,7 @@ fun NexusNavigationRail(
                         modifier = Modifier
                             .fillMaxWidth()
                             .defaultMinSize(minWidth = 48.dp, minHeight = 56.dp)
-                            .clip(RoundedCornerShape(14.dp))
+                            .clip(RoundedCornerShape(NexusRadius.md))
                             .semantics { selected = isSelected }
                             .clickable(
                                 role = Role.Tab,
@@ -804,24 +813,49 @@ fun NexusNavigationRail(
                             modifier = Modifier
                                 .width(52.dp)
                                 .height(32.dp)
-                                .clip(RoundedCornerShape(16.dp))
-                                .background(pillColor),
+                                .clip(RoundedCornerShape(NexusRadius.md))
+                                .background(pillColor)
+                                .then(
+                                    if (isSelected) {
+                                        Modifier.border(
+                                            width = 0.75.dp,
+                                            color = primary.copy(alpha = 0.16f),
+                                            shape = RoundedCornerShape(NexusRadius.md)
+                                        )
+                                    } else {
+                                        Modifier
+                                    }
+                                ),
                             contentAlignment = Alignment.Center
                         ) {
-                            Icon(
-                                imageVector = if (isSelected) dest.selectedIcon else dest.unselectedIcon,
-                                contentDescription = dest.label,
-                                tint = iconTint,
-                                modifier = Modifier
-                                    .size(22.dp)
-                                    .scale(iconScale)
-                            )
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = if (isSelected) dest.selectedIcon else dest.unselectedIcon,
+                                    contentDescription = dest.label,
+                                    tint = iconTint,
+                                    modifier = Modifier
+                                        .size(21.dp)
+                                        .scale(iconScale)
+                                )
+                                if (dest.badgeDot) {
+                                    Box(
+                                        modifier = Modifier
+                                            .align(Alignment.TopEnd)
+                                            .size(8.dp)
+                                            .clip(CircleShape)
+                                            .background(if (isSelected) semantics.dockActivePill else semantics.dockBackground)
+                                            .padding(1.5.dp)
+                                            .clip(CircleShape)
+                                            .background(semantics.warning)
+                                    )
+                                }
+                            }
                         }
                         Spacer(Modifier.height(4.dp))
                         Text(
                             text = dest.label,
                             style = MaterialTheme.typography.labelSmall.copy(
-                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
+                                fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium
                             ),
                             color = if (isSelected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
@@ -830,7 +864,7 @@ fun NexusNavigationRail(
                     }
                 }
             }
-            VerticalDivider(thickness = 1.dp, color = MaterialTheme.colorScheme.outlineVariant)
+            VerticalDivider(thickness = 1.dp, color = semantics.borderSubtle.copy(alpha = 0.85f))
         }
     }
 }

@@ -55,6 +55,7 @@ object EncryptedBackupEngine {
         "brands",
         "suppliers",
         "products",
+        "product_variants",
         "stock_movements",
         "purchase_orders",
         "supplier_ledger",
@@ -76,7 +77,10 @@ object EncryptedBackupEngine {
         "dining_orders",
         "kot_tickets",
         "modifier_groups",
-        "product_meta"
+        "product_meta",
+        "product_uom_conversions",
+        "pricing_rules",
+        "record_activities"
     )
 
     private val CHILD_TABLE_SPECS: List<Triple<String, String, String>> = listOf(
@@ -126,20 +130,56 @@ object EncryptedBackupEngine {
         }
 
         // 2. Clear parent org-scoped tables in reverse dependency order.
+        // Skip deleting `branches` up front because `employees.branch_id` uses ON DELETE RESTRICT.
         for (table in ORG_SCOPED_TABLES.asReversed()) {
+            if (table == "branches") continue
             sqliteDb.execSQL("DELETE FROM `$table` WHERE org_id = ?", arrayOf<Any>(targetOrgId))
         }
 
         // 3. Re-insert strictly in parent -> child order with CONFLICT_ABORT so schema/FK integrity is enforced.
+        // For `branches`, update existing rows in place so `employees` FK references remain intact.
+        val restoredBranchIds = mutableSetOf<String>()
         val allTableOrder = ORG_SCOPED_TABLES + CHILD_TABLE_SPECS.map { it.first }
         for (table in allTableOrder) {
             val arr = payload.tablesJson.optJSONArray(table) ?: continue
             for (i in 0 until arr.length()) {
                 val obj = arr.optJSONObject(i) ?: continue
                 val cv = jsonObjectToContentValues(obj)
-                val rowId = sqliteDb.insert(table, SQLiteDatabase.CONFLICT_ABORT, cv)
-                check(rowId >= 0L) { "Failed to restore row into $table" }
+                if (table == "branches") {
+                    val branchId = obj.optString("id")
+                    val updated = if (branchId.isNotBlank()) {
+                        sqliteDb.update(
+                            table,
+                            SQLiteDatabase.CONFLICT_ABORT,
+                            cv,
+                            "id = ? AND org_id = ?",
+                            arrayOf<Any>(branchId, targetOrgId)
+                        )
+                    } else 0
+                    if (updated == 0) {
+                        val rowId = sqliteDb.insert(table, SQLiteDatabase.CONFLICT_ABORT, cv)
+                        check(rowId >= 0L) { "Failed to restore row into $table" }
+                    }
+                    if (branchId.isNotBlank()) restoredBranchIds.add(branchId)
+                } else {
+                    val rowId = sqliteDb.insert(table, SQLiteDatabase.CONFLICT_ABORT, cv)
+                    check(rowId >= 0L) { "Failed to restore row into $table" }
+                }
             }
+        }
+
+        // 4. Prune obsolete branches that are neither in the backup nor referenced by any employee.
+        if (restoredBranchIds.isNotEmpty()) {
+            val placeholders = restoredBranchIds.joinToString(",") { "?" }
+            val args = ArrayList<Any>(1 + restoredBranchIds.size).apply {
+                add(targetOrgId)
+                addAll(restoredBranchIds)
+            }
+            sqliteDb.execSQL(
+                "DELETE FROM `branches` WHERE org_id = ? AND id NOT IN ($placeholders) " +
+                    "AND id NOT IN (SELECT branch_id FROM `employees` WHERE org_id = ?)",
+                (args + targetOrgId).toTypedArray()
+            )
         }
     }
 
@@ -190,18 +230,45 @@ object EncryptedBackupEngine {
         passphrase: String
     ): DecryptedBackupPayload {
         require(passphrase.length >= 6) { "Enter the backup passphrase (6+ characters)." }
+        require(archiveBytes.isNotEmpty()) { "Backup file is empty." }
         val raw = String(archiveBytes, Charsets.UTF_8)
         require(raw.startsWith(MAGIC_HEADER)) { "Invalid or unsupported backup file header." }
-        val envelope = JSONObject(raw.removePrefix(MAGIC_HEADER))
+        val envelope = try {
+            JSONObject(raw.removePrefix(MAGIC_HEADER))
+        } catch (e: Exception) {
+            throw IllegalArgumentException("Backup file metadata is corrupted or unreadable.", e)
+        }
         require(envelope.optInt("v", 0) == 1) { "Unsupported backup archive version." }
 
-        val orgId = envelope.getString("orgId")
-        val createdAtMs = envelope.getLong("createdAtMs")
-        val recordCount = envelope.getInt("recordCount")
-        val expectedSha = envelope.getString("sha256")
-        val salt = Base64.decode(envelope.getString("salt"), Base64.NO_WRAP)
-        val iv = Base64.decode(envelope.getString("iv"), Base64.NO_WRAP)
-        val ciphertext = Base64.decode(envelope.getString("data"), Base64.NO_WRAP)
+        val orgId = envelope.optString("orgId").also {
+            require(it.isNotBlank()) { "Backup archive is missing store identifier." }
+        }
+        val createdAtMs = envelope.optLong("createdAtMs", 0L)
+        val recordCount = envelope.optInt("recordCount", -1).also {
+            require(it >= 0) { "Backup archive has invalid record count." }
+        }
+        val expectedSha = envelope.optString("sha256").also {
+            require(it.length == 64) { "Backup archive is missing a valid SHA-256 checksum." }
+        }
+        val salt = try {
+            Base64.decode(envelope.getString("salt"), Base64.NO_WRAP)
+        } catch (e: Exception) {
+            throw IllegalArgumentException("Backup archive salt is malformed.", e)
+        }
+        val iv = try {
+            Base64.decode(envelope.getString("iv"), Base64.NO_WRAP)
+        } catch (e: Exception) {
+            throw IllegalArgumentException("Backup archive IV is malformed.", e)
+        }
+        val ciphertext = try {
+            Base64.decode(envelope.getString("data"), Base64.NO_WRAP)
+        } catch (e: Exception) {
+            throw IllegalArgumentException("Backup archive payload is malformed.", e)
+        }
+
+        require(salt.size == SALT_BYTES && iv.size == IV_BYTES && ciphertext.isNotEmpty()) {
+            "Backup archive cryptographic parameters are invalid."
+        }
 
         val key = deriveAesKey(passphrase, salt)
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
@@ -220,20 +287,29 @@ object EncryptedBackupEngine {
         ) {
             throw SecurityException("Backup integrity check (SHA-256) failed.")
         }
+        val tablesJson = try {
+            JSONObject(String(plaintextBytes, Charsets.UTF_8))
+        } catch (e: Exception) {
+            throw IllegalArgumentException("Backup payload JSON is corrupted.", e)
+        }
         return DecryptedBackupPayload(
             orgId = orgId,
             createdAtMs = createdAtMs,
             recordCount = recordCount,
             sha256Hex = actualSha,
-            tablesJson = JSONObject(String(plaintextBytes, Charsets.UTF_8))
+            tablesJson = tablesJson
         )
     }
 
     private fun deriveAesKey(passphrase: String, salt: ByteArray): SecretKeySpec {
         val spec = PBEKeySpec(passphrase.toCharArray(), salt, PBKDF2_ITERATIONS, KEY_LENGTH_BITS)
-        val factory = SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256")
-        val bytes = factory.generateSecret(spec).encoded
-        return SecretKeySpec(bytes, "AES")
+        return try {
+            val factory = SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256")
+            val bytes = factory.generateSecret(spec).encoded
+            SecretKeySpec(bytes, "AES")
+        } finally {
+            spec.clearPassword()
+        }
     }
 
     private fun sha256Hex(bytes: ByteArray): String =

@@ -20,6 +20,7 @@ import com.example.core.domain.NegativeStockGuard
 import com.example.core.domain.StockDemandItem
 import com.example.core.domain.StockShortfall
 import com.example.core.domain.UomConversionHelper
+import com.example.core.domain.ValidationGuards
 import com.example.core.domain.ValidationOutcome
 import com.example.core.security.EmployeeRole
 import com.example.core.security.Permission
@@ -138,7 +139,8 @@ data class ResumedCart(
     val notes: String
 )
 
-fun round2(value: Double): Double = (value * 100.0).roundToLong() / 100.0
+fun round2(value: Double): Double =
+    if (!value.isFinite()) 0.0 else (value * 100.0).roundToLong() / 100.0
 
 /**
  * Pure domain pricing & GST/tax calculation engine.
@@ -156,21 +158,23 @@ object PosPricingEngine {
         }
 
         val itemBases = lines.map { line ->
-            val safeQty = line.qty.coerceAtLeast(0.0)
-            val safePrice = line.unitPrice.coerceAtLeast(0.0)
+            val safeQty = if (line.qty.isFinite() && line.qty > 0.0) line.qty else 0.0
+            val safePrice = if (line.unitPrice.isFinite() && line.unitPrice > 0.0) line.unitPrice else 0.0
+            val safeDisc = if (line.discountValue.isFinite() && line.discountValue > 0.0) line.discountValue else 0.0
             val gross = round2(safeQty * safePrice)
             val itemDisc = when (line.discountType) {
-                DiscountType.FIXED -> line.discountValue.coerceIn(0.0, gross)
-                DiscountType.PERCENT -> gross * (line.discountValue.coerceIn(0.0, 100.0) / 100.0)
+                DiscountType.FIXED -> safeDisc.coerceIn(0.0, gross)
+                DiscountType.PERCENT -> gross * (safeDisc.coerceIn(0.0, 100.0) / 100.0)
             }.let(::round2)
             val afterItemDisc = (gross - itemDisc).coerceAtLeast(0.0)
             Triple(line, gross to itemDisc, afterItemDisc)
         }
 
         val totalAfterItemDisc = itemBases.sumOf { it.third }
+        val safeInvDisc = if (invoiceDiscountValue.isFinite() && invoiceDiscountValue > 0.0) invoiceDiscountValue else 0.0
         val totalInvoiceDisc = when (invoiceDiscountType) {
-            DiscountType.FIXED -> invoiceDiscountValue.coerceIn(0.0, totalAfterItemDisc)
-            DiscountType.PERCENT -> totalAfterItemDisc * (invoiceDiscountValue.coerceIn(0.0, 100.0) / 100.0)
+            DiscountType.FIXED -> safeInvDisc.coerceIn(0.0, totalAfterItemDisc)
+            DiscountType.PERCENT -> totalAfterItemDisc * (safeInvDisc.coerceIn(0.0, 100.0) / 100.0)
         }.let(::round2)
 
         var remainingInvDisc = totalInvoiceDisc
@@ -186,7 +190,9 @@ object PosPricingEngine {
             remainingInvDisc = round2((remainingInvDisc - invShare).coerceAtLeast(0.0))
 
             val netAfterAllDisc = round2((afterItemDisc - invShare).coerceAtLeast(0.0))
-            val rate = line.taxRatePercent.coerceAtLeast(0.0)
+            val rate = if (line.taxRatePercent.isFinite() && line.taxRatePercent > 0.0) {
+                line.taxRatePercent.coerceIn(0.0, 100.0)
+            } else 0.0
             val taxable: Double
             val tax: Double
             val lineTotal: Double
@@ -209,7 +215,10 @@ object PosPricingEngine {
                 taxableAmount = taxable,
                 taxAmount = tax,
                 lineTotal = lineTotal,
-                lineCost = round2(line.qty.coerceAtLeast(0.0) * line.unitCost.coerceAtLeast(0.0))
+                lineCost = round2(
+                    (if (line.qty.isFinite() && line.qty > 0.0) line.qty else 0.0) *
+                        (if (line.unitCost.isFinite() && line.unitCost > 0.0) line.unitCost else 0.0)
+                )
             )
         }
 
@@ -271,14 +280,27 @@ object CartJsonCodec {
     }
 
     fun decode(json: String): List<CartLine> {
-        val arr = try { JSONArray(json) } catch (_: Exception) { return emptyList() }
+        val arr = try {
+            JSONArray(json)
+        } catch (e: Exception) {
+            com.example.core.diagnostics.AppErrorLogger.logWarning("POS", "Failed to decode held cart JSON", "CartJsonCodec", e)
+            return emptyList()
+        }
         val result = mutableListOf<CartLine>()
         for (i in 0 until arr.length()) {
             val o = arr.optJSONObject(i) ?: continue
-            val u = o.optString("unit", "PCS")
+            val pid = o.optString("productId").trim()
+            if (pid.isEmpty()) continue
+            val u = o.optString("unit", "PCS").ifBlank { "PCS" }
+            val safeQty = o.optDouble("qty", 1.0).takeIf { it.isFinite() && it > 0.0 } ?: 1.0
+            val safeCost = o.optDouble("unitCost", 0.0).takeIf { it.isFinite() && it >= 0.0 } ?: 0.0
+            val safePrice = o.optDouble("unitPrice", 0.0).takeIf { it.isFinite() && it >= 0.0 } ?: 0.0
+            val safeTax = o.optDouble("taxRatePercent", 0.0).takeIf { it.isFinite() }?.coerceIn(0.0, 100.0) ?: 0.0
+            val safeDisc = o.optDouble("discountValue", 0.0).takeIf { it.isFinite() && it >= 0.0 } ?: 0.0
+            val safeFactor = o.optDouble("conversionFactor", 1.0).takeIf { it.isFinite() && it > 0.0 } ?: 1.0
             result.add(
                 CartLine(
-                    productId = o.optString("productId"),
+                    productId = pid,
                     productName = o.optString("productName"),
                     variantId = o.optString("variantId", ""),
                     variantName = o.optString("variantName", ""),
@@ -286,13 +308,13 @@ object CartJsonCodec {
                     sku = o.optString("sku"),
                     hsnCode = o.optString("hsnCode"),
                     unit = u,
-                    qty = o.optDouble("qty", 1.0),
-                    unitCost = o.optDouble("unitCost", 0.0),
-                    unitPrice = o.optDouble("unitPrice", 0.0),
-                    taxRatePercent = o.optDouble("taxRatePercent", 0.0),
+                    qty = safeQty,
+                    unitCost = safeCost,
+                    unitPrice = safePrice,
+                    taxRatePercent = safeTax,
                     discountType = DiscountType.fromRaw(o.optString("discountType", "FIXED")),
-                    discountValue = o.optDouble("discountValue", 0.0),
-                    conversionFactor = o.optDouble("conversionFactor", 1.0).let { if (it > 0.0) it else 1.0 },
+                    discountValue = safeDisc,
+                    conversionFactor = safeFactor,
                     baseUnit = o.optString("baseUnit", u).ifBlank { u },
                     appliedRuleId = o.optString("appliedRuleId", ""),
                     appliedRuleTitle = o.optString("appliedRuleTitle", ""),
@@ -366,9 +388,16 @@ class PosRepository(
     ): Result<CheckoutResult> = runGuarded {
         DocumentLifecycleController.requirePermission(actor.role, Permission.POS_CHECKOUT)
         require(cartLines.isNotEmpty()) { "Cart is empty. Add at least one product." }
+        ValidationGuards.requireFiniteNonNegative(invoiceDiscountValue, "Invoice discount")
         cartLines.forEach {
-            require(it.qty > 0.0) { "Quantity for ${it.productName} must be greater than zero." }
-            require(it.unitPrice >= 0.0) { "Selling price for ${it.productName} cannot be negative." }
+            ValidationGuards.requireFinitePositive(it.qty, "Quantity for ${it.productName}")
+            ValidationGuards.requireFiniteNonNegative(it.unitPrice, "Selling price for ${it.productName}")
+            ValidationGuards.requireFiniteNonNegative(it.unitCost, "Unit cost for ${it.productName}")
+            ValidationGuards.requireFiniteNonNegative(it.discountValue, "Discount for ${it.productName}")
+            ValidationGuards.requireFiniteInRange(it.taxRatePercent, 0.0, 100.0, "Tax rate for ${it.productName}")
+        }
+        payments.forEach {
+            ValidationGuards.requireFiniteNonNegative(it.amount, "Payment amount (${it.method})")
         }
         val cleanDocType = docType.uppercase()
         require(cleanDocType in setOf("INVOICE", "QUOTATION", "SALES_ORDER")) { "Unsupported document type." }
@@ -483,6 +512,7 @@ class PosRepository(
                     require(customerId.isNotBlank()) { "Select a customer before billing on credit." }
                     requirePermission(actor.role, Permission.CREDIT_SALE_AND_COLLECT)
                     val customer = db.customerDao().getById(customerId) ?: error("Selected customer not found.")
+                    ValidationGuards.requireSameOrg(customer.orgId, orgId, "Customer")
                     val currentBal = db.creditLedgerDao().getCustomerBalance(orgId, customerId)
                     val projected = round2(currentBal + creditTotal)
                     if (customer.creditLimit > 0.0 && projected > customer.creditLimit) {
@@ -601,7 +631,11 @@ class PosRepository(
                 val demands = itemEntities.map { item ->
                     val product = productsById[item.productId]
                         ?: error("Product '${item.productName}' no longer exists in catalog.")
+                    ValidationGuards.requireSameOrg(product.orgId, orgId, "Product")
                     val variant = if (item.variantId.isNotBlank()) variantsById[item.variantId] else null
+                    if (variant != null) {
+                        ValidationGuards.requireSameOrg(variant.orgId, orgId, "Variant")
+                    }
                     StockDemandItem(
                         productId = product.id,
                         variantId = variant?.id.orEmpty(),
@@ -621,7 +655,8 @@ class PosRepository(
 
                 // Atomic stock deduction in base stock_qty + append-only stock movement ledger.
                 for (item in itemEntities) {
-                    val product = productsById[item.productId]!!
+                    val product = productsById[item.productId]
+                        ?: error("Product '${item.productName}' no longer exists in catalog.")
                     val baseDelta = item.stockQty
                     val uomHint = if (item.conversionFactor != 1.0) {
                         " · ${UomConversionHelper.formatConversionHint(item.qty, item.unit, item.conversionFactor, product.unit)}"
@@ -690,7 +725,9 @@ class PosRepository(
 
                 // Append-only customer credit ledger posting when CREDIT split is used
                 if (creditTotal > 0.0001) {
-                    val customer = db.customerDao().getById(customerId)!!
+                    val customer = db.customerDao().getById(customerId)
+                        ?: error("Selected customer not found.")
+                    ValidationGuards.requireSameOrg(customer.orgId, orgId, "Customer")
                     val dueMs = nowMs + customer.defaultDueDays.toLong() * 86_400_000L
                     db.creditLedgerDao().append(
                         CreditLedgerEntity(
@@ -755,6 +792,7 @@ class PosRepository(
         DocumentLifecycleController.requirePermission(actor.role, Permission.POS_CHECKOUT)
         db.withTransaction {
             val source = db.saleDao().getSaleById(sourceSaleId) ?: error("Document not found.")
+            ValidationGuards.requireSameOrg(source.orgId, orgId, "Document")
             require(source.docType != "INVOICE") { "Already an invoice." }
             require(source.status != "CONVERTED" && source.docstatus != DocStatus.CANCELLED.code) {
                 "Cannot convert a ${source.status.lowercase()} document."
@@ -828,6 +866,7 @@ class PosRepository(
         var cancelledNo = ""
         db.withTransaction {
             val sale = db.saleDao().getSaleById(saleId) ?: error("Document not found.")
+            ValidationGuards.requireSameOrg(sale.orgId, orgId, "Document")
             cancelledNo = sale.invoiceNo
             if (sale.docType != "INVOICE") {
                 val downstream = db.saleDao().findSubmittedChildren(saleId).map { it.invoiceNo }
@@ -874,6 +913,7 @@ class PosRepository(
         DocumentLifecycleController.requirePermission(actor.role, Permission.POS_CHECKOUT)
         db.withTransaction {
             val original = db.saleDao().getSaleById(originalSaleId) ?: error("Document not found.")
+            ValidationGuards.requireSameOrg(original.orgId, orgId, "Document")
             val outcome = DocumentLifecycleController.validateAmend(DocStatus.fromCode(original.docstatus))
             if (outcome is ValidationOutcome.Block) error(outcome.errors.joinToString("\n"))
             val items = db.saleDao().getItemsForSale(originalSaleId)
@@ -920,6 +960,8 @@ class PosRepository(
     ): Result<Unit> = runGuarded {
         requirePermission(actor.role, Permission.POS_CHECKOUT)
         val now = System.currentTimeMillis()
+        val sale = db.saleDao().getSaleById(saleId) ?: error("Document not found.")
+        ValidationGuards.requireSameOrg(sale.orgId, orgId, "Document")
         db.saleDao().updateSaleStatus(saleId, newStatus.uppercase(), now)
         appendAudit(orgId, branchId, actor, "ORDER_STATUS_UPDATED", "SALE", saleId, "Updated status to $newStatus", now)
     }
@@ -944,6 +986,7 @@ class PosRepository(
 
         val (invoiceNo, refundTotal) = db.withTransaction {
             val sale = db.saleDao().getSaleById(saleId) ?: error("Invoice not found.")
+            ValidationGuards.requireSameOrg(sale.orgId, orgId, "Invoice")
             require(sale.docType == "INVOICE") { "Only invoices can be returned or voided." }
             require(sale.status == "COMPLETED" || sale.status == "PARTIAL_RETURN") {
                 "This invoice is already ${sale.status.lowercase()}."
@@ -994,7 +1037,9 @@ class PosRepository(
             for (item in items) {
                 val alreadyReturned = item.returnedQty
                 val remaining = (item.qty - alreadyReturned).coerceAtLeast(0.0)
-                val reqReturn = (returnQtysByItemId[item.id] ?: 0.0).coerceAtLeast(0.0)
+                val rawReturn = returnQtysByItemId[item.id] ?: 0.0
+                ValidationGuards.requireFiniteNonNegative(rawReturn, "Return qty for ${item.productName}")
+                val reqReturn = rawReturn
                 require(reqReturn <= remaining + 0.0001) {
                     "Return qty for ${item.productName} exceeds sold quantity."
                 }
@@ -1026,7 +1071,7 @@ class PosRepository(
                             db.stockMovementDao().append(
                                 StockMovementEntity(
                                     id = "sm_${UUID.randomUUID().toString().replace("-", "").take(14)}",
-                                    idempotencyKey = "ret_${saleId}_${item.id}_$nowMs",
+                                    idempotencyKey = "ret_${saleId}_${item.id}_${nowMs}_${UUID.randomUUID().toString().take(8)}",
                                     orgId = orgId,
                                     branchId = branchId,
                                     productId = product.id,
@@ -1052,7 +1097,7 @@ class PosRepository(
                             db.stockMovementDao().append(
                                 StockMovementEntity(
                                     id = "sm_${UUID.randomUUID().toString().replace("-", "").take(14)}",
-                                    idempotencyKey = "ret_${saleId}_${item.id}_$nowMs",
+                                    idempotencyKey = "ret_${saleId}_${item.id}_${nowMs}_${UUID.randomUUID().toString().take(8)}",
                                     orgId = orgId,
                                     branchId = branchId,
                                     productId = product.id,
@@ -1115,7 +1160,7 @@ class PosRepository(
                 db.creditLedgerDao().append(
                     CreditLedgerEntity(
                         id = "cl_${UUID.randomUUID().toString().replace("-", "").take(14)}",
-                        idempotencyKey = "ret_cr_${saleId}_$nowMs",
+                        idempotencyKey = "ret_cr_${saleId}_${nowMs}_${UUID.randomUUID().toString().take(8)}",
                         orgId = orgId,
                         branchId = branchId,
                         customerId = sale.customerId,
@@ -1190,6 +1235,7 @@ class PosRepository(
         notes: String
     ): Result<HeldBillEntity> = runGuarded {
         require(lines.isNotEmpty()) { "Cannot hold an empty cart." }
+        ValidationGuards.requireFiniteNonNegative(invoiceDiscountValue, "Invoice discount")
         val now = System.currentTimeMillis()
         val bill = HeldBillEntity(
             id = "hold_${UUID.randomUUID().toString().replace("-", "").take(10)}",
@@ -1241,8 +1287,18 @@ class PosRepository(
             else -> cleanBranch
         }
         val prefix = "$typeTag-$year-"
-        val count = db.saleDao().countDocsWithPrefix(orgId, branchId, docType, prefix)
-        return "$prefix${(count + 1).toString().padStart(6, '0')}"
+        val existingNumbers = db.saleDao().getDocNumbersWithPrefix(orgId, branchId, docType, prefix)
+        val seqRegex = Regex("""^${Regex.escape(prefix)}(\d+)(?:-\d+)?$""")
+        val maxSeq = existingNumbers
+            .mapNotNull { num -> seqRegex.matchEntire(num)?.groupValues?.get(1)?.toIntOrNull() }
+            .maxOrNull() ?: 0
+        var seq = maxSeq + 1
+        var candidate = "$prefix${seq.toString().padStart(6, '0')}"
+        while (db.saleDao().getSaleByInvoiceNo(orgId, candidate) != null) {
+            seq += 1
+            candidate = "$prefix${seq.toString().padStart(6, '0')}"
+        }
+        return candidate
     }
 
     private suspend fun appendAudit(
@@ -1258,7 +1314,7 @@ class PosRepository(
         db.auditLogDao().append(
             AuditLogEntity(
                 id = "log_${UUID.randomUUID().toString().replace("-", "").take(16)}",
-                idempotencyKey = "${action}_${entityId}_$now",
+                idempotencyKey = ValidationGuards.uniqueAuditKey(action, entityId, now),
                 orgId = orgId,
                 branchId = branchId,
                 employeeId = actor.id,

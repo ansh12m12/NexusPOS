@@ -188,7 +188,7 @@ fun SupplierRestockSheet(
                     )
                     if (estTotal > 0.0) {
                         Text(
-                            text = "Est. $currencySymbol${String.format(Locale.getDefault(), "%.2f", estTotal)}",
+                            text = "Est. ${com.example.core.util.NexusFormatters.formatMoney(currencySymbol, estTotal)}",
                             style = MaterialTheme.typography.titleSmall.merge(TabularNumberStyle),
                             color = MaterialTheme.colorScheme.primary,
                             fontWeight = FontWeight.Bold
@@ -475,4 +475,4 @@ fun SupplierRestockSheet(
 
 private fun fmtRestockQty(value: Double): String =
     if (value % 1.0 == 0.0) value.toLong().toString()
-    else String.format(Locale.getDefault(), "%.2f", value)
+    else com.example.core.util.NexusFormatters.formatDecimal2(value)

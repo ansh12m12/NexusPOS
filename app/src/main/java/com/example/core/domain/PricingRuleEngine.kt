@@ -469,6 +469,10 @@ object PricingRuleEngine {
         nowMs: Long
     ): Boolean {
         if (!rule.active) return false
+        if (!qty.isFinite() || !amount.isFinite()) return false
+        if (!rule.minQty.isFinite() || !rule.minAmount.isFinite() || !rule.discountValue.isFinite() || !rule.freeQty.isFinite()) {
+            return false
+        }
         if (rule.validFromMs > 0L && nowMs < rule.validFromMs) return false
         if (rule.validToMs > 0L && nowMs > rule.validToMs) return false
         val ruleSeg = rule.customerSegment.trim().uppercase()

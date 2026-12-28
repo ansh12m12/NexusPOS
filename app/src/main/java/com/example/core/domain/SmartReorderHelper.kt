@@ -11,39 +11,46 @@ import kotlin.math.ceil
 object SmartReorderHelper {
     private val PRIORITY_TAGS = setOf("reorder soon", "fast mover", "bestseller")
 
+    private fun safeFinite(v: Double): Double = if (v.isFinite()) v else 0.0
+
     fun isReorderCandidate(product: ProductEntity): Boolean {
-        val belowOrAtMin = product.stockQty <= product.minStock || product.stockQty <= 0.0
+        val stock = safeFinite(product.stockQty)
+        val minStock = safeFinite(product.minStock).coerceAtLeast(0.0)
+        val belowOrAtMin = stock <= minStock || stock <= 0.0
         val taggedReorderSoon = ProductTagHelper.matchesTag(product.tags, "Reorder Soon")
         return belowOrAtMin || taggedReorderSoon
     }
 
     fun isHighPriority(product: ProductEntity): Boolean {
-        if (product.stockQty < 0.0) return true
+        if (safeFinite(product.stockQty) < 0.0) return true
         val tags = ProductTagHelper.parse(product.tags).map { it.lowercase() }
         return tags.any { it in PRIORITY_TAGS }
     }
 
     fun suggestedOrderQty(product: ProductEntity): Double {
+        val stock = safeFinite(product.stockQty)
+        val minStock = safeFinite(product.minStock).coerceAtLeast(0.0)
+        val maxStock = safeFinite(product.maxStock).coerceAtLeast(0.0)
         val target = when {
-            product.maxStock > product.minStock -> product.maxStock
-            product.minStock > 0.0 -> product.minStock * 2.0
+            maxStock > minStock -> maxStock
+            minStock > 0.0 -> minStock * 2.0
             else -> 10.0
         }
-        val deficit = target - product.stockQty.coerceAtLeast(0.0)
-        val oversoldBuffer = if (product.stockQty < 0.0) -product.stockQty else 0.0
+        val deficit = target - stock.coerceAtLeast(0.0)
+        val oversoldBuffer = if (stock < 0.0) -stock else 0.0
         return ceil((deficit + oversoldBuffer).coerceAtLeast(1.0))
     }
 
     fun buildReorderPoLines(products: List<ProductEntity>): List<PoLineDraft> =
         products
             .filter { isReorderCandidate(it) }
-            .sortedWith(compareByDescending<ProductEntity> { isHighPriority(it) }.thenBy { it.stockQty })
+            .sortedWith(compareByDescending<ProductEntity> { isHighPriority(it) }.thenBy { safeFinite(it.stockQty) })
             .map { p ->
                 PoLineDraft(
                     productId = p.id,
                     productName = p.name,
                     orderedQty = suggestedOrderQty(p),
-                    unitCost = p.purchasePrice.coerceAtLeast(0.0),
+                    unitCost = safeFinite(p.purchasePrice).coerceAtLeast(0.0),
                     uom = p.unit
                 )
             }

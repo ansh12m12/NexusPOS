@@ -25,13 +25,17 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.CloudDone
+import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.CloudSync
+import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.EnhancedEncryption
 import androidx.compose.material.icons.rounded.LocalPharmacy
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Restore
 import androidx.compose.material.icons.rounded.Storefront
 import androidx.compose.material.icons.rounded.SwapHoriz
+import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -64,9 +68,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.core.cloud.MultiDeviceSyncStatus
 import com.example.core.database.BranchEntity
 import com.example.core.database.EmployeeEntity
 import com.example.core.database.OrganisationEntity
+import com.example.core.domain.ValidationGuards
 import com.example.core.security.EmployeeRole
 import com.example.core.security.Permission
 import com.example.core.security.RbacPolicy
@@ -76,9 +82,11 @@ import com.example.ui.viewmodel.OperationsViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.text.SimpleDateFormat
+import com.example.core.util.NexusFormatters
 import java.util.Date
 import java.util.Locale
+
+private val BACKUP_NAME_SANITIZE_REGEX = Regex("[^a-z0-9]+")
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -93,7 +101,11 @@ fun OperationsHubScreen(
     onTriggerManualSync: () -> Unit,
     onShowMessage: (String) -> Unit,
     onBack: () -> Unit,
-    initialTab: Int = 0
+    initialTab: Int = 0,
+    syncStatus: MultiDeviceSyncStatus = MultiDeviceSyncStatus(),
+    onOpenSyncWizard: () -> Unit = {},
+    onRunFullSync: () -> Unit = {},
+    onCopyShopCode: (String) -> Unit = {}
 ) {
     BackHandler { onBack() }
 
@@ -117,7 +129,7 @@ fun OperationsHubScreen(
     val expiringProducts by vm.expiringProducts.collectAsStateWithLifecycle()
     val busy by vm.busy.collectAsStateWithLifecycle()
 
-    val fmt = remember { SimpleDateFormat("dd MMM, hh:mm a", Locale.getDefault()) }
+
     var selectedTab by remember(initialTab) { mutableIntStateOf(initialTab.coerceIn(0, 3)) }
     var syncLogFilter by remember { mutableStateOf("ALL") }
     var showAddBranch by remember { mutableStateOf(false) }
@@ -137,7 +149,7 @@ fun OperationsHubScreen(
         pendingExportBytes = null
         if (uri != null && bytes != null) {
             scope.launch {
-                runCatching {
+                ValidationGuards.runGuarded {
                     withContext(Dispatchers.IO) {
                         context.contentResolver.openOutputStream(uri)?.use { it.write(bytes) }
                             ?: error("Unable to open destination file.")
@@ -153,7 +165,7 @@ fun OperationsHubScreen(
     ) { uri ->
         if (uri != null) {
             scope.launch {
-                runCatching {
+                ValidationGuards.runGuarded {
                     withContext(Dispatchers.IO) {
                         context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
                             ?: error("Unable to read backup file.")
@@ -282,7 +294,7 @@ fun OperationsHubScreen(
                             Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                 Text("${t.transferNo} · ${trimPosQty(t.qty)}x ${t.productName}", style = MaterialTheme.typography.titleSmall)
                                 Text(
-                                    "${t.fromBranchName} → ${t.toBranchName} · ${t.employeeName} · ${fmt.format(Date(t.createdAtMs))}",
+                                    "${t.fromBranchName} → ${t.toBranchName} · ${t.employeeName} · ${NexusFormatters.formatDateTimeShort(t.createdAtMs)}",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -298,6 +310,16 @@ fun OperationsHubScreen(
                 contentPadding = PaddingValues(16.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
+                item {
+                    MultiDeviceSyncStatusCard(
+                        syncStatus = syncStatus,
+                        isLocalOnly = isLocalOnly,
+                        isOnline = isOnline,
+                        onOpenWizard = onOpenSyncWizard,
+                        onRunFullSync = onRunFullSync,
+                        onCopyShopCode = onCopyShopCode
+                    )
+                }
                 item {
                     Surface(
                         shape = MaterialTheme.shapes.medium,
@@ -323,7 +345,7 @@ fun OperationsHubScreen(
                             QuotaBar("Daily Writes", "${quota.estimatedDailyWrites} / ${quota.dailyWritesLimit}", quota.writeFraction)
                             QuotaBar(
                                 "Est. Storage",
-                                "${String.format(Locale.US, "%.2f", quota.estimatedStorageBytes / 1_048_576.0)} MB / 1024 MB",
+                                "${com.example.core.util.NexusFormatters.formatDecimal2(quota.estimatedStorageBytes / 1_048_576.0)} MB / 1024 MB",
                                 quota.storageFraction
                             )
                             if (!isLocalOnly) {
@@ -436,7 +458,7 @@ fun OperationsHubScreen(
                                         )
                                     }
                                     Text(
-                                        fmt.format(Date(item.createdAtMs)) + " · Retries: ${item.retryCount}",
+                                        NexusFormatters.formatDateTimeShort(item.createdAtMs) + " · Retries: ${item.retryCount}",
                                         style = TabularNumberStyle.merge(MaterialTheme.typography.bodySmall),
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
@@ -529,7 +551,7 @@ fun OperationsHubScreen(
                                 Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                     Text("${b.backupType.replace("_", " ")} · ${b.recordCount} rows", style = MaterialTheme.typography.titleSmall)
                                     Text("${b.fileLabel} · ${b.sizeBytes} B · SHA256 ${b.sha256Hex.take(12)}...", style = MaterialTheme.typography.bodySmall.merge(TabularNumberStyle), color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                    Text("${b.employeeName} · ${fmt.format(Date(b.createdAtMs))}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Text("${b.employeeName} · ${NexusFormatters.formatDateTimeShort(b.createdAtMs)}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
                             }
                         }
@@ -588,7 +610,7 @@ fun OperationsHubScreen(
                                 Spacer(Modifier.width(10.dp))
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text("${p.name} · Batch ${p.batchNumber.ifBlank { "N/A" }}", style = MaterialTheme.typography.titleSmall)
-                                    Text(if (expired) "EXPIRED — blocked from dispensing" else "Expires ${fmt.format(Date(p.expiryDateMs))}", style = MaterialTheme.typography.bodySmall)
+                                    Text(if (expired) "EXPIRED — blocked from dispensing" else "Expires ${NexusFormatters.formatDateTimeShort(p.expiryDateMs)}", style = MaterialTheme.typography.bodySmall)
                                 }
                             }
                         }
@@ -613,7 +635,7 @@ fun OperationsHubScreen(
                                     }
                                 }
                                 Text("Dr. ${log.doctorName.ifBlank { "N/A" }} · Patient: ${log.customerName}", style = MaterialTheme.typography.bodySmall)
-                                Text("${log.dispensedBy} · ${fmt.format(Date(log.createdAtMs))}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text("${log.dispensedBy} · ${NexusFormatters.formatDateTimeShort(log.createdAtMs)}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                         }
                     }
@@ -659,7 +681,7 @@ fun OperationsHubScreen(
             confirmLabel = "Encrypt & Save",
             onConfirm = { pass ->
                 showExportDialog = false
-                val fileName = "nexuspos_${org.businessName.lowercase().replace(Regex("[^a-z0-9]+"), "_").take(16)}.nposbak"
+                val fileName = "nexuspos_${org.businessName.lowercase().replace(BACKUP_NAME_SANITIZE_REGEX, "_").take(16)}.nposbak"
                 vm.createEncryptedBackup(actor, activeBranch?.id ?: "default_branch", pass, fileName) { res ->
                     res.onSuccess { out ->
                         pendingExportBytes = out.archiveBytes
@@ -714,6 +736,186 @@ fun OperationsHubScreen(
         )
     }
 }
+
+@Composable
+private fun MultiDeviceSyncStatusCard(
+    syncStatus: MultiDeviceSyncStatus,
+    isLocalOnly: Boolean,
+    isOnline: Boolean,
+    onOpenWizard: () -> Unit,
+    onRunFullSync: () -> Unit,
+    onCopyShopCode: (String) -> Unit
+) {
+    val active = !isLocalOnly && syncStatus.enabled
+    val statusLabel = when {
+        isLocalOnly -> "Offline Only"
+        syncStatus.isSyncing -> "Syncing..."
+        active && syncStatus.isListening && isOnline -> "Live"
+        active && !isOnline -> "Queued (Offline)"
+        active -> "Paused"
+        else -> "Not Set Up"
+    }
+    val statusBg = when {
+        active && syncStatus.isListening && isOnline -> MaterialTheme.colorScheme.primaryContainer
+        syncStatus.lastError.isNotBlank() -> MaterialTheme.colorScheme.errorContainer
+        else -> MaterialTheme.colorScheme.surfaceVariant
+    }
+    val statusFg = when {
+        active && syncStatus.isListening && isOnline -> MaterialTheme.colorScheme.onPrimaryContainer
+        syncStatus.lastError.isNotBlank() -> MaterialTheme.colorScheme.onErrorContainer
+        else -> MaterialTheme.colorScheme.onSurfaceVariant
+    }
+
+    Surface(
+        shape = MaterialTheme.shapes.medium,
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, if (active) MaterialTheme.colorScheme.primary.copy(alpha = 0.4f) else MaterialTheme.colorScheme.outlineVariant),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("ops_multi_device_sync_card")
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Icon(
+                    imageVector = when {
+                        active && syncStatus.isListening -> Icons.Rounded.CloudDone
+                        active -> Icons.Rounded.CloudSync
+                        else -> Icons.Rounded.CloudOff
+                    },
+                    contentDescription = null,
+                    tint = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Multi-Device Cloud Sync",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = "Products, stock, sales, customers, khata & expenses across devices.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = statusBg
+                ) {
+                    Text(
+                        text = statusLabel,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = statusFg,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                    )
+                }
+            }
+
+            if (syncStatus.isSyncing) {
+                LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+            }
+
+            if (syncStatus.activeShopCode.isNotBlank() && !isLocalOnly) {
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = MaterialTheme.colorScheme.secondaryContainer,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column {
+                            Text(
+                                text = "Staff Shop Code",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.8f)
+                            )
+                            Text(
+                                text = syncStatus.activeShopCode,
+                                style = TabularNumberStyle.merge(MaterialTheme.typography.titleMedium),
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                modifier = Modifier.testTag("ops_shop_code_text")
+                            )
+                        }
+                        IconButton(
+                            onClick = { onCopyShopCode(syncStatus.activeShopCode) },
+                            modifier = Modifier.testTag("ops_copy_shop_code_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.ContentCopy,
+                                contentDescription = "Copy shop code",
+                                tint = MaterialTheme.colorScheme.onSecondaryContainer
+                            )
+                        }
+                    }
+                }
+            }
+
+            if (active || syncStatus.lastSyncedAtMs > 0L) {
+                Text(
+                    text = "${syncStatus.lastProductsSynced} items · ${syncStatus.lastMovementsSynced} moves · ${syncStatus.lastSalesSynced} sales\n" +
+                        "${syncStatus.lastCustomersSynced} customers · ${syncStatus.lastLedgerSynced} khata · ${syncStatus.lastExpensesSynced} expenses" +
+                        if (syncStatus.pendingQueueCount > 0) " · ${syncStatus.pendingQueueCount} queued" else "",
+                    style = TabularNumberStyle.merge(MaterialTheme.typography.bodySmall),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+
+            if (syncStatus.lastError.isNotBlank()) {
+                Text(
+                    text = syncStatus.lastError,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Button(
+                    onClick = onOpenWizard,
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(48.dp)
+                        .testTag("ops_open_sync_wizard_button")
+                ) {
+                    Text(
+                        text = if (active) "Manage / Invite Staff" else "Set Up Sync",
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                if (active) {
+                    OutlinedButton(
+                        onClick = onRunFullSync,
+                        enabled = !syncStatus.isSyncing,
+                        modifier = Modifier
+                            .height(48.dp)
+                            .testTag("ops_sync_all_now_button")
+                    ) {
+                        Icon(Icons.Rounded.Sync, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Sync All")
+                    }
+                }
+            }
+        }
+    }
+}
+
 
 @Composable
 private fun QuotaBar(label: String, detail: String, progress: Float) {

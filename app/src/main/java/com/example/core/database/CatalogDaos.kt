@@ -50,6 +50,12 @@ interface ProductDao {
     @Query("SELECT * FROM products WHERE org_id = :orgId AND status = 'ACTIVE' ORDER BY name ASC")
     suspend fun getAllActive(orgId: String): List<ProductEntity>
 
+    @Query("SELECT * FROM products WHERE org_id = :orgId ORDER BY updated_at_ms ASC")
+    suspend fun getAllForSync(orgId: String): List<ProductEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertFromSync(product: ProductEntity)
+
     @Query("""
         SELECT COALESCE(SUM(CASE WHEN stock_qty > 0 THEN stock_qty * purchase_price ELSE 0.0 END), 0.0) AS total_value,
                COUNT(*) AS product_count,
@@ -141,6 +147,21 @@ interface StockMovementDao {
 
     @Query("SELECT COALESCE(SUM(qty_delta), 0.0) FROM stock_movements WHERE product_id = :productId")
     suspend fun sumMovementsForProduct(productId: String): Double
+
+    @Query("SELECT COUNT(*) FROM stock_movements WHERE product_id = :productId")
+    suspend fun countForProduct(productId: String): Int
+
+    @Query("SELECT * FROM stock_movements WHERE org_id = :orgId ORDER BY created_at_ms ASC")
+    suspend fun getAllForSync(orgId: String): List<StockMovementEntity>
+
+    @Query("SELECT * FROM stock_movements WHERE id = :id LIMIT 1")
+    suspend fun getById(id: String): StockMovementEntity?
+
+    @Query("SELECT EXISTS(SELECT 1 FROM stock_movements WHERE id = :id OR idempotency_key = :idempotencyKey)")
+    suspend fun existsByIdOrKey(id: String, idempotencyKey: String): Boolean
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertIgnore(movement: StockMovementEntity): Long
 
     @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun append(movement: StockMovementEntity)

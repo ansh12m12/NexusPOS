@@ -4,11 +4,14 @@ import com.example.core.database.RecordActivityEntity
 import com.example.core.database.RetailCoreDatabase
 import com.example.core.domain.DomainEvent
 import com.example.core.domain.DomainEventBus
+import com.example.core.diagnostics.AppErrorLogger
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import java.util.Locale
 import java.util.UUID
 
 /**
@@ -44,7 +47,7 @@ class DomainEventTimelineSubscriber(
                 entityType = RecordActivityEntity.ENTITY_SALE,
                 entityId = event.saleId,
                 activityType = RecordActivityEntity.TYPE_STATUS,
-                summary = "Submitted ${event.invoiceNo} (Total: ${"%.2f".format(event.grandTotal)})",
+                summary = "Submitted ${event.invoiceNo} (Total: ${String.format(Locale.US, "%.2f", event.grandTotal)})",
                 createdByName = "System",
                 createdAtMs = nowMs
             )
@@ -64,7 +67,7 @@ class DomainEventTimelineSubscriber(
                 entityType = RecordActivityEntity.ENTITY_SALE,
                 entityId = event.saleId,
                 activityType = RecordActivityEntity.TYPE_STATUS,
-                summary = "Returned ${event.invoiceNo} (Refund: ${"%.2f".format(event.refundAmount)} via ${event.refundMethod}) — ${event.reason}",
+                summary = "Returned ${event.invoiceNo} (Refund: ${String.format(Locale.US, "%.2f", event.refundAmount)} via ${event.refundMethod}) — ${event.reason}",
                 createdByName = "System",
                 createdAtMs = nowMs
             )
@@ -74,7 +77,7 @@ class DomainEventTimelineSubscriber(
                 entityType = RecordActivityEntity.ENTITY_CUSTOMER,
                 entityId = event.customerId,
                 activityType = RecordActivityEntity.TYPE_STATUS,
-                summary = "${if (event.isAdvance) "Advance" else "Payment"} received: ${"%.2f".format(event.amount)} via ${event.paymentMode} (Balance: ${"%.2f".format(event.newBalance)})",
+                summary = "${if (event.isAdvance) "Advance" else "Payment"} received: ${String.format(Locale.US, "%.2f", event.amount)} via ${event.paymentMode} (Balance: ${String.format(Locale.US, "%.2f", event.newBalance)})",
                 createdByName = "System",
                 createdAtMs = nowMs
             )
@@ -84,7 +87,7 @@ class DomainEventTimelineSubscriber(
                 entityType = RecordActivityEntity.ENTITY_CUSTOMER,
                 entityId = event.customerId,
                 activityType = RecordActivityEntity.TYPE_STATUS,
-                summary = "Reminder sent via ${event.channel} for ${"%.2f".format(event.amountDue)}",
+                summary = "Reminder sent via ${event.channel} for ${String.format(Locale.US, "%.2f", event.amountDue)}",
                 createdByName = "System",
                 createdAtMs = nowMs
             )
@@ -101,7 +104,13 @@ class DomainEventTimelineSubscriber(
             else -> null
         }
         if (entry != null) {
-            runCatching { db.recordActivityDao().upsert(entry) }
+            try {
+                db.recordActivityDao().upsert(entry)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                AppErrorLogger.logWarning("TIMELINE", "Failed to auto-log timeline event ${entry.entityType}", "DomainEventTimelineSubscriber", e)
+            }
         }
     }
 }

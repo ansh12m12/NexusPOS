@@ -54,6 +54,9 @@ interface DiningOrderDao {
     @Query("SELECT COUNT(*) FROM dining_orders WHERE org_id = :orgId AND order_no LIKE :prefix || '%'")
     suspend fun countWithPrefix(orgId: String, prefix: String): Int
 
+    @Query("SELECT order_no FROM dining_orders WHERE org_id = :orgId AND order_no LIKE :prefix || '%'")
+    suspend fun getOrderNumbersWithPrefix(orgId: String, prefix: String): List<String>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(order: DiningOrderEntity)
 
@@ -81,6 +84,9 @@ interface KotDao {
     @Query("SELECT COUNT(*) FROM kot_tickets WHERE org_id = :orgId AND kot_no LIKE :prefix || '%'")
     suspend fun countWithPrefix(orgId: String, prefix: String): Int
 
+    @Query("SELECT kot_no FROM kot_tickets WHERE org_id = :orgId AND kot_no LIKE :prefix || '%'")
+    suspend fun getKotNumbersWithPrefix(orgId: String, prefix: String): List<String>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertTicket(ticket: KotTicketEntity)
 
@@ -98,6 +104,9 @@ interface ModifierDao {
 
     @Query("SELECT * FROM modifier_options WHERE group_id IN (SELECT id FROM modifier_groups WHERE org_id = :orgId) ORDER BY sort_order ASC, name ASC")
     fun observeAllOptions(orgId: String): Flow<List<ModifierOptionEntity>>
+
+    @Query("SELECT * FROM modifier_groups WHERE id = :id LIMIT 1")
+    suspend fun getGroupById(id: String): ModifierGroupEntity?
 
     @Query("SELECT * FROM product_meta WHERE org_id = :orgId")
     fun observeProductMeta(orgId: String): Flow<List<ProductMetaEntity>>

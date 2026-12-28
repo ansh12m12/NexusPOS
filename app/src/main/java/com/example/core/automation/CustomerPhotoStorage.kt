@@ -4,6 +4,7 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
+import com.example.core.diagnostics.AppErrorLogger
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -48,11 +49,21 @@ object CustomerPhotoStorage {
             } ?: error("Unable to decode selected image.")
 
             val scaled = scaleDownIfNeeded(decoded, MAX_DIM_PX)
-            FileOutputStream(destFile).use { out ->
-                scaled.compress(Bitmap.CompressFormat.JPEG, JPEG_QUALITY, out)
+            try {
+                val compressed = FileOutputStream(destFile).use { out ->
+                    scaled.compress(Bitmap.CompressFormat.JPEG, JPEG_QUALITY, out)
+                }
+                if (!compressed) {
+                    destFile.delete()
+                    error("Failed to save selected photo.")
+                }
+            } catch (e: Exception) {
+                destFile.delete()
+                throw e
+            } finally {
+                if (scaled !== decoded) decoded.recycle()
+                scaled.recycle()
             }
-            if (scaled !== decoded) decoded.recycle()
-            scaled.recycle()
 
             destFile.absolutePath
         }
@@ -63,10 +74,12 @@ object CustomerPhotoStorage {
         try {
             val dir = File(context.filesDir, DIR_NAME).canonicalFile
             val file = File(path).canonicalFile
-            if (file.path.startsWith(dir.path) && file.exists()) {
+            val dirPrefix = dir.path.trimEnd(File.separatorChar) + File.separator
+            if (file.path.startsWith(dirPrefix) && file.exists()) {
                 file.delete()
             }
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            AppErrorLogger.logWarning("STORAGE", "Failed to delete cached customer photo", "CustomerPhotoStorage", e)
         }
     }
 

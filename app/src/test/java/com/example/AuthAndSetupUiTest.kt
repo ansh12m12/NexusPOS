@@ -55,13 +55,14 @@ class AuthAndSetupUiTest {
         composeRule.onNodeWithTag("google_sign_in_button").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("continue_local_only_button").performScrollTo().performClick()
         assertTrue(localClicked)
-        composeRule.onNodeWithText("Offline Ready").assertIsDisplayed()
+        composeRule.onNodeWithText("Encrypted on-device storage · Works offline anytime").assertIsDisplayed()
     }
 
     @Test
     fun businessSetupScreen_updatesLiveReceiptAndSubmitsValidForm() {
         var submittedName = ""
         var submittedPin = ""
+        var submittedEnableLock = false
         composeRule.setContent {
             RetailCoreTheme(darkTheme = false, palette = ThemePalette.WARM_CERAMIC) {
                 BusinessSetupScreen(
@@ -69,19 +70,50 @@ class AuthAndSetupUiTest {
                     defaultOwnerName = "Aarav",
                     isBusy = false,
                     errorBanner = null,
-                    onSubmit = { name, _, _, _, _, _, _, _, _, _, pin ->
+                    onSubmit = { name, _, _, _, _, _, _, _, _, _, pin, enableLock ->
                         submittedName = name
                         submittedPin = pin
+                        submittedEnableLock = enableLock
                     }
                 )
             }
         }
         composeRule.onNodeWithTag("setup_business_name_input").performScrollTo().performTextInput("Sunrise Mart")
+        composeRule.onNodeWithTag("setup_pin_lock_switch").performScrollTo().performClick()
         composeRule.onNodeWithTag("setup_owner_pin_input").performScrollTo().performTextInput("2580")
+        composeRule.onNodeWithTag("setup_optional_details_toggle").performScrollTo().performClick()
         composeRule.onNodeWithTag("setup_live_receipt_preview").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("SUNRISE MART").assertIsDisplayed()
         composeRule.onNodeWithTag("setup_submit_button").performScrollTo().performClick()
         assertEquals("Sunrise Mart", submittedName)
         assertEquals("2580", submittedPin)
+        assertTrue(submittedEnableLock)
+    }
+
+    @Test
+    fun businessSetupScreen_allowsSkippingPinWhenLockOff() {
+        var submittedName = ""
+        var submittedPin = "unset"
+        var submittedEnableLock = true
+        composeRule.setContent {
+            RetailCoreTheme(darkTheme = false, palette = ThemePalette.WARM_CERAMIC) {
+                BusinessSetupScreen(
+                    ownerEmail = "owner@nexuspos.test",
+                    defaultOwnerName = "Aarav",
+                    isBusy = false,
+                    errorBanner = null,
+                    onSubmit = { name, _, _, _, _, _, _, _, _, _, pin, enableLock ->
+                        submittedName = name
+                        submittedPin = pin
+                        submittedEnableLock = enableLock
+                    }
+                )
+            }
+        }
+        composeRule.onNodeWithTag("setup_business_name_input").performScrollTo().performTextInput("Corner Bakery")
+        composeRule.onNodeWithTag("setup_submit_button").performScrollTo().performClick()
+        assertEquals("Corner Bakery", submittedName)
+        assertEquals("", submittedPin)
+        org.junit.Assert.assertFalse(submittedEnableLock)
     }
 }

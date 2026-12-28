@@ -9,12 +9,13 @@ import com.example.core.database.PaymentSplitSummary
 import com.example.core.database.PeriodSalesMetrics
 import com.example.core.database.RetailCoreDatabase
 import com.example.core.database.TopProductStat
+import com.example.core.domain.ValidationGuards
 import com.example.core.security.EmployeeRole
 import com.example.core.security.Permission
 import com.example.core.security.RbacPolicy
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
-import java.text.SimpleDateFormat
+import com.example.core.util.NexusFormatters
 import java.util.Calendar
 import java.util.Date
 import java.util.Locale
@@ -101,7 +102,7 @@ class FinanceRepository(private val db: RetailCoreDatabase) {
         requirePermission(actor.role, Permission.CASH_RECONCILIATION)
         val cleanTitle = title.trim()
         require(cleanTitle.length >= 2) { "Enter a short expense title." }
-        require(amount > 0.0) { "Expense amount must be greater than zero." }
+        ValidationGuards.requireFinitePositive(amount, "Expense amount")
         val now = System.currentTimeMillis()
         val entity = ExpenseEntity(
             id = "exp_${UUID.randomUUID().toString().replace("-", "").take(12)}",
@@ -139,6 +140,7 @@ class FinanceRepository(private val db: RetailCoreDatabase) {
         val now = System.currentTimeMillis()
         db.withTransaction {
             val existing = db.expenseDao().getById(expenseId) ?: error("Expense not found.")
+            ValidationGuards.requireSameOrg(existing.orgId, orgId, "Expense")
             db.expenseDao().deleteById(expenseId)
             appendAudit(
                 orgId, branchId, actor, "EXPENSE_DELETED", "EXPENSE", expenseId,
@@ -156,7 +158,7 @@ class FinanceRepository(private val db: RetailCoreDatabase) {
         nowMs: Long = System.currentTimeMillis()
     ): Result<CashDrawerSessionEntity> = runGuarded {
         requirePermission(actor.role, Permission.CASH_RECONCILIATION)
-        require(openingFloat >= 0.0) { "Opening float cannot be negative." }
+        ValidationGuards.requireFiniteNonNegative(openingFloat, "Opening float")
         db.withTransaction {
             check(db.cashDrawerDao().getOpenSession(orgId, branchId) == null) {
                 "A cash drawer session is already open on this branch."
@@ -201,7 +203,7 @@ class FinanceRepository(private val db: RetailCoreDatabase) {
         nowMs: Long = System.currentTimeMillis()
     ): Result<CashDrawerSessionEntity> = runGuarded {
         requirePermission(actor.role, Permission.CASH_RECONCILIATION)
-        require(countedCash >= 0.0) { "Counted cash cannot be negative." }
+        ValidationGuards.requireFiniteNonNegative(countedCash, "Counted cash")
         db.withTransaction {
             val open = db.cashDrawerDao().getOpenSession(orgId, branchId)
                 ?: error("No open cash drawer session found.")
@@ -239,15 +241,14 @@ class FinanceRepository(private val db: RetailCoreDatabase) {
         val topProducts = db.cashDrawerDao().getTopProductsSince(orgId, startMs, 10)
         val salesAsc = db.cashDrawerDao().getSalesSinceAsc(orgId, startMs)
 
-        val fmt = when (period) {
-            ReportPeriod.TODAY -> SimpleDateFormat("HH'h'", Locale.US)
-            ReportPeriod.WEEK -> SimpleDateFormat("EEE", Locale.US)
-            ReportPeriod.MONTH -> SimpleDateFormat("dd MMM", Locale.US)
-            ReportPeriod.YEAR -> SimpleDateFormat("MMM", Locale.US)
-        }
         val buckets = linkedMapOf<String, Double>()
         for (s in salesAsc) {
-            val key = fmt.format(Date(s.createdAtMs))
+            val key = when (period) {
+                ReportPeriod.TODAY -> NexusFormatters.formatHourBucket(s.createdAtMs)
+                ReportPeriod.WEEK -> NexusFormatters.formatDayOfWeek(s.createdAtMs)
+                ReportPeriod.MONTH -> NexusFormatters.formatDayMonthUs(s.createdAtMs)
+                ReportPeriod.YEAR -> NexusFormatters.formatMonthShort(s.createdAtMs)
+            }
             buckets[key] = round2((buckets[key] ?: 0.0) + s.grandTotal)
         }
         val trend = buckets.entries.map { TrendBucket(it.key, it.value) }
@@ -322,18 +323,20 @@ class FinanceRepository(private val db: RetailCoreDatabase) {
         sb.appendLine("Bill Count,${snap.metrics.billCount}")
         sb.appendLine()
         sb.appendLine("Payment Method,Amount")
-        snap.paymentSplits.forEach { sb.appendLine("${it.method},${round2(it.total)}") }
+        snap.paymentSplits.forEach { sb.appendLine("${csvEsc(it.method)},${round2(it.total)}") }
         sb.appendLine()
         sb.appendLine("Top Product,Qty Sold,Revenue")
         snap.topProducts.forEach {
-            val clean = it.productName.replace(",", " ")
-            sb.appendLine("$clean,${round2(it.qtySold)},${round2(it.revenue)}")
+            sb.appendLine("${csvEsc(it.productName)},${round2(it.qtySold)},${round2(it.revenue)}")
         }
         sb.appendLine()
         sb.appendLine("Expense Category,Amount")
-        snap.expenseCategories.forEach { sb.appendLine("${it.category},${round2(it.total)}") }
+        snap.expenseCategories.forEach { sb.appendLine("${csvEsc(it.category)},${round2(it.total)}") }
         return sb.toString()
     }
+
+    private fun csvEsc(raw: String): String =
+        if (raw.contains(',') || raw.contains('"') || raw.contains('\n')) "\"${raw.replace("\"", "\"\"")}\"" else raw
 
     private suspend fun appendAudit(
         orgId: String,
@@ -348,7 +351,7 @@ class FinanceRepository(private val db: RetailCoreDatabase) {
         db.auditLogDao().append(
             AuditLogEntity(
                 id = "log_${UUID.randomUUID().toString().replace("-", "").take(16)}",
-                idempotencyKey = "${action}_${entityId}_$now",
+                idempotencyKey = ValidationGuards.uniqueAuditKey(action, entityId, now),
                 orgId = orgId,
                 branchId = branchId,
                 employeeId = actor.id,

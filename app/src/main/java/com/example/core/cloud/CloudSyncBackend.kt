@@ -2,7 +2,14 @@ package com.example.core.cloud
 
 import com.example.core.database.AuditLogEntity
 import com.example.core.database.BranchEntity
+import com.example.core.database.CreditLedgerEntity
+import com.example.core.database.CustomerEntity
+import com.example.core.database.ExpenseEntity
 import com.example.core.database.OrganisationEntity
+import com.example.core.database.ProductEntity
+import com.example.core.database.StockMovementEntity
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emptyFlow
 
 /**
  * Vendor-neutral cloud synchronization interface.
@@ -20,4 +27,48 @@ interface CloudSyncBackend {
     suspend fun pushAuditLog(entry: AuditLogEntity, ownerUid: String): Result<Unit>
     suspend fun fetchUserOrgId(userId: String): Result<String?>
     suspend fun fetchUserOrganisations(ownerUid: String): Result<List<OrganisationEntity>> = Result.success(emptyList())
+
+    // --- Shop Code Staff Invite ---
+    suspend fun createShopCode(
+        code: String,
+        orgId: String,
+        ownerUid: String,
+        orgName: String,
+        defaultRole: String,
+        expiresAtMs: Long
+    ): Result<ShopCodeInfo> = Result.failure(UnsupportedOperationException("Shop codes not supported"))
+
+    suspend fun revokeShopCode(code: String, ownerUid: String): Result<Unit> = Result.success(Unit)
+
+    suspend fun fetchShopCode(code: String): Result<ShopCodeInfo?> = Result.success(null)
+
+    suspend fun joinOrganisationWithShopCode(code: String, userUid: String): Result<OrganisationEntity> =
+        Result.failure(UnsupportedOperationException("Shop code join not supported"))
+
+    // --- Multi-Device Catalog, Stock Replay & Sales Sync ---
+    suspend fun pushProduct(product: ProductEntity): Result<Unit> = Result.success(Unit)
+    suspend fun pushStockMovement(movement: StockMovementEntity): Result<Unit> = Result.success(Unit)
+    suspend fun pushSale(bundle: CloudSaleBundle): Result<Unit> = Result.success(Unit)
+
+    suspend fun fetchProducts(orgId: String): Result<List<ProductEntity>> = Result.success(emptyList())
+    suspend fun fetchStockMovements(orgId: String): Result<List<StockMovementEntity>> = Result.success(emptyList())
+    suspend fun fetchSales(orgId: String): Result<List<CloudSaleBundle>> = Result.success(emptyList())
+
+    fun observeRemoteProducts(orgId: String): Flow<List<ProductEntity>> = emptyFlow()
+    fun observeRemoteStockMovements(orgId: String): Flow<List<StockMovementEntity>> = emptyFlow()
+    fun observeRemoteSales(orgId: String): Flow<List<CloudSaleBundle>> = emptyFlow()
+
+    // --- Multi-Device Customers, Khata Ledger & Expenses Sync ---
+    suspend fun pushCustomer(customer: CustomerEntity): Result<Unit> = Result.success(Unit)
+    suspend fun pushCreditLedgerEntry(entry: CreditLedgerEntity): Result<Unit> = Result.success(Unit)
+    suspend fun pushExpense(expense: ExpenseEntity): Result<Unit> = Result.success(Unit)
+    suspend fun softDeleteExpense(orgId: String, expenseId: String): Result<Unit> = Result.success(Unit)
+
+    suspend fun fetchCustomers(orgId: String): Result<List<CustomerEntity>> = Result.success(emptyList())
+    suspend fun fetchCreditLedger(orgId: String): Result<List<CreditLedgerEntity>> = Result.success(emptyList())
+    suspend fun fetchExpenses(orgId: String): Result<List<RemoteExpenseRecord>> = Result.success(emptyList())
+
+    fun observeRemoteCustomers(orgId: String): Flow<List<CustomerEntity>> = emptyFlow()
+    fun observeRemoteCreditLedger(orgId: String): Flow<List<CreditLedgerEntity>> = emptyFlow()
+    fun observeRemoteExpenses(orgId: String): Flow<List<RemoteExpenseRecord>> = emptyFlow()
 }

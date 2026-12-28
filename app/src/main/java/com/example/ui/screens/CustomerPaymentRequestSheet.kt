@@ -81,7 +81,7 @@ import com.example.ui.theme.LocalNexusSemanticColors
 import com.example.ui.theme.TabularNumberStyle
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import java.text.SimpleDateFormat
+import com.example.core.util.NexusFormatters
 import java.util.Date
 import java.util.Locale
 
@@ -284,7 +284,7 @@ fun CustomerPaymentRequestSheet(
 
         // Cooldown Warning
         recentReminder?.let { prev ->
-            val fmt = remember { SimpleDateFormat("dd MMM, hh:mm a", Locale.getDefault()) }
+
             Surface(
                 shape = RoundedCornerShape(12.dp),
                 color = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.65f),
@@ -297,7 +297,7 @@ fun CustomerPaymentRequestSheet(
                 ) {
                     Icon(Icons.Rounded.WarningAmber, contentDescription = null, tint = semantics.warning, modifier = Modifier.size(18.dp))
                     Text(
-                        "Already reminded (${prev.status}) on ${fmt.format(Date(prev.createdAtMs))}. Cooldown: ${settings.reminderCooldownHours}h.",
+                        "Already reminded (${prev.status}) on ${NexusFormatters.formatDateTimeShort(prev.createdAtMs)}. Cooldown: ${settings.reminderCooldownHours}h.",
                         style = MaterialTheme.typography.bodySmall
                     )
                 }
@@ -807,4 +807,5 @@ fun PaymentReceiptShareDialog(
     )
 }
 
-private fun fmtReq(v: Double): String = String.format(Locale.getDefault(), "%.2f", v)
+private fun fmtReq(v: Double): String =
+    com.example.core.util.NexusFormatters.formatDecimal2(v)

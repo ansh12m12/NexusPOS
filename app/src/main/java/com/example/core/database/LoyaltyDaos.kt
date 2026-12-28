@@ -32,10 +32,10 @@ interface LoyaltyConfigDao {
 
 @Dao
 interface LoyaltyCardDao {
-    @Query("SELECT * FROM loyalty_cards WHERE org_id = :orgId ORDER BY issued_at_ms DESC")
+    @Query("SELECT * FROM loyalty_cards WHERE org_id = :orgId ORDER BY issued_at_ms DESC LIMIT 300")
     fun observeAll(orgId: String): Flow<List<LoyaltyCardEntity>>
 
-    @Query("SELECT * FROM loyalty_cards WHERE org_id = :orgId AND status = 'ACTIVE' ORDER BY issued_at_ms DESC")
+    @Query("SELECT * FROM loyalty_cards WHERE org_id = :orgId AND status = 'ACTIVE' ORDER BY issued_at_ms DESC LIMIT 300")
     fun observeActive(orgId: String): Flow<List<LoyaltyCardEntity>>
 
     @Query("SELECT * FROM loyalty_cards WHERE org_id = :orgId AND customer_id = :customerId ORDER BY version DESC")
@@ -47,11 +47,17 @@ interface LoyaltyCardDao {
     @Query("SELECT COALESCE(MAX(version), 0) FROM loyalty_cards WHERE org_id = :orgId AND customer_id = :customerId")
     suspend fun getMaxVersionForCustomer(orgId: String, customerId: String): Int
 
+    @Query("SELECT * FROM loyalty_cards WHERE id = :cardId LIMIT 1")
+    suspend fun getById(cardId: String): LoyaltyCardEntity?
+
     @Query("SELECT * FROM loyalty_cards WHERE token_id = :tokenId LIMIT 1")
     suspend fun getByTokenId(tokenId: String): LoyaltyCardEntity?
 
     @Query("SELECT COUNT(*) FROM loyalty_cards WHERE org_id = :orgId")
     suspend fun countByOrg(orgId: String): Int
+
+    @Query("SELECT card_number FROM loyalty_cards WHERE org_id = :orgId")
+    suspend fun getCardNumbersByOrg(orgId: String): List<String>
 
     @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insert(card: LoyaltyCardEntity)
@@ -65,7 +71,7 @@ interface LoyaltyLedgerDao {
     @Query("SELECT * FROM loyalty_ledger WHERE org_id = :orgId ORDER BY created_at_ms DESC LIMIT :limit")
     fun observeRecent(orgId: String, limit: Int = 250): Flow<List<LoyaltyLedgerEntity>>
 
-    @Query("SELECT * FROM loyalty_ledger WHERE org_id = :orgId AND customer_id = :customerId ORDER BY created_at_ms DESC")
+    @Query("SELECT * FROM loyalty_ledger WHERE org_id = :orgId AND customer_id = :customerId ORDER BY created_at_ms DESC LIMIT 200")
     fun observeByCustomer(orgId: String, customerId: String): Flow<List<LoyaltyLedgerEntity>>
 
     @Query("SELECT * FROM loyalty_ledger WHERE org_id = :orgId AND customer_id = :customerId ORDER BY created_at_ms ASC")

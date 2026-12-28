@@ -60,6 +60,13 @@ interface SaleDao {
     suspend fun countDocsWithPrefix(orgId: String, branchId: String, docType: String, prefix: String): Int
 
     @Query("""
+        SELECT invoice_no FROM sales
+        WHERE org_id = :orgId AND branch_id = :branchId AND doc_type = :docType
+          AND invoice_no LIKE :prefix || '%'
+    """)
+    suspend fun getDocNumbersWithPrefix(orgId: String, branchId: String, docType: String, prefix: String): List<String>
+
+    @Query("""
         SELECT
             COALESCE(SUM(CASE WHEN status IN ('COMPLETED', 'PARTIAL_RETURN') THEN grand_total ELSE 0.0 END), 0.0) AS gross_sales,
             COALESCE(SUM(CASE WHEN status IN ('COMPLETED', 'PARTIAL_RETURN') THEN tax_total ELSE 0.0 END), 0.0) AS tax_total,
@@ -103,14 +110,26 @@ interface SaleDao {
     """)
     fun observeRecentTopProductIds(orgId: String, limit: Int = 10): Flow<List<String>>
 
+    @Query("SELECT * FROM sales WHERE org_id = :orgId ORDER BY updated_at_ms ASC")
+    suspend fun getAllForSync(orgId: String): List<SaleEntity>
+
     @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insertSale(sale: SaleEntity)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertSaleFromSync(sale: SaleEntity)
 
     @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insertItems(items: List<SaleItemEntity>)
 
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertItemsFromSync(items: List<SaleItemEntity>)
+
     @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insertPayments(payments: List<SalePaymentEntity>)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertPaymentsFromSync(payments: List<SalePaymentEntity>)
 
     @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insertPayment(payment: SalePaymentEntity)

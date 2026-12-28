@@ -14,13 +14,13 @@
     <string name="onboarding_body_3">Switch cashiers in seconds with salted PINs and strict role permissions across grocery, apparel, electronics, and pharmacy stores.</string>
 
     <!-- Auth -->
-    <string name="auth_title">Sign in to NexusPOS</string>
-    <string name="auth_subtitle">Connect your store owner Google account for encrypted cloud sync and multi-device backups.</string>
-    <string name="auth_google_button">Sign in with Google</string>
-    <string name="auth_local_only_button">Continue Offline (Local Only)</string>
-    <string name="auth_local_only_note">No account required. All data stays stored strictly on this device.</string>
-    <string name="auth_offline_note">Daily billing runs locally on-device even when offline after initial sign-in.</string>
-    <string name="auth_error_prefix">Sign-in error:</string>
+    <string name="auth_title">Sign in to your store</string>
+    <string name="auth_subtitle">Connect your Google account for cloud sync and multi-device backups.</string>
+    <string name="auth_google_button">Continue with Google</string>
+    <string name="auth_local_only_button">Continue on this device</string>
+    <string name="auth_local_only_note">No account needed · Data stays stored offline</string>
+    <string name="auth_offline_note">Encrypted on-device storage · Works offline anytime</string>
+    <string name="auth_error_prefix">Sign-in error</string>
 
     <!-- Business Setup -->
     <string name="setup_title">Set Up Your Store</string>
@@ -101,4 +101,36 @@
     <string name="menu_error_logs_desc">Auto-saved to Downloads/NexusPOS</string>
     <string name="kds_serve_all">Serve All</string>
     <string name="dash_insights">Insights</string>
+
+    <!-- Checkout & Payment -->
+    <string name="checkout_title">Checkout &amp; Payment</string>
+    <string name="checkout_save_document">Save Document</string>
+    <string name="checkout_complete_sale">Complete Sale</string>
+    <string name="checkout_saving">Saving&#8230;</string>
+    <string name="checkout_payable">Payable</string>
+    <string name="checkout_remaining_due">Remaining Due</string>
+    <string name="checkout_cash_change">Cash Change to Return</string>
+    <string name="checkout_exact_matched">Exact Amount Matched</string>
+    <string name="checkout_walk_in">Walk-in Customer</string>
+
+    <!-- Held Bills -->
+    <string name="held_bill_discard_title">Discard held bill?</string>
+    <string name="held_bill_discard_body">Remove &quot;%1$s&quot; for %2$s? This cannot be undone.</string>
+    <string name="held_bill_keep">Keep</string>
+    <string name="held_bill_discard">Discard</string>
+
+    <!-- Settings Thermal Paper Width -->
+    <string name="settings_thermal_width_title">Thermal Paper Width</string>
+    <string name="settings_thermal_width_desc">Saved as default width for Bluetooth thermal receipts and previews.</string>
+    <string name="settings_thermal_58mm">58mm (32 chars)</string>
+    <string name="settings_thermal_80mm">80mm (48 chars)</string>
+
+    <!-- Khata Ageing -->
+    <string name="ageing_total_receivable">Total Receivable</string>
+    <string name="ageing_overdue_due">Overdue Due</string>
+    <string name="ageing_past_due_subtitle">Past agreed due date</string>
+    <string name="ageing_active_accounts">%1$d active credit accounts</string>
+    <string name="ageing_buckets_header">Ageing Buckets (FIFO Reconciled)</string>
+    <string name="ageing_outstanding_header">Outstanding Accounts</string>
+    <string name="ageing_settled_empty">All customer credit accounts are settled. Overdue and ageing balances appear here automatically.</string>
 </resources>

@@ -75,6 +75,7 @@ import com.example.core.data.ReportPeriod
 import com.example.core.data.TrendBucket
 import com.example.core.database.EmployeeEntity
 import com.example.core.database.OrganisationEntity
+import com.example.core.domain.ValidationGuards
 import com.example.core.hardware.ReportPdfGenerator
 import com.example.core.security.EmployeeRole
 import com.example.core.security.Permission
@@ -87,7 +88,7 @@ import com.example.ui.viewmodel.FinanceViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.text.SimpleDateFormat
+import com.example.core.util.NexusFormatters
 import java.util.Date
 import java.util.Locale
 
@@ -172,7 +173,7 @@ fun FinanceHubScreen(
         val snap = analytics
         if (uri != null && snap != null) {
             scope.launch {
-                runCatching {
+                ValidationGuards.runGuarded {
                     withContext(Dispatchers.IO) {
                         context.contentResolver.openOutputStream(uri)?.use { out ->
                             ReportPdfGenerator.writeReportPdf(out, org, snap, currencySymbol)
@@ -188,7 +189,7 @@ fun FinanceHubScreen(
         val snap = analytics
         if (uri != null && snap != null) {
             scope.launch {
-                runCatching {
+                ValidationGuards.runGuarded {
                     val csv = vm.exportCsv(snap)
                     withContext(Dispatchers.IO) {
                         context.contentResolver.openOutputStream(uri)?.use { out ->
@@ -264,7 +265,6 @@ fun FinanceHubScreen(
                 )
 
                 2 -> {
-                    val fmt = remember { SimpleDateFormat("dd MMM, hh:mm a", Locale.getDefault()) }
                     val filtered = remember(expenses, expenseFilter) {
                         if (expenseFilter == "ALL") expenses else expenses.filter { it.category == expenseFilter }
                     }
@@ -291,11 +291,28 @@ fun FinanceHubScreen(
                         if (filtered.isEmpty()) {
                             item {
                                 Box(modifier = Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) {
-                                    Text("No expenses recorded yet. Tap + to add one.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Column(
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                                    ) {
+                                        Text(
+                                            if (expenseFilter == "ALL") "No expenses recorded yet." else "No expenses in this category yet.",
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                        OutlinedButton(
+                                            onClick = { showAddExpense = true },
+                                            modifier = Modifier.testTag("finance_empty_add_expense_button")
+                                        ) {
+                                            Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                                            Spacer(Modifier.width(6.dp))
+                                            Text("Add Expense")
+                                        }
+                                    }
                                 }
                             }
                         } else {
-                            items(filtered, key = { it.id }) { e ->
+                            items(filtered, key = { it.id }, contentType = { "expense_row" }) { e ->
                                 Surface(
                                     shape = MaterialTheme.shapes.medium,
                                     color = MaterialTheme.colorScheme.surface,
@@ -305,7 +322,7 @@ fun FinanceHubScreen(
                                     Row(modifier = Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
                                         Column(modifier = Modifier.weight(1f)) {
                                             Text("${e.title} (${e.category})", style = MaterialTheme.typography.titleSmall)
-                                            Text("${e.paymentMode} · ${e.employeeName} · ${fmt.format(Date(e.incurredAtMs))}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                            Text("${e.paymentMode} · ${e.employeeName} · ${NexusFormatters.formatDateTimeShort(e.incurredAtMs)}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                             if (e.note.isNotBlank()) Text(e.note, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                         }
                                         Text(
@@ -332,7 +349,6 @@ fun FinanceHubScreen(
                 }
 
                 3 -> {
-                    val fmt = remember { SimpleDateFormat("dd MMM, hh:mm a", Locale.getDefault()) }
                     LazyColumn(
                         modifier = Modifier.weight(1f).fillMaxWidth(),
                         contentPadding = PaddingValues(16.dp),
@@ -355,7 +371,7 @@ fun FinanceHubScreen(
                                     )
                                     if (open != null && liveCash != null) {
                                         val lc = liveCash!!
-                                        Text("Opened: ${fmt.format(Date(open.openedAtMs))}", style = MaterialTheme.typography.bodySmall)
+                                        Text("Opened: ${NexusFormatters.formatDateTimeShort(open.openedAtMs)}", style = MaterialTheme.typography.bodySmall)
                                         CashRow("Opening Float", fmtMoney(currencySymbol, lc.openingFloat))
                                         CashRow("+ Cash Sales", fmtMoney(currencySymbol, lc.cashSales))
                                         CashRow("+ Credit Collections (Cash)", fmtMoney(currencySymbol, lc.cashCollections))
@@ -380,7 +396,7 @@ fun FinanceHubScreen(
 
                         if (closedSessions.isNotEmpty()) {
                             item { Text("Past Reconciliations", style = MaterialTheme.typography.titleSmall) }
-                            items(closedSessions, key = { it.id }) { s ->
+                            items(closedSessions, key = { it.id }, contentType = { "closed_session_row" }) { s ->
                                 Surface(
                                     shape = MaterialTheme.shapes.medium,
                                     color = MaterialTheme.colorScheme.surface,
@@ -389,7 +405,7 @@ fun FinanceHubScreen(
                                 ) {
                                     Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                            Text(fmt.format(Date(s.closedAtMs)), style = MaterialTheme.typography.titleSmall)
+                                            Text(NexusFormatters.formatDateTimeShort(s.closedAtMs), style = MaterialTheme.typography.titleSmall)
                                             val shortOrOver = when {
                                                 s.variance < -0.01 -> "SHORT ${fmtMoney(currencySymbol, kotlin.math.abs(s.variance))}"
                                                 s.variance > 0.01 -> "OVER ${fmtMoney(currencySymbol, s.variance)}"
@@ -545,7 +561,9 @@ private fun AnalyticsTab(
         }
 
         if (snapshot.paymentSplits.isNotEmpty()) {
-            val totalPay = snapshot.paymentSplits.sumOf { it.total.coerceAtLeast(0.0) }.coerceAtLeast(1.0)
+            val totalPay = snapshot.paymentSplits
+                .sumOf { if (it.total.isFinite()) it.total.coerceAtLeast(0.0) else 0.0 }
+                .coerceAtLeast(1.0)
             item {
                 Surface(
                     shape = MaterialTheme.shapes.medium,
@@ -556,7 +574,8 @@ private fun AnalyticsTab(
                     Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text("Payment Mix", style = MaterialTheme.typography.titleSmall)
                         snapshot.paymentSplits.forEach { sp ->
-                            val frac = (sp.total.coerceAtLeast(0.0) / totalPay).toFloat().coerceIn(0f, 1f)
+                            val safeTotal = if (sp.total.isFinite()) sp.total.coerceAtLeast(0.0) else 0.0
+                            val frac = (safeTotal / totalPay).toFloat().coerceIn(0f, 1f)
                             Column {
                                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                                     Text(sp.method, style = MaterialTheme.typography.bodySmall)
@@ -608,7 +627,7 @@ private fun SalesTrendBarChart(trend: List<TrendBucket>, currencySymbol: String)
             if (trend.isEmpty()) {
                 Text("No sales recorded in this period yet.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             } else {
-                val maxVal = trend.maxOf { it.amount }.coerceAtLeast(1.0)
+                val maxVal = trend.maxOf { if (it.amount.isFinite()) it.amount else 0.0 }.coerceAtLeast(1.0)
                 Canvas(modifier = Modifier.fillMaxWidth().height(120.dp)) {
                     val count = trend.size.coerceAtLeast(1)
                     val gap = 12f
@@ -621,7 +640,8 @@ private fun SalesTrendBarChart(trend: List<TrendBucket>, currencySymbol: String)
                             size = Size(barW, size.height),
                             cornerRadius = CornerRadius(6f, 6f)
                         )
-                        val h = ((bucket.amount / maxVal) * size.height).toFloat().coerceAtLeast(4f)
+                        val safeAmt = if (bucket.amount.isFinite()) bucket.amount.coerceAtLeast(0.0) else 0.0
+                        val h = ((safeAmt / maxVal) * size.height).toFloat().coerceIn(4f, size.height)
                         drawRoundRect(
                             color = barColor,
                             topLeft = Offset(left, size.height - h),

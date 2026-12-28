@@ -75,7 +75,7 @@ import com.example.ui.components.NexusTextField
 import com.example.ui.components.UnsavedChangesDialog
 import com.example.ui.theme.TabularNumberStyle
 import kotlinx.coroutines.launch
-import java.text.SimpleDateFormat
+import com.example.core.util.NexusFormatters
 import java.util.Date
 import java.util.Locale
 
@@ -107,7 +107,6 @@ fun PurchaseOrdersSection(
     var editingLines by remember { mutableStateOf<List<PoLineDraft>>(emptyList()) }
     var cancelTarget by remember { mutableStateOf<PurchaseOrderEntity?>(null) }
     var expandedPoId by remember { mutableStateOf<String?>(null) }
-    val dateFmt = remember { SimpleDateFormat("dd MMM, hh:mm a", Locale.getDefault()) }
 
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(
@@ -193,12 +192,12 @@ fun PurchaseOrdersSection(
                             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                 Text(po.poNumber, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                                 Text(
-                                    "${po.supplierName} · ${dateFmt.format(Date(po.createdAtMs))}",
+                                    "${po.supplierName} · ${NexusFormatters.formatDateTimeShort(po.createdAtMs)}",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                                 Text(
-                                    text = "Total: $currencySymbol${String.format(Locale.getDefault(), "%.2f", po.totalAmount)}",
+                                    text = "Total: ${com.example.core.util.NexusFormatters.formatMoney(currencySymbol, po.totalAmount)}",
                                     style = MaterialTheme.typography.titleSmall.merge(TabularNumberStyle),
                                     fontWeight = FontWeight.Bold
                                 )
@@ -511,13 +510,13 @@ fun CreatePoDialog(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "$currencySymbol${String.format(Locale.getDefault(), "%.2f", grandTotal)}",
+                            text = com.example.core.util.NexusFormatters.formatMoney(currencySymbol, grandTotal),
                             style = MaterialTheme.typography.titleLarge.merge(TabularNumberStyle),
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.primary
                         )
                         Text(
-                            text = "${lines.size} line(s) · ${if (totalQty % 1.0 == 0.0) totalQty.toInt() else String.format(Locale.US, "%.2f", totalQty)} units",
+                            text = "${lines.size} line(s) · ${com.example.core.util.NexusFormatters.formatQty(totalQty)} units",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -772,7 +771,7 @@ fun CreatePoDialog(
                                     Text(
                                         buildString {
                                             val unitLabel = line.uom.ifBlank { "unit" }
-                                            append("$currencySymbol${String.format(Locale.getDefault(), "%.2f", line.unitCost)} / $unitLabel")
+                                            append("${com.example.core.util.NexusFormatters.formatMoney(currencySymbol, line.unitCost)} / $unitLabel")
                                             if (kotlin.math.abs(line.conversionFactor - 1.0) > 0.0001) {
                                                 val baseUnit = products.firstOrNull { it.id == line.productId }?.unit ?: "PCS"
                                                 append(" · ")
@@ -785,7 +784,7 @@ fun CreatePoDialog(
                                     )
                                 }
                                 Text(
-                                    text = "$currencySymbol${String.format(Locale.getDefault(), "%.2f", line.orderedQty * line.unitCost)}",
+                                    text = com.example.core.util.NexusFormatters.formatMoney(currencySymbol, line.orderedQty * line.unitCost),
                                     style = MaterialTheme.typography.titleSmall.merge(TabularNumberStyle),
                                     fontWeight = FontWeight.Bold,
                                     color = MaterialTheme.colorScheme.primary
@@ -814,7 +813,7 @@ fun CreatePoDialog(
                                         Icon(Icons.Rounded.Remove, contentDescription = "Decrease quantity")
                                     }
                                     Text(
-                                        text = if (line.orderedQty % 1.0 == 0.0) line.orderedQty.toInt().toString() else String.format(Locale.US, "%.2f", line.orderedQty),
+                                        text = com.example.core.util.NexusFormatters.formatQty(line.orderedQty),
                                         style = MaterialTheme.typography.titleMedium.merge(TabularNumberStyle),
                                         fontWeight = FontWeight.Bold,
                                         modifier = Modifier.padding(horizontal = 6.dp)

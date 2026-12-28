@@ -46,10 +46,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.core.database.SaleEntity
+import com.example.core.util.NexusFormatters
 import com.example.ui.theme.TabularNumberStyle
-import java.text.SimpleDateFormat
 import java.util.Calendar
-import java.util.Date
 import java.util.Locale
 
 enum class ChartRange(val label: String) {
@@ -65,14 +64,6 @@ data class RevenueChartPoint(
     val revenue: Double,
     val billCount: Int = 0
 )
-
-private val CHART_WEEK_FMT: ThreadLocal<SimpleDateFormat> = ThreadLocal.withInitial {
-    SimpleDateFormat("EEE", Locale.US)
-}
-
-private val CHART_MONTH_FMT: ThreadLocal<SimpleDateFormat> = ThreadLocal.withInitial {
-    SimpleDateFormat("MMM", Locale.US)
-}
 
 fun aggregateRevenueBuckets(
     invoices: List<SaleEntity>,
@@ -94,7 +85,7 @@ fun aggregateRevenueBuckets(
                 val t = sale.createdAtMs
                 if (t in startDay until endDay) {
                     val idx = ((t - startDay) / bucketSpan).toInt()
-                    sums[idx] += sale.grandTotal
+                    sums[idx] += if (sale.grandTotal.isFinite()) sale.grandTotal else 0.0
                     counts[idx]++
                 }
             }
@@ -102,7 +93,6 @@ fun aggregateRevenueBuckets(
             List(6) { idx -> RevenueChartPoint(labels[idx], sums[idx], counts[idx]) }
         }
         ChartRange.WEEK -> {
-            val fmt = CHART_WEEK_FMT.get()!!
             val starts = LongArray(7)
             val ends = LongArray(7)
             val labels = Array(7) { "" }
@@ -115,7 +105,7 @@ fun aggregateRevenueBuckets(
                 val start = c.timeInMillis
                 starts[i] = start
                 ends[i] = start + 86_400_000L
-                labels[i] = fmt.format(Date(start))
+                labels[i] = NexusFormatters.formatDayOfWeek(start)
             }
             val sums = DoubleArray(7)
             val counts = IntArray(7)
@@ -124,7 +114,7 @@ fun aggregateRevenueBuckets(
                 val t = sale.createdAtMs
                 for (i in 0 until 7) {
                     if (t >= starts[i] && t < ends[i]) {
-                        sums[i] += sale.grandTotal
+                        sums[i] += if (sale.grandTotal.isFinite()) sale.grandTotal else 0.0
                         counts[i]++
                         break
                     }
@@ -142,14 +132,13 @@ fun aggregateRevenueBuckets(
                 val t = sale.createdAtMs
                 if (t in windowStart until nowMs) {
                     val idx = ((t - windowStart) / weekSpan).toInt()
-                    sums[idx] += sale.grandTotal
+                    sums[idx] += if (sale.grandTotal.isFinite()) sale.grandTotal else 0.0
                     counts[idx]++
                 }
             }
             List(4) { i -> RevenueChartPoint("Wk ${i + 1}", sums[i], counts[i]) }
         }
         ChartRange.YEAR -> {
-            val fmt = CHART_MONTH_FMT.get()!!
             val starts = LongArray(6)
             val ends = LongArray(6)
             val labels = Array(6) { "" }
@@ -164,7 +153,7 @@ fun aggregateRevenueBuckets(
                 c.add(Calendar.MONTH, 1)
                 starts[i] = start
                 ends[i] = c.timeInMillis
-                labels[i] = fmt.format(Date(start))
+                labels[i] = NexusFormatters.formatMonthShort(start)
             }
             val sums = DoubleArray(6)
             val counts = IntArray(6)
@@ -173,7 +162,7 @@ fun aggregateRevenueBuckets(
                 val t = sale.createdAtMs
                 for (i in 0 until 6) {
                     if (t >= starts[i] && t < ends[i]) {
-                        sums[i] += sale.grandTotal
+                        sums[i] += if (sale.grandTotal.isFinite()) sale.grandTotal else 0.0
                         counts[i]++
                         break
                     }
@@ -199,15 +188,16 @@ fun MiniSparkline(
         modifier = modifier.semantics { contentDescription = "Sales trend sparkline" }
     ) {
         if (values.size < 2) return@Canvas
-        val maxVal = (values.maxOrNull() ?: 1.0).coerceAtLeast(1.0)
-        val minVal = (values.minOrNull() ?: 0.0).coerceAtLeast(0.0)
+        val safeValues = values.map { if (it.isFinite()) it else 0.0 }
+        val maxVal = (safeValues.maxOrNull() ?: 1.0).coerceAtLeast(1.0)
+        val minVal = (safeValues.minOrNull() ?: 0.0).coerceAtLeast(0.0)
         val span = (maxVal - minVal).coerceAtLeast(1.0)
-        val stepX = size.width / (values.size - 1).coerceAtLeast(1)
+        val stepX = size.width / (safeValues.size - 1).coerceAtLeast(1)
         val verticalPad = 4.dp.toPx()
         val usableH = (size.height - verticalPad * 2).coerceAtLeast(1f)
 
-        val points = values.mapIndexed { idx, v ->
-            val norm = ((v - minVal) / span).toFloat() * progress.value
+        val points = safeValues.mapIndexed { idx, v ->
+            val norm = (((v - minVal) / span).toFloat() * progress.value).coerceIn(0f, 1f)
             Offset(
                 x = idx * stepX,
                 y = size.height - verticalPad - (norm * usableH)
@@ -290,8 +280,8 @@ fun InteractiveRevenueChartCard(
                     )
                     Text(
                         selected?.let {
-                            "${it.label} · $currencyCode ${String.format(Locale.US, "%.2f", it.revenue)} (${it.billCount} bills)"
-                        } ?: "Total $currencyCode ${String.format(Locale.US, "%.2f", totalRevenue)}",
+                            "${it.label} · $currencyCode ${com.example.core.util.NexusFormatters.formatDecimal2(it.revenue)} (${it.billCount} bills)"
+                        } ?: "Total $currencyCode ${com.example.core.util.NexusFormatters.formatDecimal2(totalRevenue)}",
                         style = TabularNumberStyle.merge(MaterialTheme.typography.bodySmall),
                         color = MaterialTheme.colorScheme.primary,
                         maxLines = 1,
@@ -338,7 +328,7 @@ fun InteractiveRevenueChartCard(
                             .height(148.dp)
                             .pointerInput(points) {
                                 detectTapGestures { offset ->
-                                    if (points.isEmpty()) return@detectTapGestures
+                                    if (points.isEmpty() || size.width <= 0) return@detectTapGestures
                                     val idx = ((offset.x / size.width) * points.size)
                                         .toInt()
                                         .coerceIn(0, points.lastIndex)
@@ -351,7 +341,7 @@ fun InteractiveRevenueChartCard(
                             .pointerInput(points) {
                                 detectHorizontalDragGestures { change, _ ->
                                     change.consume()
-                                    if (points.isEmpty()) return@detectHorizontalDragGestures
+                                    if (points.isEmpty() || size.width <= 0) return@detectHorizontalDragGestures
                                     val idx = ((change.position.x / size.width) * points.size)
                                         .toInt()
                                         .coerceIn(0, points.lastIndex)
@@ -362,7 +352,7 @@ fun InteractiveRevenueChartCard(
                                 }
                             }
                     ) {
-                        val maxVal = (points.maxOfOrNull { it.revenue } ?: 1.0).coerceAtLeast(1.0)
+                        val maxVal = (points.maxOfOrNull { if (it.revenue.isFinite()) it.revenue else 0.0 } ?: 1.0).coerceAtLeast(1.0)
                         val count = points.size.coerceAtLeast(1)
                         val slotW = size.width / count
                         val barW = (slotW * 0.56f).coerceIn(10.dp.toPx(), 42.dp.toPx())
@@ -383,8 +373,9 @@ fun InteractiveRevenueChartCard(
 
                         val centers = mutableListOf<Offset>()
                         points.forEachIndexed { idx, p ->
-                            val frac = ((p.revenue / maxVal).toFloat() * anim.value).coerceIn(0f, 1f)
-                            val barH = (frac * usableH).coerceAtLeast(if (p.revenue > 0) 4.dp.toPx() else 2.dp.toPx())
+                            val safeRev = if (p.revenue.isFinite()) p.revenue.coerceAtLeast(0.0) else 0.0
+                            val frac = ((safeRev / maxVal).toFloat() * anim.value).coerceIn(0f, 1f)
+                            val barH = (frac * usableH).coerceAtLeast(if (safeRev > 0) 4.dp.toPx() else 2.dp.toPx())
                             val x = idx * slotW + (slotW - barW) / 2f
                             val y = size.height - bottomPad - barH
                             val isSelected = idx == selectedIdx
@@ -451,7 +442,7 @@ fun InteractiveRevenueChartCard(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                             Text(
-                                "Window total: $currencyCode ${String.format(Locale.US, "%.2f", totalRevenue)}",
+                                "Window total: $currencyCode ${com.example.core.util.NexusFormatters.formatDecimal2(totalRevenue)}",
                                 style = TabularNumberStyle.merge(MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold)),
                                 color = MaterialTheme.colorScheme.onSurface
                             )

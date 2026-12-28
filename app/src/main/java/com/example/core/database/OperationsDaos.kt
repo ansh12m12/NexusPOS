@@ -17,6 +17,9 @@ interface BranchTransferDao {
     @Query("SELECT COUNT(*) FROM branch_transfers WHERE org_id = :orgId")
     suspend fun countByOrg(orgId: String): Int
 
+    @Query("SELECT transfer_no FROM branch_transfers WHERE org_id = :orgId AND transfer_no LIKE :prefix || '%'")
+    suspend fun getTransferNumbersWithPrefix(orgId: String, prefix: String): List<String>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insert(transfer: BranchTransferEntity)
 }

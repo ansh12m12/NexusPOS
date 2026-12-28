@@ -625,7 +625,7 @@ class DataIntegrityAuditTest {
                         customerBalance = 0.0,
                         canOverrideCreditLimit = true,
                         currencySymbol = "₹",
-                        onConfirm = { _, _, _, _ -> },
+                        onConfirm = { _, _, _, _, _ -> },
                         onDismiss = {}
                     )
                 }

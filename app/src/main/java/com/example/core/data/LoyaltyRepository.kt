@@ -10,6 +10,7 @@ import com.example.core.database.LoyaltyLedgerEntity
 import com.example.core.database.LoyaltyRewardEntity
 import com.example.core.database.LoyaltyTodaySummary
 import com.example.core.database.RetailCoreDatabase
+import com.example.core.domain.ValidationGuards
 import com.example.core.security.EmployeeRole
 import com.example.core.security.LoyaltyQrEngine
 import com.example.core.security.Permission
@@ -77,11 +78,18 @@ object LoyaltyTierCalculator {
         config: LoyaltyConfigEntity,
         multiplier: Double
     ): Int {
-        if (!config.enabled || eligibleSpend <= 0.0 || config.spendUnitAmount <= 0.0 || config.pointsPerUnit <= 0) {
+        if (
+            !config.enabled ||
+            !eligibleSpend.isFinite() || eligibleSpend <= 0.0 ||
+            !config.spendUnitAmount.isFinite() || config.spendUnitAmount <= 0.0 ||
+            config.pointsPerUnit <= 0
+        ) {
             return 0
         }
+        val safeMult = if (multiplier.isFinite()) multiplier.coerceAtLeast(1.0) else 1.0
         val base = floor(eligibleSpend / config.spendUnitAmount) * config.pointsPerUnit
-        return floor(base * multiplier.coerceAtLeast(1.0)).toInt().coerceAtLeast(0)
+        val total = floor(base * safeMult)
+        return if (!total.isFinite()) 0 else total.toInt().coerceAtLeast(0)
     }
 
     fun maxRedeemablePoints(
@@ -89,12 +97,19 @@ object LoyaltyTierCalculator {
         billAmount: Double,
         config: LoyaltyConfigEntity
     ): Int {
-        if (!config.enabled || availableBalance < config.minRedeemPoints || config.redeemValuePerPoint <= 0.0 || billAmount <= 0.0) {
+        if (
+            !config.enabled ||
+            availableBalance < config.minRedeemPoints ||
+            !config.redeemValuePerPoint.isFinite() || config.redeemValuePerPoint <= 0.0 ||
+            !billAmount.isFinite() || billAmount <= 0.0
+        ) {
             return 0
         }
-        val maxBillValue = billAmount * (config.maxRedeemPercentOfBill.coerceIn(0.0, 100.0) / 100.0)
-        val cappedByBill = floor(maxBillValue / config.redeemValuePerPoint).toInt()
-        return minOf(availableBalance, cappedByBill).coerceAtLeast(0)
+        val maxPct = if (config.maxRedeemPercentOfBill.isFinite()) config.maxRedeemPercentOfBill.coerceIn(0.0, 100.0) else 0.0
+        val maxBillValue = billAmount * (maxPct / 100.0)
+        val rawCap = floor(maxBillValue / config.redeemValuePerPoint)
+        if (!rawCap.isFinite()) return 0
+        return minOf(availableBalance, rawCap.toInt()).coerceAtLeast(0)
     }
 }
 
@@ -149,10 +164,10 @@ class LoyaltyRepository(private val db: RetailCoreDatabase) {
         updated: LoyaltyConfigEntity
     ): Result<LoyaltyConfigEntity> = runGuarded {
         requirePermission(actor.role, Permission.MANAGE_SETTINGS)
-        require(updated.spendUnitAmount > 0.0) { "Spend threshold must be greater than zero." }
+        ValidationGuards.requireFinitePositive(updated.spendUnitAmount, "Spend threshold")
         require(updated.pointsPerUnit >= 0) { "Points per unit cannot be negative." }
-        require(updated.redeemValuePerPoint > 0.0) { "Point value must be greater than zero." }
-        require(updated.maxRedeemPercentOfBill in 1.0..100.0) { "Max redemption % must be between 1 and 100." }
+        ValidationGuards.requireFinitePositive(updated.redeemValuePerPoint, "Point value")
+        ValidationGuards.requireFiniteInRange(updated.maxRedeemPercentOfBill, 1.0, 100.0, "Max redemption %")
         require(updated.silverMinPoints <= updated.goldMinPoints && updated.goldMinPoints <= updated.platinumMinPoints) {
             "Tier thresholds must ascend: Silver ≤ Gold ≤ Platinum."
         }
@@ -176,6 +191,7 @@ class LoyaltyRepository(private val db: RetailCoreDatabase) {
         reason: String = "Card issued"
     ): Result<LoyaltyCardEntity> = runGuarded {
         requirePermission(actor.role, Permission.QR_SCAN_AND_EARN)
+        ValidationGuards.requireSameOrg(customer.orgId, orgId, "Customer")
         val config = ensureConfig(orgId)
         val now = System.currentTimeMillis()
         db.withTransaction {
@@ -184,7 +200,11 @@ class LoyaltyRepository(private val db: RetailCoreDatabase) {
                 db.loyaltyCardDao().updateStatus(prevActive.id, "REPLACED", now, reason.ifBlank { "Reissued new card" })
             }
             val nextVersion = db.loyaltyCardDao().getMaxVersionForCustomer(orgId, customer.id) + 1
-            val orgSeq = db.loyaltyCardDao().countByOrg(orgId) + 1
+            val cardSeqRegex = Regex("""^MEM-(\d+)-V\d+$""")
+            val maxSeq = db.loyaltyCardDao().getCardNumbersByOrg(orgId)
+                .mapNotNull { cardSeqRegex.matchEntire(it)?.groupValues?.get(1)?.toIntOrNull() }
+                .maxOrNull() ?: 0
+            val orgSeq = maxSeq + 1
             val tokenId = LoyaltyQrEngine.generateTokenId()
             val payload = LoyaltyQrEngine.signPayload(orgId, tokenId, config.hmacSecretB64)
             val cardNo = "MEM-${orgSeq.toString().padStart(5, '0')}-V$nextVersion"
@@ -220,6 +240,8 @@ class LoyaltyRepository(private val db: RetailCoreDatabase) {
     ): Result<Unit> = runGuarded {
         requirePermission(actor.role, Permission.LOYALTY_ADJUST)
         require(reason.trim().length >= 3) { "Enter a reason to revoke this card." }
+        val existing = db.loyaltyCardDao().getById(cardId) ?: error("Loyalty card not found.")
+        ValidationGuards.requireSameOrg(existing.orgId, orgId, "Loyalty card")
         val now = System.currentTimeMillis()
         db.loyaltyCardDao().updateStatus(cardId, "REVOKED", now, reason.trim())
         appendAudit(orgId, branchId, actor, "LOYALTY_CARD_REVOKED", "LOYALTY_CARD", cardId, "Revoked: ${reason.trim()}", now)
@@ -245,6 +267,9 @@ class LoyaltyRepository(private val db: RetailCoreDatabase) {
         }
         val customer = db.customerDao().getById(card.customerId)
             ?: return QrVerificationResult.Invalid("Linked customer account not found.")
+        if (customer.orgId != orgId) {
+            return QrVerificationResult.Invalid("Linked customer belongs to a different store.")
+        }
         val balance = db.loyaltyLedgerDao().getCustomerBalance(orgId, customer.id)
         val lifetime = db.loyaltyLedgerDao().getCustomerLifetimeEarned(orgId, customer.id)
         val tierInfo = LoyaltyTierCalculator.evaluate(lifetime, config)
@@ -268,6 +293,7 @@ class LoyaltyRepository(private val db: RetailCoreDatabase) {
         nowMs: Long = System.currentTimeMillis()
     ): Result<Int> = runGuarded {
         requirePermission(actor.role, Permission.QR_SCAN_AND_EARN)
+        ValidationGuards.requireFiniteNonNegative(billAmount, "Bill amount")
         val config = ensureConfig(orgId)
         if (!config.enabled) return@runGuarded 0
         db.withTransaction {
@@ -319,6 +345,7 @@ class LoyaltyRepository(private val db: RetailCoreDatabase) {
         nowMs: Long = System.currentTimeMillis()
     ): Result<Double> = runGuarded {
         requirePermission(actor.role, Permission.LOYALTY_REDEEM)
+        ValidationGuards.requireFinitePositive(billAmount, "Bill amount")
         val config = ensureConfig(orgId)
         require(config.enabled) { "Loyalty program is currently disabled." }
         require(pointsToRedeem > 0) { "Enter points to redeem." }
@@ -371,6 +398,7 @@ class LoyaltyRepository(private val db: RetailCoreDatabase) {
         returnedBillAmount: Double,
         nowMs: Long = System.currentTimeMillis()
     ): Result<Int> = runGuarded {
+        ValidationGuards.requireFiniteNonNegative(returnedBillAmount, "Returned bill amount")
         val config = ensureConfig(orgId)
         val lifetime = db.loyaltyLedgerDao().getCustomerLifetimeEarned(orgId, customerId)
         val tier = LoyaltyTierCalculator.evaluate(lifetime, config)
@@ -384,7 +412,7 @@ class LoyaltyRepository(private val db: RetailCoreDatabase) {
             db.loyaltyLedgerDao().append(
                 LoyaltyLedgerEntity(
                     id = "ll_${UUID.randomUUID().toString().replace("-", "").take(14)}",
-                    idempotencyKey = "lrev_${invoiceRef}_$nowMs",
+                    idempotencyKey = "lrev_${invoiceRef}_${nowMs}_${UUID.randomUUID().toString().take(8)}",
                     orgId = orgId,
                     branchId = branchId,
                     customerId = customerId,
@@ -413,6 +441,7 @@ class LoyaltyRepository(private val db: RetailCoreDatabase) {
         reason: String
     ): Result<Int> = runGuarded {
         requirePermission(actor.role, Permission.LOYALTY_ADJUST)
+        ValidationGuards.requireSameOrg(customer.orgId, orgId, "Customer")
         require(delta != 0) { "Adjustment cannot be zero." }
         require(reason.trim().length >= 3) { "Enter an audit reason for manual point adjustments." }
         val now = System.currentTimeMillis()
@@ -423,7 +452,7 @@ class LoyaltyRepository(private val db: RetailCoreDatabase) {
             db.loyaltyLedgerDao().append(
                 LoyaltyLedgerEntity(
                     id = "ll_${UUID.randomUUID().toString().replace("-", "").take(14)}",
-                    idempotencyKey = "ladj_${customer.id}_$now",
+                    idempotencyKey = "ladj_${customer.id}_${now}_${UUID.randomUUID().toString().take(8)}",
                     orgId = orgId,
                     branchId = branchId,
                     customerId = customer.id,
@@ -457,6 +486,7 @@ class LoyaltyRepository(private val db: RetailCoreDatabase) {
         requirePermission(actor.role, Permission.LOYALTY_ADJUST)
         require(title.trim().length >= 2) { "Reward title required." }
         require(pointsCost > 0) { "Points cost must be greater than zero." }
+        ValidationGuards.requireFiniteNonNegative(rewardValue, "Reward value")
         val now = System.currentTimeMillis()
         val reward = LoyaltyRewardEntity(
             id = existingId ?: "rew_${UUID.randomUUID().toString().replace("-", "").take(10)}",
@@ -548,7 +578,7 @@ class LoyaltyRepository(private val db: RetailCoreDatabase) {
         db.auditLogDao().append(
             AuditLogEntity(
                 id = "log_${UUID.randomUUID().toString().replace("-", "").take(16)}",
-                idempotencyKey = "${action}_${entityId}_$now",
+                idempotencyKey = ValidationGuards.uniqueAuditKey(action, entityId, now),
                 orgId = orgId,
                 branchId = branchId,
                 employeeId = actor.id,

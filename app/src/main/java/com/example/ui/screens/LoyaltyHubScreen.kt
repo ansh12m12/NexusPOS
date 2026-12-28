@@ -71,7 +71,7 @@ import com.example.core.security.RbacPolicy
 import com.example.ui.components.AccessRestrictedCard
 import com.example.ui.theme.TabularNumberStyle
 import com.example.ui.viewmodel.LoyaltyViewModel
-import java.text.SimpleDateFormat
+import com.example.core.util.NexusFormatters
 import java.util.Date
 import java.util.Locale
 
@@ -240,7 +240,7 @@ fun LoyaltyHubScreen(
                 }
 
                 1 -> {
-                    val fmt = remember { SimpleDateFormat("dd MMM, hh:mm a", Locale.getDefault()) }
+
                     if (ledger.isEmpty()) {
                         Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                             Text("No loyalty transactions recorded yet.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -266,7 +266,7 @@ fun LoyaltyHubScreen(
                                         Column(modifier = Modifier.weight(1f)) {
                                             Text("${e.customerName} · ${e.entryType.replace("_", " ")}", style = MaterialTheme.typography.labelLarge)
                                             Text(e.note, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                            Text("${e.employeeName} · ${fmt.format(Date(e.createdAtMs))}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                            Text("${e.employeeName} · ${NexusFormatters.formatDateTimeShort(e.createdAtMs)}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                         }
                                         Text(
                                             text = "${if (e.pointsDelta > 0) "+" else ""}${e.pointsDelta} pts",

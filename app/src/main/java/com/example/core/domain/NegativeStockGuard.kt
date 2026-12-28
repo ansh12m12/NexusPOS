@@ -55,9 +55,12 @@ object NegativeStockGuard {
         val grouped = demands.groupBy { it.productId to it.variantId }
         val shortfalls = mutableListOf<StockShortfall>()
         for ((key, items) in grouped) {
-            val totalRequested = WeightUnitHelper.round3(items.sumOf { it.requestedBaseQty.coerceAtLeast(0.0) })
+            val totalRequested = WeightUnitHelper.round3(
+                items.sumOf { if (it.requestedBaseQty.isFinite()) it.requestedBaseQty.coerceAtLeast(0.0) else 0.0 }
+            )
             val first = items.first()
-            val projected = WeightUnitHelper.round3(first.availableBaseQty - totalRequested)
+            val available = if (first.availableBaseQty.isFinite()) first.availableBaseQty else 0.0
+            val projected = WeightUnitHelper.round3(available - totalRequested)
             if (projected < -0.0005) {
                 shortfalls.add(
                     StockShortfall(
@@ -65,7 +68,7 @@ object NegativeStockGuard {
                         variantId = key.second,
                         displayName = first.displayName,
                         baseUnit = first.baseUnit,
-                        availableBaseQty = first.availableBaseQty,
+                        availableBaseQty = available,
                         requestedBaseQty = totalRequested,
                         projectedBalance = projected
                     )

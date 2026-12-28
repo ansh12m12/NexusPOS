@@ -21,6 +21,12 @@ interface CustomerDao {
     @Query("SELECT * FROM customers WHERE org_id = :orgId AND status = 'ACTIVE' ORDER BY name ASC")
     suspend fun getAllActive(orgId: String): List<CustomerEntity>
 
+    @Query("SELECT * FROM customers WHERE org_id = :orgId ORDER BY updated_at_ms ASC")
+    suspend fun getAllForSync(orgId: String): List<CustomerEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertFromSync(customer: CustomerEntity)
+
     @Query("SELECT * FROM customers WHERE id = :customerId LIMIT 1")
     suspend fun getById(customerId: String): CustomerEntity?
 
@@ -95,6 +101,15 @@ interface CreditLedgerDao {
 
     @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun append(entry: CreditLedgerEntity)
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertIgnore(entry: CreditLedgerEntity): Long
+
+    @Query("SELECT * FROM credit_ledger WHERE org_id = :orgId ORDER BY created_at_ms ASC")
+    suspend fun getAllForSync(orgId: String): List<CreditLedgerEntity>
+
+    @Query("SELECT EXISTS(SELECT 1 FROM credit_ledger WHERE id = :id OR idempotency_key = :key)")
+    suspend fun existsByIdOrKey(id: String, key: String): Boolean
 
     @Query("SELECT EXISTS(SELECT 1 FROM credit_ledger WHERE idempotency_key = :key)")
     suspend fun existsByIdempotencyKey(key: String): Boolean

@@ -33,7 +33,9 @@ import kotlinx.coroutines.launch
 
 class InventoryViewModel(
     private val repo: InventoryRepository,
-    val orgId: String
+    val orgId: String,
+    private val onProductSaved: ((String) -> Unit)? = null,
+    private val onStockAdjusted: ((String) -> Unit)? = null
 ) : ViewModel() {
 
     val products: StateFlow<List<ProductEntity>> = repo.observeProducts(orgId)
@@ -97,6 +99,7 @@ class InventoryViewModel(
             repo.saveProduct(orgId, branchId, actor, input)
                 .onSuccess {
                     _message.value = if (input.existingId == null) "Added '${it.name}'" else "Updated '${it.name}'"
+                    onProductSaved?.invoke(it.id)
                     onSaved()
                 }
                 .onFailure { _message.value = it.message ?: "Failed to save product" }
@@ -142,6 +145,7 @@ class InventoryViewModel(
                 .onSuccess { newBal ->
                     val label = if (variantName.isNotBlank()) "${product.name} ($variantName)" else product.name
                     _message.value = "Updated $label balance to ${WeightUnitHelper.formatQtyWithUnit(newBal, product.unit)}"
+                    onStockAdjusted?.invoke(product.id)
                     onDone()
                 }
                 .onFailure { err ->

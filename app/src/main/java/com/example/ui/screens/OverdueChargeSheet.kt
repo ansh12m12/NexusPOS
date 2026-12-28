@@ -357,4 +357,5 @@ fun BatchOverdueChargeSheet(
     }
 }
 
-private fun fmtFee(v: Double): String = String.format(Locale.getDefault(), "%.2f", v)
+private fun fmtFee(v: Double): String =
+    com.example.core.util.NexusFormatters.formatDecimal2(v)

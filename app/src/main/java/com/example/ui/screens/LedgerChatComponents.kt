@@ -79,11 +79,10 @@ import com.example.ui.components.NexusTextField
 import com.example.ui.theme.LocalNexusSemanticColors
 import com.example.ui.theme.MonoTabularStyle
 import com.example.ui.theme.TabularNumberStyle
+import com.example.core.util.NexusFormatters
 import kotlinx.coroutines.launch
 import java.io.File
-import java.text.SimpleDateFormat
 import java.util.Calendar
-import java.util.Date
 import java.util.Locale
 import kotlin.math.abs
 
@@ -104,34 +103,14 @@ sealed interface LedgerTimelineItem<out T> {
     ) : LedgerTimelineItem<T>
 }
 
-private val LEDGER_DATE_FMT: ThreadLocal<SimpleDateFormat> = ThreadLocal.withInitial {
-    SimpleDateFormat("dd MMM yyyy", Locale.getDefault())
-}
-
-private val LEDGER_TIME_FMT: ThreadLocal<SimpleDateFormat> = ThreadLocal.withInitial {
-    SimpleDateFormat("hh:mm a", Locale.getDefault())
-}
-
-private val LEDGER_CAL_NOW: ThreadLocal<Calendar> = ThreadLocal.withInitial { Calendar.getInstance() }
-private val LEDGER_CAL_ENTRY: ThreadLocal<Calendar> = ThreadLocal.withInitial { Calendar.getInstance() }
-
 /**
  * Formats a timestamp into a human-friendly chat date group header ("Today", "Yesterday", or "25 Dec 2026").
  */
-fun formatLedgerDateHeader(timeMs: Long, nowMs: Long = System.currentTimeMillis()): String {
-    val calNow = LEDGER_CAL_NOW.get()!!.apply { timeInMillis = nowMs }
-    val calEntry = LEDGER_CAL_ENTRY.get()!!.apply { timeInMillis = timeMs }
-    val sameYear = calNow.get(Calendar.YEAR) == calEntry.get(Calendar.YEAR)
-    val dayDiff = calNow.get(Calendar.DAY_OF_YEAR) - calEntry.get(Calendar.DAY_OF_YEAR)
-    return when {
-        sameYear && dayDiff == 0 -> "Today"
-        sameYear && dayDiff == 1 -> "Yesterday"
-        else -> LEDGER_DATE_FMT.get()!!.format(Date(timeMs))
-    }
-}
+fun formatLedgerDateHeader(timeMs: Long, nowMs: Long = System.currentTimeMillis()): String =
+    NexusFormatters.formatDateHeader(timeMs, nowMs)
 
 fun formatLedgerTimeOnly(timeMs: Long): String =
-    LEDGER_TIME_FMT.get()!!.format(Date(timeMs))
+    NexusFormatters.formatTimeOnly(timeMs)
 
 @Composable
 fun LedgerChatDateChip(label: String, modifier: Modifier = Modifier) {
@@ -495,8 +474,6 @@ fun ManualLedgerEntryDialog(
     var attaching by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
 
-    val dateTimeFmt = remember { SimpleDateFormat("dd MMM yyyy, hh:mm a", Locale.getDefault()) }
-
     val attachmentPicker = rememberLauncherForActivityResult(
         ActivityResultContracts.PickVisualMedia()
     ) { uri ->
@@ -666,6 +643,37 @@ fun ManualLedgerEntryDialog(
                     modifier = Modifier.fillMaxWidth()
                 )
 
+                if (!isDebit && currentBalance > 0.01) {
+                    val halfBalance = ((currentBalance / 2.0) * 100.0).toLong() / 100.0
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        FilterChip(
+                            selected = amountText == NexusFormatters.formatDecimal2(currentBalance),
+                            onClick = {
+                                amountText = NexusFormatters.formatDecimal2(currentBalance)
+                                error = null
+                            },
+                            label = { Text("Full Due (${fmtLedgerMoney(currencySymbol, currentBalance)})") },
+                            modifier = Modifier.testTag("manual_entry_full_due_chip")
+                        )
+                        if (halfBalance > 1.0) {
+                            FilterChip(
+                                selected = amountText == NexusFormatters.formatDecimal2(halfBalance),
+                                onClick = {
+                                    amountText = NexusFormatters.formatDecimal2(halfBalance)
+                                    error = null
+                                },
+                                label = { Text("Half (${fmtLedgerMoney(currencySymbol, halfBalance)})") },
+                                modifier = Modifier.testTag("manual_entry_half_due_chip")
+                            )
+                        }
+                    }
+                }
+
                 // Payment Mode chips
                 Row(
                     modifier = Modifier
@@ -733,7 +741,7 @@ fun ManualLedgerEntryDialog(
                         ) {
                             Icon(Icons.Rounded.CalendarToday, contentDescription = null, modifier = Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary)
                             Text(
-                                text = dateTimeFmt.format(Date(entryTimestampMs)),
+                                text = NexusFormatters.formatDateTimeFull(entryTimestampMs),
                                 style = MaterialTheme.typography.labelLarge.merge(TabularNumberStyle),
                                 color = MaterialTheme.colorScheme.onSurface
                             )
@@ -956,7 +964,6 @@ fun SupplierPoBillDialog(
     onDismiss: () -> Unit
 ) {
     val semantics = LocalNexusSemanticColors.current
-    val fmt = remember { SimpleDateFormat("dd MMM yyyy, hh:mm a", Locale.getDefault()) }
 
     Dialog(onDismissRequest = onDismiss) {
         Surface(
@@ -987,7 +994,7 @@ fun SupplierPoBillDialog(
                             color = semantics.paperInk
                         )
                         Text(
-                            text = "${po.supplierName} · ${fmt.format(Date(po.createdAtMs))}",
+                            text = "${po.supplierName} · ${NexusFormatters.formatDateTimeFull(po.createdAtMs)}",
                             style = MaterialTheme.typography.bodySmall,
                             color = semantics.paperMuted
                         )
@@ -1071,4 +1078,4 @@ fun SupplierPoBillDialog(
 }
 
 fun fmtLedgerMoney(symbol: String, value: Double): String =
-    "$symbol${String.format(Locale.getDefault(), "%,.2f", value)}"
+    com.example.core.util.NexusFormatters.formatMoneyGrouped(symbol, value)

@@ -23,7 +23,11 @@ object SoundFeedback {
                 tone.startTone(ToneGenerator.TONE_PROP_BEEP, 90)
             } finally {
                 // Allow brief tone playback before releasing native handle.
-                Thread.sleep(110L)
+                try {
+                    Thread.sleep(110L)
+                } catch (_: InterruptedException) {
+                    Thread.currentThread().interrupt()
+                }
                 tone.release()
             }
         }

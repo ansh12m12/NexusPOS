@@ -841,6 +841,37 @@ val RetailCoreShapes = Shapes(
     extraLarge = RoundedCornerShape(24.dp)
 )
 
+/** Unified corner radius tokens for the NexusPOS design system. */
+object NexusRadius {
+    val xs = 8.dp
+    val sm = 12.dp
+    val md = 16.dp
+    val lg = 20.dp
+    val xl = 24.dp
+    val dock = 28.dp
+    val pill = 50.dp
+}
+
+/** Unified spacing scale tokens (4.dp grid) for consistent rhythm across screens. */
+object NexusSpacing {
+    val xxs = 4.dp
+    val xs = 8.dp
+    val sm = 12.dp
+    val md = 16.dp
+    val lg = 20.dp
+    val xl = 24.dp
+    val xxl = 32.dp
+}
+
+/** Unified subtle elevation tokens tuned for crisp performance on mid/low-tier POS hardware. */
+object NexusElevation {
+    val flat = 0.dp
+    val card = 1.dp
+    val raised = 3.dp
+    val overlay = 8.dp
+    val dock = 10.dp
+}
+
 fun colorSchemeFor(
     darkTheme: Boolean,
     palette: ThemePalette,

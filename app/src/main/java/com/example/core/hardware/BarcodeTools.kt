@@ -54,6 +54,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.example.core.diagnostics.AppErrorLogger
 import com.google.mlkit.vision.barcode.BarcodeScanning
 import com.google.mlkit.vision.common.InputImage
 import com.google.zxing.BarcodeFormat
@@ -63,7 +64,7 @@ import java.util.concurrent.Executors
 object BarcodeGenerator {
     fun generateCode128(content: String, width: Int = 600, height: Int = 180): Bitmap? {
         val clean = content.trim()
-        if (clean.isEmpty()) return null
+        if (clean.isEmpty() || width <= 0 || height <= 0) return null
         return try {
             val matrix = MultiFormatWriter().encode(clean, BarcodeFormat.CODE_128, width, height)
             val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
@@ -73,7 +74,8 @@ object BarcodeGenerator {
                 }
             }
             bitmap
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            AppErrorLogger.logWarning("BARCODE", "Failed to encode Code128 barcode", "BarcodeGenerator", e)
             null
         }
     }
@@ -217,8 +219,12 @@ fun BarcodeScannerDialog(
                                                     val value = barcodes.firstOrNull()?.rawValue
                                                     if (!value.isNullOrBlank() && !emitted) {
                                                         emitted = true
-                                                        if (beepEnabled) {
-                                                            executor.execute { SoundFeedback.playScanBeep(true) }
+                                                        if (beepEnabled && !executor.isShutdown) {
+                                                            try {
+                                                                executor.execute { SoundFeedback.playScanBeep(true) }
+                                                            } catch (_: java.util.concurrent.RejectedExecutionException) {
+                                                                // Dialog disposed before beep could be scheduled.
+                                                            }
                                                         }
                                                         onResult(value)
                                                     }

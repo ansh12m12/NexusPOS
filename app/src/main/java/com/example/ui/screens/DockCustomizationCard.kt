@@ -140,6 +140,7 @@ fun DockCustomizationCard(
                             color = if (isFirst) semantics.dockActivePill else Color.Transparent,
                             shape = RoundedCornerShape(20.dp),
                             shadowElevation = if (isFirst) 2.dp else 0.dp,
+                            border = if (isFirst) BorderStroke(0.75.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)) else null,
                             modifier = Modifier
                                 .height(42.dp)
                                 .weight(if (isFirst) 1.5f else 1f)

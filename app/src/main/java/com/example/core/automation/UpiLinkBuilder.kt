@@ -29,9 +29,9 @@ object UpiLinkBuilder {
         note: String = ""
     ): String {
         val cleanVpa = vpa.trim()
-        if (!isValidVpa(cleanVpa) || amount <= 0.0) return ""
+        if (!isValidVpa(cleanVpa) || !amount.isFinite() || amount <= 0.0) return ""
         val cleanName = payeeName.trim().ifBlank { "Store" }.take(60)
-        val formattedAmt = String.format(Locale.US, "%.2f", amount)
+        val formattedAmt = com.example.core.util.NexusFormatters.formatDecimal2(amount)
         val cleanCu = currencyCode.trim().uppercase(Locale.US).ifBlank { "INR" }
         val cleanNote = note.trim().take(50)
 

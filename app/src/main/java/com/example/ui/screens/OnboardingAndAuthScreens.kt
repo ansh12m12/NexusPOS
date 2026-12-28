@@ -460,405 +460,139 @@ fun AuthScreen(
         }
     }
 
+    val triggerGoogleSignIn = {
+        errorMessage = null
+        authDiagnostic = null
+        shaCopied = false
+        isLoading = true
+        onGoogleSignInClicked(
+            context = context,
+            credentialManager = credentialManager,
+            onAuthSuccess = {
+                isLoading = false
+                onAuthSuccess()
+            },
+            onAuthError = { msg ->
+                isLoading = false
+                errorMessage = msg
+            },
+            scope = scope,
+            onAuthCancelled = { hint ->
+                isLoading = false
+                if (!hint.isNullOrBlank()) {
+                    errorMessage = hint
+                }
+            },
+            onAuthDiagnostic = { diag ->
+                isLoading = false
+                authDiagnostic = diag
+            }
+        )
+    }
+
     Box(modifier = Modifier.fillMaxSize()) {
-        CeramicAmbientBackdrop(accentAlpha = 0.28f)
-        Box(
+        CeramicAmbientBackdrop(accentAlpha = 0.22f)
+        androidx.compose.foundation.layout.BoxWithConstraints(
             modifier = Modifier
                 .fillMaxSize()
                 .systemBarsPadding(),
             contentAlignment = Alignment.Center
         ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .widthIn(max = 480.dp)
-                    .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 20.dp, vertical = 18.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(18.dp)
-            ) {
-                // Top brand wordmark + Offline status badge
+            val isWide = maxWidth >= 760.dp
+            if (isWide) {
                 Row(
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .staggeredEntrance(0, reducedMotion),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+                        .fillMaxSize()
+                        .widthIn(max = 980.dp)
+                        .padding(horizontal = 40.dp, vertical = 28.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(48.dp)
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        NexusBrandMark(
-                            size = 38.dp,
-                            cornerRadius = 12.dp,
-                            shadowElevation = 3.dp
-                        )
-                        Text(
-                            text = stringResource(R.string.app_name),
-                            style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
-                            color = MaterialTheme.colorScheme.onBackground
-                        )
-                    }
-                    Surface(
-                        shape = RoundedCornerShape(50),
-                        color = semantics.successContainer,
-                        border = BorderStroke(1.dp, semantics.success.copy(alpha = 0.25f))
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(5.dp)
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(7.dp)
-                                    .clip(CircleShape)
-                                    .background(semantics.success)
-                            )
-                            Text(
-                                text = "Offline-First",
-                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                                color = semantics.onSuccessContainer
-                            )
-                        }
-                    }
+                    AuthBrandPanel(
+                        centered = false,
+                        showCapabilities = true,
+                        modifier = Modifier
+                            .weight(1f)
+                            .staggeredEntrance(0, reducedMotion)
+                    )
+                    AuthSignInCard(
+                        isLoading = isLoading,
+                        errorMessage = errorMessage,
+                        authDiagnostic = authDiagnostic,
+                        shaCopied = shaCopied,
+                        errorShakeX = errorShake.value,
+                        onCopySha1 = { sha1 ->
+                            val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                            cm?.setPrimaryClip(ClipData.newPlainText("NexusPOS SHA-1", sha1))
+                            shaCopied = true
+                        },
+                        onGoogleClick = triggerGoogleSignIn,
+                        onLocalOnlyClick = onContinueLocalOnly,
+                        modifier = Modifier
+                            .widthIn(max = 420.dp)
+                            .weight(1f)
+                            .staggeredEntrance(1, reducedMotion)
+                    )
                 }
-
-                // Editorial ceramic hero card
-                Surface(
-                    shape = RoundedCornerShape(28.dp),
-                    color = semantics.cardElevated,
-                    shadowElevation = 10.dp,
-                    border = BorderStroke(1.dp, semantics.borderSubtle),
+            } else {
+                Column(
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .staggeredEntrance(1, reducedMotion)
+                        .fillMaxSize()
+                        .widthIn(max = 440.dp)
+                        .verticalScroll(rememberScrollState())
+                        .padding(horizontal = 24.dp, vertical = 24.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Box {
-                        AsyncBrandedArtwork(
-                            drawableRes = R.drawable.img_auth_hero_1798258369950,
-                            contentDescription = "Modern retail checkout counter",
-                            aspectRatio = 16f / 10f,
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(68.dp)
-                                .align(Alignment.BottomCenter)
-                                .background(
-                                    Brush.verticalGradient(
-                                        listOf(Color.Transparent, Color.Black.copy(alpha = 0.4f))
-                                    )
-                                )
-                        )
-                        Surface(
-                            shape = RoundedCornerShape(50),
-                            color = semantics.cardElevated.copy(alpha = 0.94f),
-                            modifier = Modifier
-                                .align(Alignment.BottomStart)
-                                .padding(12.dp)
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.VerifiedUser,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(14.dp)
-                                )
-                                Text(
-                                    text = "Retail · Cafe · Wholesale",
-                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
-                            }
-                        }
-                    }
-                }
-
-                // Elevated Ceramic Login Action Card
-                Surface(
-                    shape = RoundedCornerShape(28.dp),
-                    color = semantics.cardElevated,
-                    shadowElevation = 6.dp,
-                    border = BorderStroke(1.dp, semantics.borderSubtle),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .staggeredEntrance(2, reducedMotion)
-                ) {
+                    Spacer(Modifier.height(12.dp))
                     Column(
-                        modifier = Modifier.padding(22.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(14.dp)
+                        verticalArrangement = Arrangement.spacedBy(28.dp),
+                        modifier = Modifier.fillMaxWidth()
                     ) {
-                        Column(
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            Text(
-                                text = stringResource(R.string.auth_title),
-                                style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold),
-                                color = MaterialTheme.colorScheme.onSurface,
-                                textAlign = TextAlign.Center
-                            )
-                            Text(
-                                text = stringResource(R.string.auth_subtitle),
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                textAlign = TextAlign.Center
-                            )
-                        }
-
-                        AnimatedVisibility(visible = authDiagnostic != null || errorMessage != null) {
-                            val diag = authDiagnostic
-                            val isMismatch = diag?.isConfigMismatch == true
-                            val containerColor = if (isMismatch) semantics.warningContainer else MaterialTheme.colorScheme.errorContainer
-                            val contentColor = if (isMismatch) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onErrorContainer
-                            val borderColor = if (isMismatch) semantics.warning.copy(alpha = 0.45f) else MaterialTheme.colorScheme.error.copy(alpha = 0.35f)
-                            Surface(
-                                shape = RoundedCornerShape(16.dp),
-                                color = containerColor,
-                                border = BorderStroke(1.dp, borderColor),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .offset { IntOffset(errorShake.value.roundToInt(), 0) }
-                                    .testTag("auth_diagnostic_banner")
-                            ) {
-                                Column(
-                                    modifier = Modifier.padding(12.dp),
-                                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    Row(
-                                        verticalAlignment = Alignment.Top,
-                                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.ErrorOutline,
-                                            contentDescription = null,
-                                            tint = contentColor,
-                                            modifier = Modifier.size(18.dp).padding(top = 2.dp)
-                                        )
-                                        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                                            Text(
-                                                text = diag?.title ?: stringResource(R.string.auth_error_prefix),
-                                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                                                color = contentColor
-                                            )
-                                            Text(
-                                                text = diag?.message ?: errorMessage.orEmpty(),
-                                                style = MaterialTheme.typography.bodySmall,
-                                                color = contentColor
-                                            )
-                                        }
-                                    }
-                                    if (diag != null && diag.sha1.isNotBlank() && diag.sha1 != "unknown") {
-                                        Surface(
-                                            shape = RoundedCornerShape(10.dp),
-                                            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.8f),
-                                            border = BorderStroke(1.dp, semantics.borderSubtle),
-                                            modifier = Modifier.fillMaxWidth()
-                                        ) {
-                                            Column(
-                                                modifier = Modifier.padding(10.dp),
-                                                verticalArrangement = Arrangement.spacedBy(4.dp)
-                                            ) {
-                                                Text(
-                                                    text = "SHA-1 (${diag.packageName})",
-                                                    style = MaterialTheme.typography.labelSmall,
-                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                                )
-                                                Text(
-                                                    text = diag.sha1,
-                                                    style = MaterialTheme.typography.bodySmall.merge(MonoTabularStyle),
-                                                    color = MaterialTheme.colorScheme.onSurface
-                                                )
-                                                TextButton(
-                                                    onClick = {
-                                                        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                                                        cm?.setPrimaryClip(ClipData.newPlainText("NexusPOS SHA-1", diag.sha1))
-                                                        shaCopied = true
-                                                    },
-                                                    modifier = Modifier.testTag("auth_copy_sha1_button")
-                                                ) {
-                                                    Icon(
-                                                        imageVector = if (shaCopied) Icons.Rounded.Check else Icons.Rounded.ContentCopy,
-                                                        contentDescription = "Copy SHA-1 fingerprint",
-                                                        modifier = Modifier.size(16.dp)
-                                                    )
-                                                    Spacer(Modifier.width(6.dp))
-                                                    Text(if (shaCopied) "SHA-1 Copied" else "Copy SHA-1")
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-
-                        Spacer(Modifier.height(2.dp))
-
-                        Button(
-                            onClick = {
-                                errorMessage = null
-                                authDiagnostic = null
-                                shaCopied = false
-                                isLoading = true
-                                onGoogleSignInClicked(
-                                    context = context,
-                                    credentialManager = credentialManager,
-                                    onAuthSuccess = {
-                                        isLoading = false
-                                        onAuthSuccess()
-                                    },
-                                    onAuthError = { msg ->
-                                        isLoading = false
-                                        errorMessage = msg
-                                    },
-                                    scope = scope,
-                                    onAuthCancelled = { hint ->
-                                        isLoading = false
-                                        if (!hint.isNullOrBlank()) {
-                                            errorMessage = hint
-                                        }
-                                    },
-                                    onAuthDiagnostic = { diag ->
-                                        isLoading = false
-                                        authDiagnostic = diag
-                                    }
-                                )
+                        AuthBrandPanel(
+                            centered = true,
+                            showCapabilities = false,
+                            modifier = Modifier.staggeredEntrance(0, reducedMotion)
+                        )
+                        AuthSignInCard(
+                            isLoading = isLoading,
+                            errorMessage = errorMessage,
+                            authDiagnostic = authDiagnostic,
+                            shaCopied = shaCopied,
+                            errorShakeX = errorShake.value,
+                            onCopySha1 = { sha1 ->
+                                val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                                cm?.setPrimaryClip(ClipData.newPlainText("NexusPOS SHA-1", sha1))
+                                shaCopied = true
                             },
-                            enabled = !isLoading,
-                            shape = RoundedCornerShape(16.dp),
-                            elevation = ButtonDefaults.buttonElevation(defaultElevation = 2.dp),
+                            onGoogleClick = triggerGoogleSignIn,
+                            onLocalOnlyClick = onContinueLocalOnly,
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(56.dp)
-                                .testTag("google_sign_in_button")
-                        ) {
-                            if (isLoading) {
-                                CircularProgressIndicator(
-                                    color = MaterialTheme.colorScheme.onPrimary,
-                                    strokeWidth = 2.dp,
-                                    modifier = Modifier.size(22.dp)
-                                )
-                                Spacer(Modifier.width(10.dp))
-                                Text(
-                                    text = "Signing in…",
-                                    style = MaterialTheme.typography.labelLarge
-                                )
-                            } else {
-                                Surface(
-                                    shape = CircleShape,
-                                    color = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.2f),
-                                    modifier = Modifier.size(28.dp)
-                                ) {
-                                    Box(contentAlignment = Alignment.Center) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.AccountCircle,
-                                            contentDescription = null,
-                                            tint = MaterialTheme.colorScheme.onPrimary,
-                                            modifier = Modifier.size(20.dp)
-                                        )
-                                    }
-                                }
-                                Spacer(Modifier.width(10.dp))
-                                Text(
-                                    text = stringResource(R.string.auth_google_button),
-                                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                        }
-
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            HorizontalDivider(
-                                modifier = Modifier.weight(1f),
-                                color = semantics.borderSubtle
-                            )
-                            Text(
-                                text = "OR",
-                                style = MaterialTheme.typography.labelSmall.copy(
-                                    fontWeight = FontWeight.SemiBold,
-                                    letterSpacing = 1.sp
-                                ),
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            HorizontalDivider(
-                                modifier = Modifier.weight(1f),
-                                color = semantics.borderSubtle
-                            )
-                        }
-
-                        OutlinedButton(
-                            onClick = onContinueLocalOnly,
-                            enabled = !isLoading,
-                            shape = RoundedCornerShape(16.dp),
-                            border = BorderStroke(1.dp, semantics.borderSubtle),
-                            colors = ButtonDefaults.outlinedButtonColors(
-                                containerColor = semantics.inputResting
-                            ),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(54.dp)
-                                .testTag("continue_local_only_button")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Storage,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(19.dp)
-                            )
-                            Spacer(Modifier.width(10.dp))
-                            Text(
-                                text = stringResource(R.string.auth_local_only_button),
-                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
-                                color = MaterialTheme.colorScheme.onSurface,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-
+                                .staggeredEntrance(1, reducedMotion)
+                        )
+                    }
+                    Row(
+                        modifier = Modifier
+                            .padding(top = 24.dp)
+                            .staggeredEntrance(2, reducedMotion),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Lock,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(13.dp)
+                        )
                         Text(
-                            text = stringResource(R.string.auth_local_only_note),
-                            style = MaterialTheme.typography.bodySmall,
+                            text = stringResource(R.string.auth_offline_note),
+                            style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             textAlign = TextAlign.Center
                         )
                     }
-                }
-
-                // 3-column Trust Pillar Strip
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .staggeredEntrance(3, reducedMotion),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    AuthTrustBadge(
-                        icon = Icons.Rounded.CloudOff,
-                        label = "Offline Ready",
-                        modifier = Modifier.weight(1f)
-                    )
-                    AuthTrustBadge(
-                        icon = Icons.Rounded.Lock,
-                        label = "PBKDF2 PIN",
-                        modifier = Modifier.weight(1f)
-                    )
-                    AuthTrustBadge(
-                        icon = Icons.Rounded.Sync,
-                        label = "Cloud Sync",
-                        modifier = Modifier.weight(1f)
-                    )
                 }
             }
         }
@@ -866,37 +600,413 @@ fun AuthScreen(
 }
 
 @Composable
-private fun AuthTrustBadge(
+private fun AuthBrandPanel(
+    centered: Boolean,
+    showCapabilities: Boolean,
+    modifier: Modifier = Modifier
+) {
+    val align = if (centered) Alignment.CenterHorizontally else Alignment.Start
+    val textAlign = if (centered) TextAlign.Center else TextAlign.Start
+    val semantics = LocalNexusSemanticColors.current
+
+    Column(
+        horizontalAlignment = align,
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+        modifier = modifier
+    ) {
+        NexusBrandMark(
+            size = if (showCapabilities) 60.dp else 56.dp,
+            cornerRadius = 16.dp,
+            border = BorderStroke(1.dp, semantics.borderSubtle),
+            shadowElevation = 4.dp
+        )
+        Column(
+            horizontalAlignment = align,
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Text(
+                text = stringResource(R.string.app_name),
+                style = MaterialTheme.typography.headlineLarge.copy(
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = (-0.5).sp
+                ),
+                color = MaterialTheme.colorScheme.onBackground,
+                textAlign = textAlign
+            )
+            Text(
+                text = stringResource(R.string.tagline),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = textAlign
+            )
+        }
+        if (showCapabilities) {
+            Spacer(Modifier.height(10.dp))
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                AuthCapabilityRow(
+                    icon = Icons.Rounded.CloudOff,
+                    title = "Fast Offline Billing",
+                    subtitle = "Ring up sales and print receipts even without internet."
+                )
+                AuthCapabilityRow(
+                    icon = Icons.Rounded.Sync,
+                    title = "Seamless Cloud Backup",
+                    subtitle = "Sync stores, inventory, and credit ledgers securely."
+                )
+                AuthCapabilityRow(
+                    icon = Icons.Rounded.Shield,
+                    title = "Role-Based Staff Access",
+                    subtitle = "Switch cashiers in seconds with private counter PINs."
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun AuthCapabilityRow(
     icon: ImageVector,
-    label: String,
+    title: String,
+    subtitle: String
+) {
+    Row(
+        verticalAlignment = Alignment.Top,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Surface(
+            shape = RoundedCornerShape(10.dp),
+            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f),
+            modifier = Modifier.size(34.dp)
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+        }
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                color = MaterialTheme.colorScheme.onBackground
+            )
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
+}
+
+@Composable
+private fun AuthSignInCard(
+    isLoading: Boolean,
+    errorMessage: String?,
+    authDiagnostic: AuthDiagnostic?,
+    shaCopied: Boolean,
+    errorShakeX: Float,
+    onCopySha1: (String) -> Unit,
+    onGoogleClick: () -> Unit,
+    onLocalOnlyClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val semantics = LocalNexusSemanticColors.current
+
     Surface(
-        shape = RoundedCornerShape(16.dp),
-        color = semantics.inputResting,
-        border = BorderStroke(1.dp, semantics.borderSubtle.copy(alpha = 0.65f)),
+        shape = RoundedCornerShape(com.example.ui.theme.NexusRadius.xl),
+        color = semantics.cardElevated,
+        shadowElevation = com.example.ui.theme.NexusElevation.raised,
+        border = BorderStroke(1.dp, semantics.borderSubtle),
         modifier = modifier
     ) {
         Column(
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 10.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(5.dp)
+            modifier = Modifier.padding(24.dp),
+            verticalArrangement = Arrangement.spacedBy(18.dp)
         ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(18.dp)
-            )
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                textAlign = TextAlign.Center
-            )
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(
+                    text = stringResource(R.string.auth_title),
+                    style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Text(
+                    text = stringResource(R.string.auth_subtitle),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+
+            AnimatedVisibility(visible = authDiagnostic != null || errorMessage != null) {
+                val diag = authDiagnostic
+                val isMismatch = diag?.isConfigMismatch == true
+                val containerColor = if (isMismatch) semantics.warningContainer else MaterialTheme.colorScheme.errorContainer
+                val contentColor = if (isMismatch) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onErrorContainer
+                val borderColor = if (isMismatch) semantics.warning.copy(alpha = 0.45f) else MaterialTheme.colorScheme.error.copy(alpha = 0.35f)
+                Surface(
+                    shape = RoundedCornerShape(com.example.ui.theme.NexusRadius.sm),
+                    color = containerColor,
+                    border = BorderStroke(1.dp, borderColor),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .offset { IntOffset(errorShakeX.roundToInt(), 0) }
+                        .testTag("auth_diagnostic_banner")
+                ) {
+                    Column(
+                        modifier = Modifier.padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.Top,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.ErrorOutline,
+                                contentDescription = null,
+                                tint = contentColor,
+                                modifier = Modifier.size(18.dp).padding(top = 2.dp)
+                            )
+                            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                Text(
+                                    text = diag?.title ?: stringResource(R.string.auth_error_prefix),
+                                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                    color = contentColor
+                                )
+                                Text(
+                                    text = diag?.message ?: errorMessage.orEmpty(),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = contentColor
+                                )
+                            }
+                        }
+                        if (diag != null && diag.sha1.isNotBlank() && diag.sha1 != "unknown") {
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.85f),
+                                border = BorderStroke(1.dp, semantics.borderSubtle),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(10.dp),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Text(
+                                        text = "SHA-1 (${diag.packageName})",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    Text(
+                                        text = diag.sha1,
+                                        style = MaterialTheme.typography.bodySmall.merge(MonoTabularStyle),
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                    TextButton(
+                                        onClick = { onCopySha1(diag.sha1) },
+                                        modifier = Modifier.testTag("auth_copy_sha1_button")
+                                    ) {
+                                        Icon(
+                                            imageVector = if (shaCopied) Icons.Rounded.Check else Icons.Rounded.ContentCopy,
+                                            contentDescription = "Copy SHA-1 fingerprint",
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                        Spacer(Modifier.width(6.dp))
+                                        Text(if (shaCopied) "SHA-1 Copied" else "Copy SHA-1")
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Authentic high-contrast Google Sign-In control
+            Surface(
+                onClick = onGoogleClick,
+                enabled = !isLoading,
+                shape = RoundedCornerShape(com.example.ui.theme.NexusRadius.sm),
+                color = MaterialTheme.colorScheme.surface,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.7f)),
+                shadowElevation = 1.dp,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(54.dp)
+                    .testTag("google_sign_in_button")
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center,
+                    modifier = Modifier.padding(horizontal = 16.dp)
+                ) {
+                    if (isLoading) {
+                        CircularProgressIndicator(
+                            color = MaterialTheme.colorScheme.primary,
+                            strokeWidth = 2.dp,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Spacer(Modifier.width(12.dp))
+                        Text(
+                            text = "Signing in…",
+                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                    } else {
+                        GoogleGLogo(modifier = Modifier.size(20.dp))
+                        Spacer(Modifier.width(12.dp))
+                        Text(
+                            text = stringResource(R.string.auth_google_button),
+                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                HorizontalDivider(
+                    modifier = Modifier.weight(1f),
+                    color = semantics.borderSubtle
+                )
+                Text(
+                    text = "or",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                HorizontalDivider(
+                    modifier = Modifier.weight(1f),
+                    color = semantics.borderSubtle
+                )
+            }
+
+            // Intentional Local / Offline Terminal option card
+            Surface(
+                onClick = onLocalOnlyClick,
+                enabled = !isLoading,
+                shape = RoundedCornerShape(com.example.ui.theme.NexusRadius.sm),
+                color = semantics.inputResting,
+                border = BorderStroke(1.dp, semantics.borderSubtle),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .defaultMinSize(minHeight = 60.dp)
+                    .testTag("continue_local_only_button")
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f),
+                        modifier = Modifier.size(36.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Rounded.Storefront,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(19.dp)
+                            )
+                        }
+                    }
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(1.dp)
+                    ) {
+                        Text(
+                            text = stringResource(R.string.auth_local_only_button),
+                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = stringResource(R.string.auth_local_only_note),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+            }
         }
+    }
+}
+
+/**
+ * Crisp 4-color Google "G" vector drawn in Compose Canvas for the official sign-in button.
+ */
+@Composable
+private fun GoogleGLogo(modifier: Modifier = Modifier) {
+    Canvas(modifier = modifier) {
+        val strokeWidth = size.minDimension * 0.19f
+        val inset = strokeWidth / 2f
+        val arcSize = androidx.compose.ui.geometry.Size(
+            width = size.width - strokeWidth,
+            height = size.height - strokeWidth
+        )
+        val topLeft = Offset(inset, inset)
+        val style = Stroke(width = strokeWidth, cap = androidx.compose.ui.graphics.StrokeCap.Butt)
+
+        // Official Google Identity four-color mark (0° = 3 o'clock, clockwise)
+        drawArc(
+            color = Color(0xFF4285F4),
+            startAngle = -6f,
+            sweepAngle = 53f,
+            useCenter = false,
+            topLeft = topLeft,
+            size = arcSize,
+            style = style
+        )
+        drawArc(
+            color = Color(0xFF34A853),
+            startAngle = 45f,
+            sweepAngle = 100f,
+            useCenter = false,
+            topLeft = topLeft,
+            size = arcSize,
+            style = style
+        )
+        drawArc(
+            color = Color(0xFFFBBC05),
+            startAngle = 143f,
+            sweepAngle = 72f,
+            useCenter = false,
+            topLeft = topLeft,
+            size = arcSize,
+            style = style
+        )
+        drawArc(
+            color = Color(0xFFEA4335),
+            startAngle = 213f,
+            sweepAngle = 112f,
+            useCenter = false,
+            topLeft = topLeft,
+            size = arcSize,
+            style = style
+        )
+        // Crossbar
+        drawRect(
+            color = Color(0xFF4285F4),
+            topLeft = Offset(size.width * 0.50f, size.height * 0.50f - strokeWidth / 2f),
+            size = androidx.compose.ui.geometry.Size(size.width * 0.48f, strokeWidth)
+        )
     }
 }

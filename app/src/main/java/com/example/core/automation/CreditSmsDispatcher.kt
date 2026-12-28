@@ -4,8 +4,7 @@ import android.content.Context
 import com.example.core.config.AutomationSettings
 import com.example.core.database.CustomerEntity
 import com.example.core.database.OrganisationEntity
-import java.text.SimpleDateFormat
-import java.util.Date
+import com.example.core.util.NexusFormatters
 import java.util.Locale
 
 sealed class CreditSmsAttempt {
@@ -37,7 +36,7 @@ object CreditSmsDispatcher {
 
     fun formatDueDate(createdAtMs: Long, dueDays: Int): String {
         val dueMs = createdAtMs + dueDays.coerceAtLeast(0).toLong() * 86_400_000L
-        return SimpleDateFormat("dd MMM yyyy", Locale.getDefault()).format(Date(dueMs))
+        return NexusFormatters.formatDateFull(dueMs)
     }
 
     fun currencySymbolFor(currencyCode: String): String = when (currencyCode.uppercase(Locale.US)) {
@@ -77,6 +76,9 @@ object CreditSmsDispatcher {
         if (isManualKhataEntry && !settings.autoCreditSmsManualKhata) {
             return CreditSmsAttempt.Skipped("Manual Khata auto-SMS off")
         }
+        if (!creditAmount.isFinite() || !billTotal.isFinite() || !newTotalBalance.isFinite()) {
+            return CreditSmsAttempt.Skipped("Invalid numeric amount")
+        }
         if (creditAmount <= 0.01) return CreditSmsAttempt.Skipped("No credit tender")
         if (!settings.shouldAutoSendCreditSms(
                 creditAmount = creditAmount,
@@ -99,8 +101,8 @@ object CreditSmsDispatcher {
         val preset = settings.resolveCreditSmsPreset(customer.creditSmsPresetId)
         val currencySymbol = currencySymbolFor(org.currencyCode)
         val dueDateText = formatDueDate(createdAtMs, customer.defaultDueDays)
-        val upiAmount = newTotalBalance.coerceAtLeast(creditAmount)
-        val upiLink = if (settings.autoCreditSmsIncludeUpi && settings.hasValidUpi) {
+        val upiAmount = newTotalBalance.coerceAtLeast(creditAmount).coerceAtLeast(0.0)
+        val upiLink = if (settings.autoCreditSmsIncludeUpi && settings.hasValidUpi && upiAmount > 0.0) {
             UpiLinkBuilder.buildPayUri(
                 vpa = settings.upiVpa,
                 payeeName = settings.upiPayeeName.ifBlank { org.businessName },

@@ -27,6 +27,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AccountBalanceWallet
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AddCard
+import androidx.compose.material.icons.rounded.Call
 import androidx.compose.material.icons.rounded.Campaign
 import androidx.compose.material.icons.rounded.Chat
 import androidx.compose.material.icons.rounded.Download
@@ -65,6 +66,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -101,10 +103,11 @@ import com.example.ui.theme.LocalNexusSemanticColors
 import com.example.ui.theme.MonoTabularStyle
 import com.example.ui.theme.TabularNumberStyle
 import com.example.ui.viewmodel.CustomerViewModel
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.text.SimpleDateFormat
+import com.example.core.util.NexusFormatters
 import java.util.Date
 import java.util.Locale
 
@@ -248,9 +251,11 @@ fun CustomersHubScreen(
                                 ageing = buckets,
                                 currencySymbol = currencySymbol
                             )
-                        }
+                        } ?: error("Unable to open destination file.")
                     }
                     onShowMessage("Saved PDF statement for ${cust.name}")
+                } catch (e: CancellationException) {
+                    throw e
                 } catch (e: Exception) {
                     onShowMessage("PDF export failed: ${e.message}")
                 }
@@ -269,9 +274,11 @@ fun CustomersHubScreen(
                     withContext(Dispatchers.IO) {
                         context.contentResolver.openOutputStream(uri)?.use { stream ->
                             stream.write(csv.toByteArray(Charsets.UTF_8))
-                        }
+                        } ?: error("Unable to open destination file.")
                     }
                     onShowMessage("Exported ${customers.size} customer(s) CSV")
+                } catch (e: CancellationException) {
+                    throw e
                 } catch (e: Exception) {
                     onShowMessage("Export failed: ${e.message}")
                 }
@@ -287,10 +294,13 @@ fun CustomersHubScreen(
             scope.launch {
                 try {
                     val content = withContext(Dispatchers.IO) {
-                        context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }.orEmpty()
+                        context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
+                            ?: error("Unable to read CSV file.")
                     }
                     if (content.isBlank()) onShowMessage("Selected CSV is empty.")
                     else vm.importCsv(branchId, actor, content)
+                } catch (e: CancellationException) {
+                    throw e
                 } catch (e: Exception) {
                     onShowMessage("Import failed: ${e.message}")
                 }
@@ -300,7 +310,7 @@ fun CustomersHubScreen(
 
     fun launchShareReminder(customer: CustomerEntity, amountDue: Double, reminderIdToMark: String? = null) {
         if (reminderIdToMark != null) {
-            val text = "Hello ${customer.name}, friendly reminder from ${org.businessName}: your current credit balance is $currencySymbol${String.format(Locale.getDefault(), "%.2f", amountDue)}. Thank you for shopping with us!"
+            val text = "Hello ${customer.name}, friendly reminder from ${org.businessName}: your current credit balance is ${NexusFormatters.formatMoney(currencySymbol, amountDue)}. Thank you for shopping with us!"
             val intent = Intent(Intent.ACTION_SEND).apply {
                 type = "text/plain"
                 putExtra(Intent.EXTRA_TEXT, text)
@@ -316,7 +326,7 @@ fun CustomersHubScreen(
         }
     }
 
-    val dateFmt = remember { SimpleDateFormat("dd MMM, hh:mm a", Locale.getDefault()) }
+
 
     Box(
         modifier = Modifier
@@ -365,7 +375,7 @@ fun CustomersHubScreen(
                     )
                     AnimatedTabularNumber(
                         targetValue = totalReceivables,
-                        formatter = { amt -> "$currencySymbol${String.format(Locale.getDefault(), "%,.0f", amt)}" },
+                        formatter = { amt -> NexusFormatters.formatMoneyGroupedWhole(currencySymbol, amt) },
                         style = MaterialTheme.typography.displayLarge.copy(fontWeight = FontWeight.Bold),
                         color = if (totalReceivables > 0.01) semantics.warning else semantics.success
                     )
@@ -594,18 +604,18 @@ fun CustomersHubScreen(
                         item {
                             Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
                                 KpiMetricCard(
-                                    title = "Total Receivable",
-                                    value = "$currencySymbol${String.format(Locale.getDefault(), "%.2f", totalReceivables)}",
-                                    subtitle = "${dueCustomers.size} active credit accounts",
+                                    title = stringResource(R.string.ageing_total_receivable),
+                                    value = NexusFormatters.formatMoney(currencySymbol, totalReceivables),
+                                    subtitle = stringResource(R.string.ageing_active_accounts, dueCustomers.size),
                                     icon = Icons.Rounded.AccountBalanceWallet,
                                     accentColor = MaterialTheme.colorScheme.primary,
                                     containerColor = MaterialTheme.colorScheme.primaryContainer,
                                     modifier = Modifier.weight(1f)
                                 )
                                 KpiMetricCard(
-                                    title = "Overdue Due",
-                                    value = "$currencySymbol${String.format(Locale.getDefault(), "%.2f", overallAgeing.overdueTotal)}",
-                                    subtitle = "Past agreed due date",
+                                    title = stringResource(R.string.ageing_overdue_due),
+                                    value = NexusFormatters.formatMoney(currencySymbol, overallAgeing.overdueTotal),
+                                    subtitle = stringResource(R.string.ageing_past_due_subtitle),
                                     icon = Icons.Rounded.WarningAmber,
                                     accentColor = MaterialTheme.colorScheme.error,
                                     containerColor = MaterialTheme.colorScheme.errorContainer,
@@ -614,7 +624,7 @@ fun CustomersHubScreen(
                             }
                         }
                         item {
-                            SectionHeader("Ageing Buckets (FIFO Reconciled)")
+                            SectionHeader(stringResource(R.string.ageing_buckets_header))
                         }
                         item {
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
@@ -625,19 +635,22 @@ fun CustomersHubScreen(
                             }
                         }
                         item {
-                            SectionHeader("Outstanding Accounts")
+                            SectionHeader(stringResource(R.string.ageing_outstanding_header))
                         }
                         if (dueCustomers.isEmpty()) {
                             item {
-                                EmptyHintCard("All customer credit accounts are settled. Overdue and ageing balances appear here automatically.")
+                                EmptyHintCard(stringResource(R.string.ageing_settled_empty))
                             }
                         } else {
-                            items(dueCustomers, key = { "age_${it.first.id}" }) { (cust, sum) ->
+                            items(dueCustomers, key = { "age_${it.first.id}" }, contentType = { "aging_customer" }) { (cust, sum) ->
                                 Surface(
+                                    onClick = { profileCustomer = cust },
                                     shape = MaterialTheme.shapes.medium,
                                     color = MaterialTheme.colorScheme.surface,
                                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                                    modifier = Modifier.fillMaxWidth()
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("ageing_row_${cust.id}")
                                 ) {
                                     Row(
                                         modifier = Modifier.padding(14.dp),
@@ -647,18 +660,41 @@ fun CustomersHubScreen(
                                         Column(modifier = Modifier.weight(1f)) {
                                             Text(cust.name, style = MaterialTheme.typography.titleMedium)
                                             Text(
-                                                "Oldest open: ${sum.oldestOpenAgeDays}d · Overdue: $currencySymbol${String.format(Locale.getDefault(), "%.2f", sum.overdueAmount)}",
+                                                "Oldest open: ${sum.oldestOpenAgeDays}d · Overdue: ${NexusFormatters.formatMoney(currencySymbol, sum.overdueAmount)}",
                                                 style = MaterialTheme.typography.bodySmall,
                                                 color = if (sum.overdueAmount > 0.01) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
                                             )
                                         }
-                                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                                             Text(
-                                                "$currencySymbol${String.format(Locale.getDefault(), "%.2f", sum.balance)}",
+                                                NexusFormatters.formatMoney(currencySymbol, sum.balance),
                                                 style = MaterialTheme.typography.titleSmall.merge(TabularNumberStyle),
                                                 fontWeight = FontWeight.Bold
                                             )
-                                            IconButton(onClick = { launchShareReminder(cust, sum.balance) }) {
+                                            if (cust.phone.isNotBlank()) {
+                                                IconButton(
+                                                    onClick = {
+                                                        runCatching {
+                                                            context.startActivity(
+                                                                Intent(Intent.ACTION_DIAL, Uri.parse("tel:${cust.phone.trim()}"))
+                                                            )
+                                                        }.onFailure {
+                                                            onShowMessage("No dialer app available on this device.")
+                                                        }
+                                                    },
+                                                    modifier = Modifier.testTag("ageing_call_${cust.id}")
+                                                ) {
+                                                    Icon(
+                                                        Icons.Rounded.Call,
+                                                        contentDescription = "Call ${cust.name}",
+                                                        tint = MaterialTheme.colorScheme.primary
+                                                    )
+                                                }
+                                            }
+                                            IconButton(
+                                                onClick = { launchShareReminder(cust, sum.balance) },
+                                                modifier = Modifier.testTag("ageing_share_${cust.id}")
+                                            ) {
                                                 Icon(Icons.Rounded.Share, contentDescription = "Share reminder", tint = MaterialTheme.colorScheme.primary)
                                             }
                                         }
@@ -696,7 +732,7 @@ fun CustomersHubScreen(
                                 EmptyHintCard("No payment reminders yet. Tap 'Request' on any customer or use 'Batch Remind'.")
                             }
                         } else {
-                            items(reminders, key = { it.id }) { rem ->
+                            items(reminders, key = { it.id }, contentType = { "credit_reminder" }) { rem ->
                                 val statusColor = when (rem.status) {
                                     "SENT", "DELIVERED", "SHARED" -> MaterialTheme.colorScheme.primaryContainer
                                     "FAILED" -> MaterialTheme.colorScheme.errorContainer
@@ -733,7 +769,7 @@ fun CustomersHubScreen(
                                             Text(rem.errorDetail, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error)
                                         }
                                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                                            Text(dateFmt.format(Date(rem.createdAtMs)), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                            Text(NexusFormatters.formatDateTimeShort(rem.createdAtMs), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                             Row {
                                                 if (rem.status != "DISMISSED") {
                                                     TextButton(onClick = { vm.updateReminderStatus(rem.id, "DISMISSED") }) { Text("Dismiss") }
@@ -1171,167 +1207,3 @@ fun CustomersHubScreen(
     }
 }
 
-@Composable
-private fun CustomerCard(
-    customer: CustomerEntity,
-    balance: Double,
-    overdueAmount: Double,
-    lastEntry: CreditLedgerEntity?,
-    currencySymbol: String,
-    onOpenLedger: () -> Unit,
-    onCollectClick: () -> Unit,
-    onCreditSaleClick: () -> Unit,
-    onRequestClick: () -> Unit
-) {
-    val semantics = LocalNexusSemanticColors.current
-    val balColor = when {
-        overdueAmount > 0.01 -> MaterialTheme.colorScheme.error
-        balance > 0.01 -> semantics.warning
-        else -> semantics.success
-    }
-    val previewSnippet = remember(lastEntry, currencySymbol) {
-        if (lastEntry == null) {
-            "No entries yet · Tap to start Khata chat"
-        } else {
-            val prefix = if (lastEntry.debit > 0.0) "Debit +${fmtLedgerMoney(currencySymbol, lastEntry.debit)}"
-            else "Credit −${fmtLedgerMoney(currencySymbol, lastEntry.credit)}"
-            val billTag = if (lastEntry.billInvoiceNo.isNotBlank()) " · Bill attached"
-            else if (lastEntry.attachmentPath.isNotBlank()) " · Photo attached" else ""
-            "$prefix$billTag · ${formatLedgerDateHeader(lastEntry.createdAtMs)}"
-        }
-    }
-
-    Surface(
-        onClick = onOpenLedger,
-        shape = RoundedCornerShape(18.dp),
-        color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(
-            1.dp,
-            if (overdueAmount > 0.01) MaterialTheme.colorScheme.error.copy(alpha = 0.35f) else semantics.borderSubtle
-        ),
-        modifier = Modifier.fillMaxWidth().testTag("customer_card_${customer.customerCode}")
-    ) {
-        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                NexusInitialAvatar(name = customer.name, photoPath = customer.photoPath, size = 48.dp)
-                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text(
-                            customer.name,
-                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f, fill = false)
-                        )
-                        Surface(
-                            shape = RoundedCornerShape(50),
-                            color = MaterialTheme.colorScheme.surfaceVariant
-                        ) {
-                            Text(
-                                customer.segment,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 1.dp)
-                            )
-                        }
-                    }
-                    Text(
-                        previewSnippet,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = if (lastEntry != null && (lastEntry.billInvoiceNo.isNotBlank() || lastEntry.attachmentPath.isNotBlank())) {
-                            MaterialTheme.colorScheme.primary
-                        } else MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    if (overdueAmount > 0.01) {
-                        Text(
-                            "Overdue ${fmtLedgerMoney(currencySymbol, overdueAmount)}",
-                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                            color = MaterialTheme.colorScheme.error
-                        )
-                    }
-                }
-                Column(horizontalAlignment = Alignment.End) {
-                    if (balance in -0.01..0.01) {
-                        Surface(shape = RoundedCornerShape(50), color = semantics.success.copy(alpha = 0.14f)) {
-                            Text(
-                                text = "Settled",
-                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                color = semantics.success,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                            )
-                        }
-                    } else {
-                        Text(
-                            text = if (balance < -0.01) "Advance" else "You'll get",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        Text(
-                            text = fmtLedgerMoney(currencySymbol, kotlin.math.abs(balance)),
-                            style = MaterialTheme.typography.titleMedium.merge(MonoTabularStyle),
-                            fontWeight = FontWeight.Bold,
-                            color = balColor
-                        )
-                    }
-                }
-            }
-            Row(
-                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                OutlinedButton(onClick = onOpenLedger) {
-                    Icon(Icons.Rounded.Chat, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(5.dp))
-                    Text("Ledger Chat")
-                }
-                Button(onClick = onCollectClick) {
-                    Icon(Icons.Rounded.Payments, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(5.dp))
-                    Text("Credit")
-                }
-                OutlinedButton(onClick = onCreditSaleClick) {
-                    Icon(Icons.Rounded.AddCard, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(5.dp))
-                    Text("Debit")
-                }
-                if (balance > 0.01) {
-                    OutlinedButton(
-                        onClick = onRequestClick,
-                        modifier = Modifier.testTag("customer_request_pay_${customer.customerCode}")
-                    ) {
-                        Icon(Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(5.dp))
-                        Text("Remind")
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun AgeingBucketTile(label: String, amount: Double, symbol: String, modifier: Modifier = Modifier) {
-    Surface(
-        shape = MaterialTheme.shapes.small,
-        color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-        modifier = modifier
-    ) {
-        Column(modifier = Modifier.padding(10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Text(
-                "$symbol${String.format(Locale.getDefault(), "%.0f", amount)}",
-                style = MaterialTheme.typography.labelLarge.merge(TabularNumberStyle),
-                fontWeight = FontWeight.Bold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
-    }
-}
