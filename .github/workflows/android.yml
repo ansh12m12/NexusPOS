@@ -7,6 +7,12 @@ on:
   pull_request:
     branches: [main, master]
   workflow_dispatch:
+    inputs:
+      build_only:
+        description: Build the APK without running unit tests
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: read
@@ -94,6 +100,7 @@ jobs:
         run: chmod +x gradlew
 
       - name: Run unit tests
+        if: ${{ github.event_name != 'workflow_dispatch' || inputs.build_only != true }}
         run: ./gradlew --no-daemon :app:testDebugUnitTest --stacktrace
 
       - name: Build Debug APK
