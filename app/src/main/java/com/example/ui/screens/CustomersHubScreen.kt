@@ -1205,6 +1205,7 @@ fun CustomersHubScreen(
             paymentMode = modeAndRem.first,
             remainingBalance = modeAndRem.second,
             shopName = org.businessName,
+            shopPhone = org.phone,
             currencySymbol = currencySymbol,
             settings = automationSettings,
             onLogReceipt = { msg, ch, st ->

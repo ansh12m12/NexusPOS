@@ -64,6 +64,7 @@ fun CreditSmsBatchDialog(
     filteredCustomers: List<CustomerEntity>,
     balances: Map<String, Double>,
     shopName: String,
+    shopPhone: String = "",
     currencySymbol: String,
     settings: AutomationSettings,
     onApplyBatch: (customerIds: List<String>, enabled: Boolean?, presetId: String?) -> Unit,
@@ -85,7 +86,7 @@ fun CreditSmsBatchDialog(
     }
     val enabledCount = remember(allCustomers) { allCustomers.count { it.autoCreditSmsEnabled } }
 
-    val previewText = remember(chosenPresetId, settings, shopName, currencySymbol) {
+    val previewText = remember(chosenPresetId, settings, shopName, shopPhone, currencySymbol) {
         val previewPresetId = chosenPresetId ?: settings.defaultCreditSmsPresetId
         settings.renderCreditPurchaseMessage(
             presetId = previewPresetId,
@@ -98,7 +99,12 @@ fun CreditSmsBatchDialog(
             creditAmount = 500.0,
             totalBalance = 1200.0,
             dueDateText = "15 Jan 2027",
-            upiLink = if (settings.hasValidUpi) "upi://pay?pa=${settings.upiVpa}&am=1200.00" else ""
+            upiLink = if (settings.hasValidUpi) "upi://pay?pa=${settings.upiVpa}&am=1200.00" else "",
+            shopPhone = shopPhone.ifBlank { "+91 98765 43210" },
+            customerCode = "CUST-104",
+            customerPhone = "9876500111",
+            dueDays = 15,
+            creditLimit = 5000.0
         )
     }
 

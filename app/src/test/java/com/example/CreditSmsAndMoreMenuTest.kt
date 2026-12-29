@@ -17,8 +17,11 @@ import com.example.core.data.EmployeeEntityProxy
 import com.example.core.database.CustomerEntity
 import com.example.core.database.RetailCoreDatabase
 import com.example.core.datastore.CustomerFormDraft
+import androidx.compose.ui.test.onNodeWithText
+import com.example.core.config.ReminderTone
 import com.example.ui.screens.CreditSmsBatchDialog
 import com.example.ui.screens.CustomerCreditSmsDialog
+import com.example.ui.screens.HelpHubScreen
 import com.example.ui.screens.MoreSideDrawerOverlay
 import com.example.ui.screens.SmsPresetEditorSheet
 import com.example.ui.theme.RetailCoreTheme
@@ -380,5 +383,160 @@ class CreditSmsAndMoreMenuTest {
         val result = savedSettings
         assertTrue(result != null)
         assertTrue(result!!.customCreditSmsPresets.any { it.label == "Wholesale Net30" })
+    }
+
+    @Test
+    fun smsTemplateTags_renderAllNewCustomizationTagsAndExcludeIdentity() {
+        val allTokens = (
+            AutomationSettings.CREDIT_SALE_TAGS +
+                AutomationSettings.REMINDER_TAGS +
+                AutomationSettings.RECEIPT_TAGS
+            ).map { it.token }
+        assertFalse(allTokens.any { it.contains("identity", ignoreCase = true) })
+        assertTrue(AutomationSettings.CREDIT_SALE_TAGS.size >= 20)
+        assertTrue(AutomationSettings.REMINDER_TAGS.size >= 15)
+        assertTrue(AutomationSettings.RECEIPT_TAGS.size >= 14)
+
+        val settings = AutomationSettings(
+            upiVpa = "metro@okaxis",
+            autoCreditSmsIncludeUpi = true,
+            templatePolite = "{customer}|{company}|{customer_code}|{customer_phone}|{shop}|{shop_phone}|{amount}|{overdue_days}|{credit_limit}|{available_credit}|{date}|{time}|{upi_id}|{identity_title}",
+            templateReceipt = "{customer}|{company}|{customer_code}|{customer_phone}|{shop}|{shop_phone}|{amount}|{mode}|{prev_balance}|{remaining}|{balance_status}|{date}|{time}|{upi_id}|{identity}"
+        ).addOrUpdateCustomPreset(
+            id = null,
+            label = "Full Tags",
+            template = "{customer}|{company}|{customer_code}|{customer_phone}|{shop}|{shop_phone}|{invoice}|{bill_total}|{paid_now}|{credit_amount}|{prev_balance}|{balance}|{due_date}|{due_days}|{credit_limit}|{available_credit}|{date}|{time}|{upi_id}|{identity_title}"
+        )
+        val presetId = settings.customCreditSmsPresets.single().id
+
+        val creditMsg = settings.renderCreditPurchaseMessage(
+            presetId = presetId,
+            shopName = "Metro Mart",
+            customerName = "Rohan",
+            customerCompany = "Apex Textiles",
+            currencySymbol = "₹",
+            invoiceNo = "INV-77",
+            billTotal = 1200.0,
+            creditAmount = 800.0,
+            totalBalance = 1450.0,
+            dueDateText = "15 Jan 2027",
+            upiLink = "upi://pay?pa=metro@okaxis&am=1450.00",
+            shopPhone = "+91 90000 11111",
+            customerCode = "CUST-77",
+            customerPhone = "9876500111",
+            dueDays = 21,
+            creditLimit = 10000.0,
+            dateText = "28 Dec 2026",
+            timeText = "10:30 AM"
+        )
+        assertTrue(creditMsg.contains("Apex Textiles"))
+        assertTrue(creditMsg.contains("CUST-77"))
+        assertTrue(creditMsg.contains("9876500111"))
+        assertTrue(creditMsg.contains("+91 90000 11111"))
+        assertTrue(creditMsg.contains("400.00")) // paid_now
+        assertTrue(creditMsg.contains("650.00")) // prev_balance
+        assertTrue(creditMsg.contains("21"))
+        assertTrue(creditMsg.contains("8550.00")) // available_credit
+        assertTrue(creditMsg.contains("28 Dec 2026"))
+        assertTrue(creditMsg.contains("10:30 AM"))
+        assertTrue(creditMsg.contains("metro@okaxis"))
+        assertFalse(creditMsg.contains("identity", ignoreCase = true))
+
+        val reminderMsg = settings.renderReminderMessage(
+            tone = ReminderTone.POLITE,
+            shopName = "Metro Mart",
+            customerName = "Rohan",
+            currencySymbol = "₹",
+            amountDue = 1450.0,
+            dueDateText = "7d overdue",
+            upiLink = "upi://pay?pa=metro@okaxis&am=1450.00",
+            customerCompany = "Apex Textiles",
+            shopPhone = "+91 90000 11111",
+            customerCode = "CUST-77",
+            customerPhone = "9876500111",
+            creditLimit = 10000.0,
+            overdueDays = 7,
+            dateText = "28 Dec 2026",
+            timeText = "10:30 AM"
+        )
+        assertTrue(reminderMsg.contains("CUST-77"))
+        assertTrue(reminderMsg.contains("+91 90000 11111"))
+        assertTrue(reminderMsg.contains("|7|"))
+        assertTrue(reminderMsg.contains("8550.00"))
+        assertTrue(reminderMsg.contains("metro@okaxis"))
+        assertFalse(reminderMsg.contains("identity", ignoreCase = true))
+
+        val receiptMsg = settings.renderReceiptMessage(
+            shopName = "Metro Mart",
+            customerName = "Rohan",
+            currencySymbol = "₹",
+            amountPaid = 500.0,
+            paymentMode = "UPI",
+            remainingBalance = 0.0,
+            customerCompany = "Apex Textiles",
+            shopPhone = "+91 90000 11111",
+            customerCode = "CUST-77",
+            customerPhone = "9876500111",
+            dateText = "28 Dec 2026",
+            timeText = "10:30 AM"
+        )
+        assertTrue(receiptMsg.contains("500.00")) // prev_balance derived
+        assertTrue(receiptMsg.contains("Cleared"))
+        assertTrue(receiptMsg.contains("CUST-77"))
+        assertTrue(receiptMsg.contains("metro@okaxis"))
+        assertFalse(receiptMsg.contains("identity", ignoreCase = true))
+    }
+
+    @Test
+    fun smsPresetEditorSheet_togglesTagGuideCard() {
+        composeRule.setContent {
+            RetailCoreTheme(darkTheme = false) {
+                SmsPresetEditorSheet(
+                    businessName = "Metro Mart",
+                    shopPhone = "+91 90000 11111",
+                    currencyCode = "INR",
+                    currencySymbol = "₹",
+                    current = AutomationSettings(upiVpa = "metro@okaxis"),
+                    onSave = {},
+                    onDismiss = {}
+                )
+            }
+        }
+        composeRule.onNodeWithTag("sms_editor_toggle_tag_guide").performScrollTo().performClick()
+        composeRule.onNodeWithTag("sms_editor_tag_guide_card").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun helpHubScreen_displaysNewSmsCategoryAndTemplateGuide() {
+        composeRule.setContent {
+            RetailCoreTheme(darkTheme = false) {
+                HelpHubScreen(
+                    featureFlags = FeatureFlags(),
+                    onOpenHome = {},
+                    onOpenPos = {},
+                    onOpenStock = {},
+                    onOpenCustomers = {},
+                    onOpenRestaurant = {},
+                    onOpenLoyalty = {},
+                    onOpenFinance = {},
+                    onOpenFeatures = {},
+                    onOpenOperations = {},
+                    onOpenSettings = {},
+                    onOpenStaff = {}
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("help_cat_sms_alerts").performScrollTo().performClick()
+        composeRule.onNodeWithTag("help_sms_template_guide").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("help_sms_tab_reminder").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Sample Reminder Template").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("{overdue_days}").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("SMS Template & Tag Guide").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("help_sms_tab_receipt").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Sample Receipt Template").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("{balance_status}").performScrollTo().assertIsDisplayed()
     }
 }
