@@ -16,8 +16,8 @@ android {
     applicationId = "com.aistudio.retailcore.mrvkpx"
     minSdk = 24
     targetSdk = 37
-    versionCode = 10900
-    versionName = "1.9.0"
+    versionCode = 11000
+    versionName = "1.10.0"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }

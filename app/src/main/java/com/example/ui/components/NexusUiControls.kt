@@ -1,14 +1,10 @@
 package com.example.ui.components
 
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -67,8 +63,8 @@ import androidx.compose.ui.Modifier
 import com.example.ui.theme.NexusElevation
 import com.example.ui.theme.NexusRadius
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
@@ -395,7 +391,7 @@ fun NexusPrimaryButton(
             .then(if (fullWidth) Modifier.fillMaxWidth() else Modifier)
             .defaultMinSize(minHeight = 48.dp)
             .height(height)
-            .scale(scale)
+            .graphicsLayer { scaleX = scale; scaleY = scale }
     ) {
         if (loading) {
             CircularProgressIndicator(
@@ -455,7 +451,7 @@ fun NexusSecondaryButton(
             .then(if (fullWidth) Modifier.fillMaxWidth() else Modifier)
             .defaultMinSize(minHeight = 48.dp)
             .height(height)
-            .scale(scale)
+            .graphicsLayer { scaleX = scale; scaleY = scale }
     ) {
         if (leadingIcon != null) {
             Icon(leadingIcon, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -501,7 +497,7 @@ fun NexusTonalButton(
             .then(if (fullWidth) Modifier.fillMaxWidth() else Modifier)
             .defaultMinSize(minHeight = 48.dp)
             .height(height)
-            .scale(scale)
+            .graphicsLayer { scaleX = scale; scaleY = scale }
     ) {
         if (leadingIcon != null) {
             Icon(leadingIcon, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -551,7 +547,7 @@ fun NexusDestructiveButton(
             .then(if (fullWidth) Modifier.fillMaxWidth() else Modifier)
             .defaultMinSize(minHeight = 48.dp)
             .height(height)
-            .scale(scale)
+            .graphicsLayer { scaleX = scale; scaleY = scale }
     ) {
         if (leadingIcon != null) {
             Icon(leadingIcon, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -603,14 +599,14 @@ fun NexusNavigationBar(
         modifier = modifier
             .fillMaxWidth()
             .windowInsetsPadding(WindowInsets.navigationBars)
-            .padding(horizontal = 14.dp, vertical = 8.dp),
+            .padding(horizontal = 12.dp, vertical = 4.dp),
         contentAlignment = Alignment.Center
     ) {
         Surface(
             color = semantics.dockBackground,
             tonalElevation = NexusElevation.card,
-            shadowElevation = NexusElevation.dock,
-            shape = RoundedCornerShape(NexusRadius.dock),
+            shadowElevation = 6.dp,
+            shape = RoundedCornerShape(NexusRadius.xl),
             border = trayBorder,
             modifier = Modifier.fillMaxWidth()
         ) {
@@ -621,16 +617,16 @@ fun NexusNavigationBar(
                         .fillMaxWidth()
                         .padding(horizontal = 24.dp)
                         .height(1.dp)
-                        .background(semantics.dockActivePill.copy(alpha = 0.7f))
+                        .background(semantics.dockActivePill.copy(alpha = 0.65f))
                         .align(Alignment.TopCenter)
                 )
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(60.dp)
-                        .padding(horizontal = 6.dp, vertical = 5.dp),
+                        .height(54.dp)
+                        .padding(horizontal = 5.dp, vertical = 3.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
+                    horizontalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
                     destinations.forEachIndexed { index, dest ->
                         val isSelected = dest.id == selectedId
@@ -638,36 +634,26 @@ fun NexusNavigationBar(
                         if (showDividerBefore) {
                             Box(
                                 modifier = Modifier
-                                    .padding(horizontal = 3.dp)
+                                    .padding(horizontal = 2.dp)
                                     .width(1.dp)
-                                    .height(24.dp)
+                                    .height(22.dp)
                                     .background(semantics.borderSubtle.copy(alpha = 0.9f))
                             )
                         }
                         val pillBg by animateColorAsState(
                             targetValue = if (isSelected) semantics.dockActivePill else Color.Transparent,
-                            animationSpec = tween(if (reducedMotion) 0 else 180),
+                            animationSpec = tween(if (reducedMotion) 0 else 130),
                             label = "dock_pill_bg"
-                        )
-                        val pillElev by animateDpAsState(
-                            targetValue = if (isSelected) 2.dp else 0.dp,
-                            animationSpec = tween(if (reducedMotion) 0 else 160),
-                            label = "dock_pill_elev"
                         )
                         val iconTint by animateColorAsState(
                             targetValue = if (isSelected) primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                            animationSpec = tween(if (reducedMotion) 0 else 150),
+                            animationSpec = tween(if (reducedMotion) 0 else 120),
                             label = "dock_icon_tint"
                         )
                         val iconScale by animateFloatAsState(
-                            targetValue = if (!reducedMotion && isSelected) 1.05f else 1f,
+                            targetValue = if (!reducedMotion && isSelected) 1.06f else 1f,
                             animationSpec = if (reducedMotion) tween(0) else MotionSpec.snappySpring(),
                             label = "dock_icon_scale"
-                        )
-                        val animatedWeight by animateFloatAsState(
-                            targetValue = if (isSelected) 1.55f else 1f,
-                            animationSpec = if (reducedMotion) tween(0) else MotionSpec.snappySpring(),
-                            label = "dock_pill_weight"
                         )
                         Surface(
                             onClick = {
@@ -675,25 +661,23 @@ fun NexusNavigationBar(
                                 onSelect(dest.id)
                             },
                             color = pillBg,
-                            shadowElevation = pillElev,
-                            shape = RoundedCornerShape(NexusRadius.xl),
+                            shape = RoundedCornerShape(18.dp),
                             border = if (isSelected) activePillBorder else null,
                             modifier = Modifier
                                 .height(48.dp)
                                 .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-                                .weight(animatedWeight)
-                                .padding(horizontal = 2.dp)
+                                .weight(1f)
                                 .semantics {
                                     selected = isSelected
                                 }
                                 .testTag("nav_tab_${dest.id}")
                         ) {
-                            Row(
+                            Column(
                                 modifier = Modifier
                                     .fillMaxHeight()
-                                    .padding(horizontal = if (isSelected) 10.dp else 4.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.Center
+                                    .padding(horizontal = 2.dp, vertical = 2.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.Center
                             ) {
                                 Box(contentAlignment = Alignment.Center) {
                                     Icon(
@@ -701,14 +685,17 @@ fun NexusNavigationBar(
                                         contentDescription = dest.label,
                                         tint = iconTint,
                                         modifier = Modifier
-                                            .size(21.dp)
-                                            .scale(iconScale)
+                                            .size(20.dp)
+                                            .graphicsLayer {
+                                                scaleX = iconScale
+                                                scaleY = iconScale
+                                            }
                                     )
                                     if (dest.badgeDot) {
                                         Box(
                                             modifier = Modifier
                                                 .align(Alignment.TopEnd)
-                                                .size(9.dp)
+                                                .size(8.dp)
                                                 .clip(CircleShape)
                                                 .background(if (isSelected) semantics.dockActivePill else semantics.dockBackground)
                                                 .padding(1.5.dp)
@@ -717,26 +704,19 @@ fun NexusNavigationBar(
                                         )
                                     }
                                 }
-                                AnimatedVisibility(
-                                    visible = isSelected,
-                                    enter = expandHorizontally(if (reducedMotion) tween(0) else MotionSpec.snappySpring()) +
-                                        fadeIn(tween(if (reducedMotion) 0 else 130)),
-                                    exit = shrinkHorizontally(tween(if (reducedMotion) 0 else 110)) +
-                                        fadeOut(tween(if (reducedMotion) 0 else 80))
-                                ) {
-                                    Text(
-                                        text = dest.label,
-                                        style = MaterialTheme.typography.labelMedium.copy(
-                                            fontSize = 12.sp,
-                                            fontWeight = FontWeight.SemiBold,
-                                            letterSpacing = 0.sp
-                                        ),
-                                        color = MaterialTheme.colorScheme.onSurface,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.padding(start = 6.dp)
-                                    )
-                                }
+                                Spacer(Modifier.height(1.dp))
+                                Text(
+                                    text = dest.label,
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontSize = 10.sp,
+                                        lineHeight = 12.sp,
+                                        fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                                        letterSpacing = 0.sp
+                                    ),
+                                    color = if (isSelected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
                             }
                         }
                     }
@@ -768,22 +748,22 @@ fun NexusNavigationRail(
         Row(modifier = Modifier.fillMaxHeight()) {
             Column(
                 modifier = Modifier
-                    .width(82.dp)
+                    .width(72.dp)
                     .fillMaxHeight()
-                    .padding(vertical = 14.dp, horizontal = 8.dp),
+                    .padding(vertical = 10.dp, horizontal = 6.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(6.dp)
+                verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 destinations.forEach { dest ->
                     val isSelected = dest.id == selectedId
                     val pillColor by animateColorAsState(
                         targetValue = if (isSelected) semantics.dockActivePill else Color.Transparent,
-                        animationSpec = tween(if (reducedMotion) 0 else 180),
+                        animationSpec = tween(if (reducedMotion) 0 else 130),
                         label = "rail_pill_color"
                     )
                     val iconTint by animateColorAsState(
                         targetValue = if (isSelected) primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                        animationSpec = tween(if (reducedMotion) 0 else 150),
+                        animationSpec = tween(if (reducedMotion) 0 else 120),
                         label = "rail_icon_tint"
                     )
                     val iconScale by animateFloatAsState(
@@ -794,7 +774,7 @@ fun NexusNavigationRail(
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .defaultMinSize(minWidth = 48.dp, minHeight = 56.dp)
+                            .defaultMinSize(minWidth = 48.dp, minHeight = 52.dp)
                             .clip(RoundedCornerShape(NexusRadius.md))
                             .semantics { selected = isSelected }
                             .clickable(
@@ -804,15 +784,15 @@ fun NexusNavigationRail(
                                     onSelect(dest.id)
                                 }
                             )
-                            .padding(vertical = 6.dp)
+                            .padding(vertical = 4.dp)
                             .testTag("rail_tab_${dest.id}"),
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.Center
                     ) {
                         Box(
                             modifier = Modifier
-                                .width(52.dp)
-                                .height(32.dp)
+                                .width(48.dp)
+                                .height(30.dp)
                                 .clip(RoundedCornerShape(NexusRadius.md))
                                 .background(pillColor)
                                 .then(
@@ -834,8 +814,11 @@ fun NexusNavigationRail(
                                     contentDescription = dest.label,
                                     tint = iconTint,
                                     modifier = Modifier
-                                        .size(21.dp)
-                                        .scale(iconScale)
+                                        .size(20.dp)
+                                        .graphicsLayer {
+                                            scaleX = iconScale
+                                            scaleY = iconScale
+                                        }
                                 )
                                 if (dest.badgeDot) {
                                     Box(

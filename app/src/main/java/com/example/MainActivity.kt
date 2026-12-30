@@ -51,6 +51,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -135,6 +136,8 @@ import com.example.ui.viewmodel.RetailCoreViewModel
 import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.auth
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import java.util.Locale
 
@@ -433,9 +436,6 @@ private fun AuthenticatedRetailCoreShell(
             }
         }
     )
-    val valuation by inventoryVm.valuation.collectAsStateWithLifecycle()
-    val totalPayables by inventoryVm.totalPayables.collectAsStateWithLifecycle()
-    val expiringProducts by inventoryVm.expiringProducts.collectAsStateWithLifecycle()
 
     val customerVm: CustomerViewModel = viewModel(
         key = "cust_${vm.ownerUid}_${currentOrg.id}",
@@ -454,8 +454,6 @@ private fun AuthenticatedRetailCoreShell(
             }
         }
     )
-    val totalReceivables by customerVm.totalReceivables.collectAsStateWithLifecycle()
-    val overdueCustomerCount by customerVm.overdueCustomerCount.collectAsStateWithLifecycle()
 
     val loyaltyVm: LoyaltyViewModel = viewModel(
         key = "loy_${vm.ownerUid}_${currentOrg.id}",
@@ -464,20 +462,6 @@ private fun AuthenticatedRetailCoreShell(
                 LoyaltyViewModel(
                     loyaltyRepo = app.container.loyaltyRepository,
                     custRepo = app.container.customerRepository,
-                    orgId = currentOrg.id
-                )
-            }
-        }
-    )
-    val loyaltyToday by loyaltyVm.todaySummary.collectAsStateWithLifecycle()
-
-    val pricingRulesVm: com.example.ui.viewmodel.PricingRulesViewModel = viewModel(
-        key = "prule_${vm.ownerUid}_${currentOrg.id}",
-        factory = viewModelFactory {
-            initializer {
-                com.example.ui.viewmodel.PricingRulesViewModel(
-                    rulesRepo = app.container.pricingRulesRepository,
-                    invRepo = app.container.inventoryRepository,
                     orgId = currentOrg.id
                 )
             }
@@ -499,11 +483,13 @@ private fun AuthenticatedRetailCoreShell(
             }
         }
     )
-    val todaySales by posVm.todaySummary.collectAsStateWithLifecycle()
-    val todayPaymentSplits by posVm.todayPaymentSplits.collectAsStateWithLifecycle()
-    val posCartLines by posVm.cartLines.collectAsStateWithLifecycle()
-    LaunchedEffect(automationSettings.posDefaultTaxInclusive, posCartLines.isEmpty()) {
-        if (posCartLines.isEmpty()) {
+    // Observe only the boolean emptiness so adding/stepping cart items does not recompose the root shell & dock.
+    val posCartIsEmptyFlow = remember(posVm) {
+        posVm.cartLines.map { it.isEmpty() }.distinctUntilChanged()
+    }
+    val posCartIsEmpty by posCartIsEmptyFlow.collectAsStateWithLifecycle(initialValue = true)
+    LaunchedEffect(automationSettings.posDefaultTaxInclusive, posCartIsEmpty) {
+        if (posCartIsEmpty) {
             posVm.setTaxInclusive(automationSettings.posDefaultTaxInclusive)
         }
     }
@@ -527,39 +513,6 @@ private fun AuthenticatedRetailCoreShell(
             }
         }
     )
-    val todayExpensesTotal by financeVm.todayExpensesTotal.collectAsStateWithLifecycle()
-
-    val opsVm: OperationsViewModel = viewModel(
-        key = "ops_${vm.ownerUid}_${currentOrg.id}",
-        factory = viewModelFactory {
-            initializer {
-                OperationsViewModel(
-                    opsRepo = app.container.operationsRepository,
-                    invRepo = app.container.inventoryRepository,
-                    orgId = currentOrg.id
-                )
-            }
-        }
-    )
-
-    val posInvoices by posVm.invoices.collectAsStateWithLifecycle()
-    val posQuotesAndOrders by posVm.quotesAndOrders.collectAsStateWithLifecycle()
-    val oversoldProducts by inventoryVm.oversoldProducts.collectAsStateWithLifecycle()
-    val allInventoryProducts by inventoryVm.products.collectAsStateWithLifecycle()
-    val reorderCount = remember(allInventoryProducts) {
-        allInventoryProducts.count { com.example.core.domain.SmartReorderHelper.isReorderCandidate(it) }
-    }
-    val allPurchaseOrders by inventoryVm.purchaseOrders.collectAsStateWithLifecycle()
-    val openFollowUpsCountFlow = remember(currentOrg.id) {
-        app.container.activityRepository.observeOpenFollowUpCount(currentOrg.id)
-    }
-    val openFollowUpsCount by openFollowUpsCountFlow.collectAsStateWithLifecycle(initialValue = 0)
-    val draftDocsCount = remember(posQuotesAndOrders) {
-        posQuotesAndOrders.count { it.docstatus == DocStatus.DRAFT.code }
-    }
-    val draftPosCount = remember(allPurchaseOrders) {
-        allPurchaseOrders.count { it.docstatus == DocStatus.DRAFT.code }
-    }
 
     val restaurantVm: RestaurantViewModel = viewModel(
         key = "rest_${vm.ownerUid}_${currentOrg.id}_$activeBranchId",
@@ -574,8 +527,6 @@ private fun AuthenticatedRetailCoreShell(
             }
         }
     )
-    val selectedOrderType by restaurantVm.selectedOrderType.collectAsStateWithLifecycle()
-    val activeTable by restaurantVm.activeTable.collectAsStateWithLifecycle()
 
     val visibleTabs = remember(featureFlags.creditLedger, featureFlags.loyalty) {
         buildList {
@@ -763,227 +714,260 @@ private fun AuthenticatedRetailCoreShell(
                 }
 
                 val reducedMotion = rememberReducedMotion()
+                val tabStateHolder = rememberSaveableStateHolder()
                 Box(modifier = Modifier.weight(1f)) {
                     AnimatedContent(
                         targetState = currentTab,
                         transitionSpec = {
                             if (reducedMotion) {
-                                fadeIn(tween(80)) togetherWith fadeOut(tween(60))
+                                fadeIn(tween(50)) togetherWith fadeOut(tween(40))
                             } else {
-                                val dir = if (targetState.ordinal >= initialState.ordinal) 1 else -1
-                                (slideInHorizontally(animationSpec = MotionSpec.crispSpring()) { it / 14 * dir } +
-                                    fadeIn(tween(180))) togetherWith
-                                    (slideOutHorizontally(animationSpec = tween(130)) { -it / 16 * dir } +
-                                        fadeOut(tween(120)))
+                                fadeIn(tween(110)) togetherWith fadeOut(tween(80))
                             }
                         },
                         label = "main_tabs"
                     ) { activeTab ->
-                        when (activeTab) {
-                            AppTab.HOME -> DashboardScreen(
-                                org = currentOrg,
-                                branch = branch,
-                                employee = currentStaff,
-                                auditLogs = auditLogs,
-                                valuation = valuation,
-                                todaySales = todaySales,
-                                paymentSplits = todayPaymentSplits,
-                                loyaltyToday = loyaltyToday,
-                                todayExpensesTotal = todayExpensesTotal,
-                                totalPayables = totalPayables,
-                                totalReceivables = totalReceivables,
-                                overdueCustomerCount = overdueCustomerCount,
-                                expiringCount = expiringProducts.size,
-                                isOnline = isOnline,
-                                pendingSyncCount = pendingSyncCount,
-                                hiddenWidgets = prefs.hiddenDashboardWidgets,
-                                onToggleWidget = vm::toggleDashboardWidget,
-                                onSyncClick = vm::triggerManualSync,
-                                onLockClick = vm::lockCounter,
-                                onNavigatePos = { currentTab = AppTab.POS },
-                                onNavigateStock = {
-                                    stockInitialTab = 0
-                                    stockInitialTabNonce++
-                                    currentTab = AppTab.STOCK
-                                },
-                                onNavigateCustomers = { currentTab = AppTab.CUSTOMERS },
-                                onNavigateLoyalty = { overlaySubScreen = MoreSubScreen.LOYALTY },
-                                onNavigateFinance = {
-                                    financeInitialTab = 0
-                                    overlaySubScreen = MoreSubScreen.FINANCE
-                                },
-                                onNavigateInsights = {
-                                    financeInitialTab = 1
-                                    overlaySubScreen = MoreSubScreen.FINANCE
-                                },
-                                onNavigateRestaurant = { overlaySubScreen = MoreSubScreen.RESTAURANT },
-                                onNavigateFeatures = { overlaySubScreen = MoreSubScreen.FEATURES },
-                                onNavigateSettings = { overlaySubScreen = MoreSubScreen.SETTINGS },
-                                onNavigateAudit = { overlaySubScreen = MoreSubScreen.AUDIT },
-                                onNavigateStaff = { overlaySubScreen = MoreSubScreen.STAFF },
-                                isLocalOnly = vm.isLocalOnly,
-                                invoices = posInvoices,
-                                featureFlags = featureFlags,
-                                draftDocsCount = draftDocsCount,
-                                draftPosCount = draftPosCount,
-                                oversoldCount = oversoldProducts.size,
-                                openFollowUpsCount = openFollowUpsCount,
-                                reorderCount = reorderCount,
-                                onOpenDraftDocs = {
-                                    posInitialTab = 1
-                                    posInitialDocFilter = "DRAFT"
-                                    posInitialTabNonce++
-                                    currentTab = AppTab.POS
-                                },
-                                onOpenOverdueKhata = {
-                                    khataInitialFilterMode = "OVERDUE"
-                                    khataInitialFilterNonce++
-                                    currentTab = AppTab.CUSTOMERS
-                                },
-                                onOpenOversoldStock = {
-                                    stockInitialTab = 0
-                                    stockInitialTabNonce++
-                                    stockInitialFilterMode = "OVERSOLD"
-                                    stockInitialFilterNonce++
-                                    currentTab = AppTab.STOCK
-                                },
-                                onOpenFollowUps = { showFollowUpsSheet = true },
-                                onOpenReorderStock = {
-                                    stockInitialTab = 0
-                                    stockInitialTabNonce++
-                                    stockInitialFilterMode = "REORDER"
-                                    stockInitialFilterNonce++
-                                    currentTab = AppTab.STOCK
-                                },
-                                onNavigateHelp = { overlaySubScreen = MoreSubScreen.HELP }
-                            )
-                            AppTab.POS -> PosHubScreen(
-                                vm = posVm,
-                                org = currentOrg,
-                                branch = branch,
-                                actor = currentStaff,
-                                onShowMessage = { msg ->
-                                    AppErrorLogger.logIfFailureMessage(msg, source = "POS")
-                                    scope.launch { snackbarHostState.showSnackbar(msg) }
-                                },
-                                featureFlags = featureFlags,
-                                activeTable = activeTable,
-                                selectedOrderType = selectedOrderType,
-                                onSelectOrderType = restaurantVm::selectOrderType,
-                                onOpenTables = { overlaySubScreen = MoreSubScreen.RESTAURANT },
-                                onSendKot = { cartLines ->
-                                    val lines = cartLines.map { line ->
-                                        DiningOrderLine(
-                                            productId = line.productId,
-                                            productName = line.productName,
-                                            unitPrice = line.unitPrice,
-                                            qty = line.qty,
-                                            taxRatePercent = line.taxRatePercent
-                                        )
+                        tabStateHolder.SaveableStateProvider(key = activeTab.route) {
+                            when (activeTab) {
+                                AppTab.HOME -> {
+                                    // Scope Dashboard flows here so DB writes only recompose Home when visible.
+                                    val valuation by inventoryVm.valuation.collectAsStateWithLifecycle()
+                                    val totalPayables by inventoryVm.totalPayables.collectAsStateWithLifecycle()
+                                    val expiringProducts by inventoryVm.expiringProducts.collectAsStateWithLifecycle()
+                                    val totalReceivables by customerVm.totalReceivables.collectAsStateWithLifecycle()
+                                    val overdueCustomerCount by customerVm.overdueCustomerCount.collectAsStateWithLifecycle()
+                                    val loyaltyToday by loyaltyVm.todaySummary.collectAsStateWithLifecycle()
+                                    val todaySales by posVm.todaySummary.collectAsStateWithLifecycle()
+                                    val todayPaymentSplits by posVm.todayPaymentSplits.collectAsStateWithLifecycle()
+                                    val todayExpensesTotal by financeVm.todayExpensesTotal.collectAsStateWithLifecycle()
+                                    val posInvoices by posVm.invoices.collectAsStateWithLifecycle()
+                                    val posQuotesAndOrders by posVm.quotesAndOrders.collectAsStateWithLifecycle()
+                                    val oversoldProducts by inventoryVm.oversoldProducts.collectAsStateWithLifecycle()
+                                    val allInventoryProducts by inventoryVm.products.collectAsStateWithLifecycle()
+                                    val allPurchaseOrders by inventoryVm.purchaseOrders.collectAsStateWithLifecycle()
+                                    val openFollowUpsCountFlow = remember(currentOrg.id) {
+                                        app.container.activityRepository.observeOpenFollowUpCount(currentOrg.id)
                                     }
-                                    val tbl = activeTable
-                                    restaurantVm.dispatchKot(
-                                        orderId = tbl?.activeOrderId,
-                                        orderType = selectedOrderType,
-                                        tableId = tbl?.id.orEmpty(),
-                                        tableLabel = tbl?.label ?: selectedOrderType.replace('_', ' '),
-                                        guestCount = tbl?.guestCount?.coerceAtLeast(1) ?: 1,
-                                        waiterName = currentStaff.displayName,
-                                        lines = lines
-                                    ) { res ->
-                                        res.onSuccess { tickets ->
-                                            scope.launch {
-                                                snackbarHostState.showSnackbar("Sent ${tickets.size} KOT ticket(s) to kitchen!")
+                                    val openFollowUpsCount by openFollowUpsCountFlow.collectAsStateWithLifecycle(initialValue = 0)
+                                    val reorderCount = remember(allInventoryProducts) {
+                                        allInventoryProducts.count { com.example.core.domain.SmartReorderHelper.isReorderCandidate(it) }
+                                    }
+                                    val draftDocsCount = remember(posQuotesAndOrders) {
+                                        posQuotesAndOrders.count { it.docstatus == DocStatus.DRAFT.code }
+                                    }
+                                    val draftPosCount = remember(allPurchaseOrders) {
+                                        allPurchaseOrders.count { it.docstatus == DocStatus.DRAFT.code }
+                                    }
+                                    DashboardScreen(
+                                        org = currentOrg,
+                                        branch = branch,
+                                        employee = currentStaff,
+                                        auditLogs = auditLogs,
+                                        valuation = valuation,
+                                        todaySales = todaySales,
+                                        paymentSplits = todayPaymentSplits,
+                                        loyaltyToday = loyaltyToday,
+                                        todayExpensesTotal = todayExpensesTotal,
+                                        totalPayables = totalPayables,
+                                        totalReceivables = totalReceivables,
+                                        overdueCustomerCount = overdueCustomerCount,
+                                        expiringCount = expiringProducts.size,
+                                        isOnline = isOnline,
+                                        pendingSyncCount = pendingSyncCount,
+                                        hiddenWidgets = prefs.hiddenDashboardWidgets,
+                                        onToggleWidget = vm::toggleDashboardWidget,
+                                        onSyncClick = vm::triggerManualSync,
+                                        onLockClick = vm::lockCounter,
+                                        onNavigatePos = { currentTab = AppTab.POS },
+                                        onNavigateStock = {
+                                            stockInitialTab = 0
+                                            stockInitialTabNonce++
+                                            currentTab = AppTab.STOCK
+                                        },
+                                        onNavigateCustomers = { currentTab = AppTab.CUSTOMERS },
+                                        onNavigateLoyalty = { overlaySubScreen = MoreSubScreen.LOYALTY },
+                                        onNavigateFinance = {
+                                            financeInitialTab = 0
+                                            overlaySubScreen = MoreSubScreen.FINANCE
+                                        },
+                                        onNavigateInsights = {
+                                            financeInitialTab = 1
+                                            overlaySubScreen = MoreSubScreen.FINANCE
+                                        },
+                                        onNavigateRestaurant = { overlaySubScreen = MoreSubScreen.RESTAURANT },
+                                        onNavigateFeatures = { overlaySubScreen = MoreSubScreen.FEATURES },
+                                        onNavigateSettings = { overlaySubScreen = MoreSubScreen.SETTINGS },
+                                        onNavigateAudit = { overlaySubScreen = MoreSubScreen.AUDIT },
+                                        onNavigateStaff = { overlaySubScreen = MoreSubScreen.STAFF },
+                                        isLocalOnly = vm.isLocalOnly,
+                                        invoices = posInvoices,
+                                        featureFlags = featureFlags,
+                                        draftDocsCount = draftDocsCount,
+                                        draftPosCount = draftPosCount,
+                                        oversoldCount = oversoldProducts.size,
+                                        openFollowUpsCount = openFollowUpsCount,
+                                        reorderCount = reorderCount,
+                                        onOpenDraftDocs = {
+                                            posInitialTab = 1
+                                            posInitialDocFilter = "DRAFT"
+                                            posInitialTabNonce++
+                                            currentTab = AppTab.POS
+                                        },
+                                        onOpenOverdueKhata = {
+                                            khataInitialFilterMode = "OVERDUE"
+                                            khataInitialFilterNonce++
+                                            currentTab = AppTab.CUSTOMERS
+                                        },
+                                        onOpenOversoldStock = {
+                                            stockInitialTab = 0
+                                            stockInitialTabNonce++
+                                            stockInitialFilterMode = "OVERSOLD"
+                                            stockInitialFilterNonce++
+                                            currentTab = AppTab.STOCK
+                                        },
+                                        onOpenFollowUps = { showFollowUpsSheet = true },
+                                        onOpenReorderStock = {
+                                            stockInitialTab = 0
+                                            stockInitialTabNonce++
+                                            stockInitialFilterMode = "REORDER"
+                                            stockInitialFilterNonce++
+                                            currentTab = AppTab.STOCK
+                                        },
+                                        onNavigateHelp = { overlaySubScreen = MoreSubScreen.HELP }
+                                    )
+                                }
+                                AppTab.POS -> {
+                                    val selectedOrderType by restaurantVm.selectedOrderType.collectAsStateWithLifecycle()
+                                    val activeTable by restaurantVm.activeTable.collectAsStateWithLifecycle()
+                                    PosHubScreen(
+                                        vm = posVm,
+                                        org = currentOrg,
+                                        branch = branch,
+                                        actor = currentStaff,
+                                        onShowMessage = { msg ->
+                                            AppErrorLogger.logIfFailureMessage(msg, source = "POS")
+                                            scope.launch { snackbarHostState.showSnackbar(msg) }
+                                        },
+                                        featureFlags = featureFlags,
+                                        activeTable = activeTable,
+                                        selectedOrderType = selectedOrderType,
+                                        onSelectOrderType = restaurantVm::selectOrderType,
+                                        onOpenTables = { overlaySubScreen = MoreSubScreen.RESTAURANT },
+                                        onSendKot = { cartLines ->
+                                            val lines = cartLines.map { line ->
+                                                DiningOrderLine(
+                                                    productId = line.productId,
+                                                    productName = line.productName,
+                                                    unitPrice = line.unitPrice,
+                                                    qty = line.qty,
+                                                    taxRatePercent = line.taxRatePercent
+                                                )
                                             }
-                                        }.onFailure { err ->
+                                            val tbl = activeTable
+                                            restaurantVm.dispatchKot(
+                                                orderId = tbl?.activeOrderId,
+                                                orderType = selectedOrderType,
+                                                tableId = tbl?.id.orEmpty(),
+                                                tableLabel = tbl?.label ?: selectedOrderType.replace('_', ' '),
+                                                guestCount = tbl?.guestCount?.coerceAtLeast(1) ?: 1,
+                                                waiterName = currentStaff.displayName,
+                                                lines = lines
+                                            ) { res ->
+                                                res.onSuccess { tickets ->
+                                                    scope.launch {
+                                                        snackbarHostState.showSnackbar("Sent ${tickets.size} KOT ticket(s) to kitchen!")
+                                                    }
+                                                }.onFailure { err ->
+                                                    scope.launch {
+                                                        snackbarHostState.showSnackbar(err.message ?: "Unable to send KOT")
+                                                    }
+                                                }
+                                            }
+                                        },
+                                        automationSettings = automationSettings,
+                                        initialTab = posInitialTab,
+                                        initialTabNonce = posInitialTabNonce,
+                                        initialDocFilter = posInitialDocFilter,
+                                        activityRepo = app.container.activityRepository,
+                                        prefs = app.container.preferences,
+                                        onOpenSettings = { overlaySubScreen = MoreSubScreen.SETTINGS },
+                                        onAutoCreditSms = { customer, invoiceNo, billTotal, creditAmount, previousBalance ->
                                             scope.launch {
-                                                snackbarHostState.showSnackbar(err.message ?: "Unable to send KOT")
+                                                val authoritativeBalance = runCatching {
+                                                    customerVm.getCustomerBalance(customer.id)
+                                                }.getOrElse { previousBalance + creditAmount }
+                                                com.example.core.automation.CreditSmsDispatcher.maybeDispatchAfterCreditPurchase(
+                                                    context = context,
+                                                    org = currentOrg,
+                                                    customer = customer,
+                                                    settings = automationSettings,
+                                                    invoiceNo = invoiceNo,
+                                                    billTotal = billTotal,
+                                                    creditAmount = creditAmount,
+                                                    newTotalBalance = authoritativeBalance,
+                                                    isManualKhataEntry = false,
+                                                    onLogReminder = { c, amt, msg, ch, upi, st, err ->
+                                                        customerVm.recordReminderEntry(c, amt, msg, ch, upi, st, err)?.id
+                                                    },
+                                                    onUpdateStatus = { id, st, err ->
+                                                        customerVm.updateReminderStatusDetailed(id, st, err)
+                                                    },
+                                                    onShowMessage = { msg ->
+                                                        AppErrorLogger.logIfFailureMessage(msg, source = "AUTO_SMS")
+                                                        scope.launch { snackbarHostState.showSnackbar(msg) }
+                                                    }
+                                                )
                                             }
                                         }
-                                    }
-                                },
-                                automationSettings = automationSettings,
-                                initialTab = posInitialTab,
-                                initialTabNonce = posInitialTabNonce,
-                                initialDocFilter = posInitialDocFilter,
-                                activityRepo = app.container.activityRepository,
-                                prefs = app.container.preferences,
-                                onOpenSettings = { overlaySubScreen = MoreSubScreen.SETTINGS },
-                                onAutoCreditSms = { customer, invoiceNo, billTotal, creditAmount, previousBalance ->
-                                    scope.launch {
-                                        val authoritativeBalance = runCatching {
-                                            customerVm.getCustomerBalance(customer.id)
-                                        }.getOrElse { previousBalance + creditAmount }
-                                        com.example.core.automation.CreditSmsDispatcher.maybeDispatchAfterCreditPurchase(
-                                            context = context,
-                                            org = currentOrg,
-                                            customer = customer,
-                                            settings = automationSettings,
-                                            invoiceNo = invoiceNo,
-                                            billTotal = billTotal,
-                                            creditAmount = creditAmount,
-                                            newTotalBalance = authoritativeBalance,
-                                            isManualKhataEntry = false,
-                                            onLogReminder = { c, amt, msg, ch, upi, st, err ->
-                                                customerVm.recordReminderEntry(c, amt, msg, ch, upi, st, err)?.id
-                                            },
-                                            onUpdateStatus = { id, st, err ->
-                                                customerVm.updateReminderStatusDetailed(id, st, err)
-                                            },
-                                            onShowMessage = { msg ->
-                                                AppErrorLogger.logIfFailureMessage(msg, source = "AUTO_SMS")
-                                                scope.launch { snackbarHostState.showSnackbar(msg) }
-                                            }
-                                        )
-                                    }
+                                    )
                                 }
-                            )
-                            AppTab.CUSTOMERS -> CustomersHubScreen(
-                                vm = customerVm,
-                                org = currentOrg,
-                                branch = branch,
-                                actor = currentStaff,
-                                initialFilterMode = khataInitialFilterMode,
-                                initialFilterNonce = khataInitialFilterNonce,
-                                activityRepo = app.container.activityRepository,
-                                prefs = app.container.preferences,
-                                onShowMessage = { msg ->
-                                    AppErrorLogger.logIfFailureMessage(msg, source = "CUSTOMERS")
-                                    scope.launch { snackbarHostState.showSnackbar(msg) }
-                                },
-                                automationSettings = automationSettings,
-                                onOpenSettings = { overlaySubScreen = MoreSubScreen.SETTINGS }
-                            )
-                            AppTab.STOCK -> StockHubScreen(
-                                vm = inventoryVm,
-                                org = currentOrg,
-                                branch = branch,
-                                actor = currentStaff,
-                                onShowMessage = { msg ->
-                                    AppErrorLogger.logIfFailureMessage(msg, source = "STOCK")
-                                    scope.launch { snackbarHostState.showSnackbar(msg) }
-                                },
-                                defaultCountryCode = automationSettings.defaultCountryCode,
-                                initialTab = stockInitialTab,
-                                initialTabNonce = stockInitialTabNonce,
-                                initialFilterMode = stockInitialFilterMode,
-                                initialFilterNonce = stockInitialFilterNonce,
-                                negativeStockPolicy = automationSettings.negativeStockPolicy,
-                                activityRepo = app.container.activityRepository,
-                                prefs = app.container.preferences
-                            )
-                            AppTab.MORE -> Box(Modifier.fillMaxSize())
+                                AppTab.CUSTOMERS -> CustomersHubScreen(
+                                    vm = customerVm,
+                                    org = currentOrg,
+                                    branch = branch,
+                                    actor = currentStaff,
+                                    initialFilterMode = khataInitialFilterMode,
+                                    initialFilterNonce = khataInitialFilterNonce,
+                                    activityRepo = app.container.activityRepository,
+                                    prefs = app.container.preferences,
+                                    onShowMessage = { msg ->
+                                        AppErrorLogger.logIfFailureMessage(msg, source = "CUSTOMERS")
+                                        scope.launch { snackbarHostState.showSnackbar(msg) }
+                                    },
+                                    automationSettings = automationSettings,
+                                    onOpenSettings = { overlaySubScreen = MoreSubScreen.SETTINGS }
+                                )
+                                AppTab.STOCK -> StockHubScreen(
+                                    vm = inventoryVm,
+                                    org = currentOrg,
+                                    branch = branch,
+                                    actor = currentStaff,
+                                    onShowMessage = { msg ->
+                                        AppErrorLogger.logIfFailureMessage(msg, source = "STOCK")
+                                        scope.launch { snackbarHostState.showSnackbar(msg) }
+                                    },
+                                    defaultCountryCode = automationSettings.defaultCountryCode,
+                                    initialTab = stockInitialTab,
+                                    initialTabNonce = stockInitialTabNonce,
+                                    initialFilterMode = stockInitialFilterMode,
+                                    initialFilterNonce = stockInitialFilterNonce,
+                                    negativeStockPolicy = automationSettings.negativeStockPolicy,
+                                    activityRepo = app.container.activityRepository,
+                                    prefs = app.container.preferences
+                                )
+                                AppTab.MORE -> Box(Modifier.fillMaxSize())
+                            }
                         }
                     }
 
-                    // Overlay secondary module screens with smooth cross-fade + subtle lift
+                    // Overlay secondary module screens with crisp fast cross-fade
                     AnimatedContent(
                         targetState = overlaySubScreen,
                         transitionSpec = {
                             if (reducedMotion) {
-                                fadeIn(tween(60)) togetherWith fadeOut(tween(40))
+                                fadeIn(tween(50)) togetherWith fadeOut(tween(40))
                             } else {
-                                fadeIn(tween(170)) togetherWith fadeOut(tween(110))
+                                fadeIn(tween(120)) togetherWith fadeOut(tween(80))
                             }
                         },
                         label = "overlay_sub_screen"
@@ -1068,8 +1052,21 @@ private fun AuthenticatedRetailCoreShell(
                             },
                             onBack = { overlaySubScreen = null }
                         )
-                        MoreSubScreen.OPERATIONS -> OperationsHubScreen(
-                            vm = opsVm,
+                        MoreSubScreen.OPERATIONS -> {
+                            val opsVm: OperationsViewModel = viewModel(
+                                key = "ops_${vm.ownerUid}_${currentOrg.id}",
+                                factory = viewModelFactory {
+                                    initializer {
+                                        OperationsViewModel(
+                                            opsRepo = app.container.operationsRepository,
+                                            invRepo = app.container.inventoryRepository,
+                                            orgId = currentOrg.id
+                                        )
+                                    }
+                                }
+                            )
+                            OperationsHubScreen(
+                                vm = opsVm,
                             org = currentOrg,
                             activeBranch = branch,
                             actor = currentStaff,
@@ -1103,6 +1100,7 @@ private fun AuthenticatedRetailCoreShell(
                                 scope.launch { snackbarHostState.showSnackbar("Shop code $code copied") }
                             }
                         )
+                        }
                         MoreSubScreen.FINANCE -> FinanceHubScreen(
                             vm = financeVm,
                             org = currentOrg,
@@ -1182,17 +1180,31 @@ private fun AuthenticatedRetailCoreShell(
                             onSignOut = { onSignOutGoogle() },
                             onBack = { overlaySubScreen = null }
                         )
-                        MoreSubScreen.PRICING_RULES -> com.example.ui.screens.PricingRulesScreen(
-                            vm = pricingRulesVm,
-                            org = currentOrg,
-                            branch = branch,
-                            actor = currentStaff,
-                            onShowMessage = { msg ->
-                                AppErrorLogger.logIfFailureMessage(msg, source = "PRICING_RULES")
-                                scope.launch { snackbarHostState.showSnackbar(msg) }
-                            },
-                            onBack = { overlaySubScreen = null }
-                        )
+                        MoreSubScreen.PRICING_RULES -> {
+                            val pricingRulesVm: com.example.ui.viewmodel.PricingRulesViewModel = viewModel(
+                                key = "prule_${vm.ownerUid}_${currentOrg.id}",
+                                factory = viewModelFactory {
+                                    initializer {
+                                        com.example.ui.viewmodel.PricingRulesViewModel(
+                                            rulesRepo = app.container.pricingRulesRepository,
+                                            invRepo = app.container.inventoryRepository,
+                                            orgId = currentOrg.id
+                                        )
+                                    }
+                                }
+                            )
+                            com.example.ui.screens.PricingRulesScreen(
+                                vm = pricingRulesVm,
+                                org = currentOrg,
+                                branch = branch,
+                                actor = currentStaff,
+                                onShowMessage = { msg ->
+                                    AppErrorLogger.logIfFailureMessage(msg, source = "PRICING_RULES")
+                                    scope.launch { snackbarHostState.showSnackbar(msg) }
+                                },
+                                onBack = { overlaySubScreen = null }
+                            )
+                        }
                         MoreSubScreen.AUDIT -> AuditLogScreen(
                             employee = currentStaff,
                             logs = auditLogs,

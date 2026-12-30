@@ -176,15 +176,15 @@ fun DashboardScreen(
                 .fillMaxSize()
                 .widthIn(max = 960.dp),
             contentPadding = PaddingValues(
-                start = NexusSpacing.md,
-                end = NexusSpacing.md,
-                top = NexusSpacing.md,
-                bottom = 104.dp
+                start = 12.dp,
+                end = 12.dp,
+                top = 8.dp,
+                bottom = 78.dp
             ),
-            verticalArrangement = Arrangement.spacedBy(NexusSpacing.md)
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            // 1. Calm Executive Header
-            item {
+            // 1. Compact Executive Header
+            item(key = "header", contentType = "dashboard_header") {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -193,15 +193,15 @@ fun DashboardScreen(
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = org.businessName,
-                            style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
+                            style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
                             color = MaterialTheme.colorScheme.onBackground,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
-                        Spacer(Modifier.height(2.dp))
+                        Spacer(Modifier.height(1.dp))
                         Text(
                             text = "${branch?.name ?: "Main Branch"} · ${role.label}",
-                            style = MaterialTheme.typography.bodySmall,
+                            style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
@@ -241,7 +241,7 @@ fun DashboardScreen(
 
             // 2. Today's Pulse Hero + Primary "New Bill" Action
             if ("sales" !in hiddenWidgets) {
-                item {
+                item(key = "hero", contentType = "dashboard_hero") {
                     DashboardHeroCard(
                         employeeName = employee.displayName,
                         todaySales = todaySales,
@@ -256,7 +256,7 @@ fun DashboardScreen(
             }
 
             // 3. Actionable Exceptions Only (no 4 empty boxes when counts are 0)
-            item {
+            item(key = "attention", contentType = "dashboard_attention") {
                 DashboardAttentionStrip(
                     draftDocsTotal = draftDocsCount + draftPosCount,
                     draftDocsSubtitle = if (draftPosCount > 0) "$draftDocsCount sales · $draftPosCount PO" else "Quotes & orders waiting",
@@ -274,11 +274,11 @@ fun DashboardScreen(
 
             // 4. Tighter 2x2 Key Metrics Grid (RBAC-aware)
             if ("profit" !in hiddenWidgets || "credit" !in hiddenWidgets || "stock" !in hiddenWidgets) {
-                item {
-                    Column(verticalArrangement = Arrangement.spacedBy(NexusSpacing.sm)) {
+                item(key = "kpis", contentType = "dashboard_kpis") {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         if ("profit" !in hiddenWidgets || "credit" !in hiddenWidgets) {
                             Row(
-                                horizontalArrangement = Arrangement.spacedBy(NexusSpacing.sm),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 modifier = Modifier.fillMaxWidth()
                             ) {
                                 if ("profit" !in hiddenWidgets) {
@@ -329,7 +329,7 @@ fun DashboardScreen(
                             val stockAlerts = valuation.lowStockCount + valuation.outOfStockCount + expiringCount + overdueCustomerCount
                             val totalAlerts = stockAlerts + pendingSyncCount
                             Row(
-                                horizontalArrangement = Arrangement.spacedBy(NexusSpacing.sm),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 modifier = Modifier.fillMaxWidth()
                             ) {
                                 KpiMetricCard(
@@ -374,7 +374,7 @@ fun DashboardScreen(
 
             // 5. Revenue Trend Chart
             if ("sales" !in hiddenWidgets) {
-                item {
+                item(key = "chart", contentType = "dashboard_chart") {
                     InteractiveRevenueChartCard(
                         range = chartRange,
                         onRangeChange = { chartRange = it },
@@ -385,12 +385,12 @@ fun DashboardScreen(
                 }
             }
 
-            // 6. Calm Quick Actions Row
-            item {
-                Column(verticalArrangement = Arrangement.spacedBy(NexusSpacing.xs)) {
+            // 6. Compact Quick Actions Row
+            item(key = "quick_actions", contentType = "dashboard_quick_actions") {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     SectionHeader(stringResource(R.string.dash_quick_actions))
                     Row(
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                         modifier = Modifier
                             .fillMaxWidth()
                             .horizontalScroll(rememberScrollState())
@@ -399,20 +399,20 @@ fun DashboardScreen(
                             label = "POS Bill",
                             icon = Icons.Rounded.PointOfSale,
                             onClick = onNavigatePos,
-                            modifier = Modifier.width(86.dp).testTag("quick_pos_tile")
+                            modifier = Modifier.testTag("quick_pos_tile")
                         )
                         QuickActionTile(
                             label = "Stock",
                             icon = Icons.Rounded.Inventory2,
                             onClick = onNavigateStock,
-                            modifier = Modifier.width(86.dp).testTag("quick_stock_tile")
+                            modifier = Modifier.testTag("quick_stock_tile")
                         )
                         if (featureFlags.creditLedger) {
                             QuickActionTile(
                                 label = "Khata",
                                 icon = Icons.Rounded.AccountBalanceWallet,
                                 onClick = onNavigateCustomers,
-                                modifier = Modifier.width(86.dp).testTag("quick_customers_tile")
+                                modifier = Modifier.testTag("quick_customers_tile")
                             )
                         }
                         if (canReconcile && featureFlags.financeReports) {
@@ -420,13 +420,13 @@ fun DashboardScreen(
                                 label = "Reports",
                                 icon = Icons.Rounded.Assessment,
                                 onClick = onNavigateFinance,
-                                modifier = Modifier.width(86.dp).testTag("quick_reports_tile")
+                                modifier = Modifier.testTag("quick_reports_tile")
                             )
                             QuickActionTile(
                                 label = "Insights",
                                 icon = Icons.Rounded.AutoAwesome,
                                 onClick = onNavigateInsights,
-                                modifier = Modifier.width(86.dp).testTag("quick_insights_tile")
+                                modifier = Modifier.testTag("quick_insights_tile")
                             )
                         }
                         if (featureFlags.restaurantMode) {
@@ -434,7 +434,7 @@ fun DashboardScreen(
                                 label = "Tables",
                                 icon = Icons.Rounded.Restaurant,
                                 onClick = onNavigateRestaurant,
-                                modifier = Modifier.width(86.dp).testTag("quick_restaurant_tile")
+                                modifier = Modifier.testTag("quick_restaurant_tile")
                             )
                         }
                         if (featureFlags.loyalty) {
@@ -442,21 +442,21 @@ fun DashboardScreen(
                                 label = "Loyalty",
                                 icon = Icons.Rounded.QrCode2,
                                 onClick = onNavigateLoyalty,
-                                modifier = Modifier.width(86.dp).testTag("quick_loyalty_tile")
+                                modifier = Modifier.testTag("quick_loyalty_tile")
                             )
                         }
                         QuickActionTile(
                             label = "Sync",
                             icon = Icons.Rounded.CloudSync,
                             onClick = onSyncClick,
-                            modifier = Modifier.width(86.dp).testTag("quick_sync_tile")
+                            modifier = Modifier.testTag("quick_sync_tile")
                         )
                         if (canManageStaff) {
                             QuickActionTile(
                                 label = "Staff",
                                 icon = Icons.Rounded.Group,
                                 onClick = onNavigateStaff,
-                                modifier = Modifier.width(86.dp).testTag("quick_staff_tile")
+                                modifier = Modifier.testTag("quick_staff_tile")
                             )
                         }
                         if (canSeeAudit) {
@@ -464,7 +464,7 @@ fun DashboardScreen(
                                 label = "Audit",
                                 icon = Icons.Rounded.History,
                                 onClick = onNavigateAudit,
-                                modifier = Modifier.width(86.dp).testTag("quick_audit_tile")
+                                modifier = Modifier.testTag("quick_audit_tile")
                             )
                         }
                         if (canManageSettings) {
@@ -472,13 +472,13 @@ fun DashboardScreen(
                                 label = "Modules",
                                 icon = Icons.Rounded.Tune,
                                 onClick = onNavigateFeatures,
-                                modifier = Modifier.width(86.dp).testTag("quick_features_tile")
+                                modifier = Modifier.testTag("quick_features_tile")
                             )
                             QuickActionTile(
                                 label = "Settings",
                                 icon = Icons.Rounded.Settings,
                                 onClick = onNavigateSettings,
-                                modifier = Modifier.width(86.dp).testTag("quick_settings_tile")
+                                modifier = Modifier.testTag("quick_settings_tile")
                             )
                         }
                     }
@@ -487,8 +487,8 @@ fun DashboardScreen(
 
             // 7. Grouped Recent Activity Feed
             if ("activity" !in hiddenWidgets) {
-                item {
-                    Column(verticalArrangement = Arrangement.spacedBy(NexusSpacing.xs)) {
+                item(key = "activity", contentType = "dashboard_activity") {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         SectionHeader(
                             title = stringResource(R.string.dash_recent_activity),
                             actionText = if (canSeeAudit) "View All" else null,
@@ -496,13 +496,13 @@ fun DashboardScreen(
                         )
                         if (auditLogs.isEmpty()) {
                             Surface(
-                                shape = RoundedCornerShape(NexusRadius.lg),
+                                shape = RoundedCornerShape(14.dp),
                                 color = semantics.cardElevated,
                                 border = BorderStroke(1.dp, semantics.borderSubtle),
                                 modifier = Modifier.fillMaxWidth()
                             ) {
                                 Row(
-                                    modifier = Modifier.padding(18.dp),
+                                    modifier = Modifier.padding(12.dp),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Icon(

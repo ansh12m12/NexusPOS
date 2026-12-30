@@ -179,61 +179,78 @@ fun MiniSparkline(
     lineColor: Color,
     modifier: Modifier = Modifier
 ) {
-    val progress = remember { Animatable(0f) }
-    LaunchedEffect(values) {
-        progress.snapTo(0f)
-        progress.animateTo(1f, tween(550, easing = FastOutSlowInEasing))
+    val reducedMotion = rememberReducedMotion()
+    val stats = remember(values) {
+        if (values.size < 2) null
+        else {
+            val safe = values.map { if (it.isFinite()) it else 0.0 }
+            val maxV = (safe.maxOrNull() ?: 1.0).coerceAtLeast(1.0)
+            val minV = (safe.minOrNull() ?: 0.0).coerceAtLeast(0.0)
+            val span = (maxV - minV).coerceAtLeast(1.0)
+            Triple(safe, minV, span)
+        }
+    }
+    val linePath = remember { Path() }
+    val fillPath = remember { Path() }
+    val progress = remember { Animatable(1f) }
+    LaunchedEffect(values, reducedMotion) {
+        if (reducedMotion) {
+            progress.snapTo(1f)
+        } else if (stats != null) {
+            progress.snapTo(0.85f)
+            progress.animateTo(1f, tween(180, easing = FastOutSlowInEasing))
+        }
     }
     Canvas(
         modifier = modifier.semantics { contentDescription = "Sales trend sparkline" }
     ) {
-        if (values.size < 2) return@Canvas
-        val safeValues = values.map { if (it.isFinite()) it else 0.0 }
-        val maxVal = (safeValues.maxOrNull() ?: 1.0).coerceAtLeast(1.0)
-        val minVal = (safeValues.minOrNull() ?: 0.0).coerceAtLeast(0.0)
-        val span = (maxVal - minVal).coerceAtLeast(1.0)
+        val (safeValues, minVal, span) = stats ?: return@Canvas
         val stepX = size.width / (safeValues.size - 1).coerceAtLeast(1)
-        val verticalPad = 4.dp.toPx()
+        val verticalPad = 3.dp.toPx()
         val usableH = (size.height - verticalPad * 2).coerceAtLeast(1f)
+        val pVal = progress.value
 
-        val points = safeValues.mapIndexed { idx, v ->
-            val norm = (((v - minVal) / span).toFloat() * progress.value).coerceIn(0f, 1f)
-            Offset(
-                x = idx * stepX,
-                y = size.height - verticalPad - (norm * usableH)
-            )
-        }
-
-        val linePath = Path().apply {
-            moveTo(points.first().x, points.first().y)
-            for (i in 1 until points.size) {
-                val prev = points[i - 1]
-                val curr = points[i]
-                val cx = (prev.x + curr.x) / 2f
-                cubicTo(cx, prev.y, cx, curr.y, curr.x, curr.y)
+        linePath.reset()
+        var prevX = 0f
+        var prevY = 0f
+        var lastX = 0f
+        var lastY = 0f
+        for (idx in safeValues.indices) {
+            val norm = (((safeValues[idx] - minVal) / span).toFloat() * pVal).coerceIn(0f, 1f)
+            val x = idx * stepX
+            val y = size.height - verticalPad - (norm * usableH)
+            if (idx == 0) {
+                linePath.moveTo(x, y)
+            } else {
+                val cx = (prevX + x) / 2f
+                linePath.cubicTo(cx, prevY, cx, y, x, y)
             }
+            prevX = x
+            prevY = y
+            lastX = x
+            lastY = y
         }
-        val fillPath = Path().apply {
-            addPath(linePath)
-            lineTo(points.last().x, size.height)
-            lineTo(points.first().x, size.height)
-            close()
-        }
+        fillPath.reset()
+        fillPath.addPath(linePath)
+        fillPath.lineTo(lastX, size.height)
+        fillPath.lineTo(0f, size.height)
+        fillPath.close()
+
         drawPath(
             path = fillPath,
             brush = Brush.verticalGradient(
-                colors = listOf(lineColor.copy(alpha = 0.28f), Color.Transparent)
+                colors = listOf(lineColor.copy(alpha = 0.24f), Color.Transparent)
             )
         )
         drawPath(
             path = linePath,
             color = lineColor,
-            style = Stroke(width = 2.5.dp.toPx(), cap = StrokeCap.Round)
+            style = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round)
         )
         drawCircle(
             color = lineColor,
-            radius = 3.5.dp.toPx(),
-            center = points.last()
+            radius = 3.dp.toPx(),
+            center = Offset(lastX, lastY)
         )
     }
 }
@@ -248,26 +265,31 @@ fun InteractiveRevenueChartCard(
     onEmptyCtaClick: (() -> Unit)? = null
 ) {
     val haptic = LocalHapticFeedback.current
+    val reducedMotion = rememberReducedMotion()
     var selectedIdx by remember(points, range) {
         mutableIntStateOf((points.indexOfLast { it.revenue > 0.0 }).takeIf { it >= 0 } ?: (points.size - 1).coerceAtLeast(0))
     }
-    val anim = remember { Animatable(0f) }
-    LaunchedEffect(points, range) {
-        anim.snapTo(0f)
-        anim.animateTo(1f, tween(450, easing = FastOutSlowInEasing))
+    val anim = remember { Animatable(1f) }
+    LaunchedEffect(points, range, reducedMotion) {
+        if (reducedMotion) {
+            anim.snapTo(1f)
+        } else {
+            anim.snapTo(0.25f)
+            anim.animateTo(1f, tween(220, easing = FastOutSlowInEasing))
+        }
     }
 
-    val totalRevenue = points.sumOf { it.revenue }
+    val totalRevenue = remember(points) { points.sumOf { it.revenue } }
     val selected = points.getOrNull(selectedIdx)
     val hasData = totalRevenue > 0.0
 
     Surface(
-        shape = MaterialTheme.shapes.large,
+        shape = RoundedCornerShape(16.dp),
         color = MaterialTheme.colorScheme.surface,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
         modifier = modifier.fillMaxWidth()
     ) {
-        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -276,7 +298,7 @@ fun InteractiveRevenueChartCard(
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         "Revenue Pulse",
-                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold)
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold)
                     )
                     Text(
                         selected?.let {

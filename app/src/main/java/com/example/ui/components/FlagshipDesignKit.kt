@@ -70,26 +70,26 @@ import com.example.ui.theme.TabularNumberStyle
 
 object MotionSpec {
     fun <T> crispSpring() = spring<T>(
-        dampingRatio = 0.82f,
-        stiffness = Spring.StiffnessMediumLow
+        dampingRatio = 0.88f,
+        stiffness = Spring.StiffnessMedium
     )
 
     fun <T> snappySpring() = spring<T>(
-        dampingRatio = 0.72f,
+        dampingRatio = 0.82f,
         stiffness = Spring.StiffnessMedium
     )
 
     fun <T> foldSpring() = spring<T>(
-        dampingRatio = 0.78f,
-        stiffness = Spring.StiffnessMediumLow
-    )
-
-    fun <T> fluidBubbleSpring() = spring<T>(
-        dampingRatio = 0.64f,
+        dampingRatio = 0.84f,
         stiffness = Spring.StiffnessMedium
     )
 
-    val FastFadeMillis = 180
+    fun <T> fluidBubbleSpring() = spring<T>(
+        dampingRatio = 0.72f,
+        stiffness = Spring.StiffnessMedium
+    )
+
+    val FastFadeMillis = 120
 }
 
 fun HapticFeedback.tapLight() {

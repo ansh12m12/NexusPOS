@@ -124,16 +124,14 @@ fun Modifier.staggeredEntrance(
         this
     } else {
         val alpha = remember { Animatable(0f) }
-        val offsetY = remember { Animatable(18f) }
+        val offsetY = remember { Animatable(10f) }
         LaunchedEffect(Unit) {
-            delay((index.coerceAtLeast(0) * 35L).coerceAtMost(210L))
-            launch { alpha.animateTo(1f, animationSpec = tween(240)) }
+            val d = (index.coerceAtLeast(0) * 20L).coerceAtMost(80L)
+            if (d > 0L) delay(d)
+            launch { alpha.animateTo(1f, animationSpec = tween(140)) }
             offsetY.animateTo(
                 0f,
-                animationSpec = spring(
-                    dampingRatio = 0.82f,
-                    stiffness = Spring.StiffnessMediumLow
-                )
+                animationSpec = tween(160)
             )
         }
         graphicsLayer {
@@ -542,14 +540,11 @@ fun AnimatedTabularNumber(
     val reducedMotion = rememberReducedMotion()
     val animated by animateFloatAsState(
         targetValue = targetValue.toFloat(),
-        animationSpec = if (reducedMotion) tween(0) else spring(
-            dampingRatio = 0.88f,
-            stiffness = Spring.StiffnessLow
-        ),
+        animationSpec = if (reducedMotion) tween(0) else tween(durationMillis = 180),
         label = "animated_counter"
     )
     Text(
-        text = formatter(if (reducedMotion) targetValue else animated.toDouble()),
+        text = formatter(if (reducedMotion || animated == targetValue.toFloat()) targetValue else animated.toDouble()),
         style = TabularNumberStyle.merge(style),
         color = color,
         maxLines = maxLines,

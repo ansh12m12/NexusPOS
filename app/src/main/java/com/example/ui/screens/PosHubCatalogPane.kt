@@ -45,8 +45,6 @@ import com.example.core.database.ProductEntity
 import com.example.core.database.ProductVariantEntity
 import com.example.ui.components.CeramicComboboxSearch
 import com.example.ui.components.NexusTabTitle
-import com.example.ui.components.rememberReducedMotion
-import com.example.ui.components.staggeredEntrance
 import com.example.ui.theme.LocalNexusSemanticColors
 import com.example.ui.theme.MonoTabularStyle
 import com.example.ui.theme.TabularNumberStyle
@@ -63,16 +61,16 @@ internal fun FastExpressCheckoutBar(
 ) {
     val semantics = LocalNexusSemanticColors.current
     Surface(
-        shape = RoundedCornerShape(22.dp),
+        shape = RoundedCornerShape(18.dp),
         color = MaterialTheme.colorScheme.surface,
-        shadowElevation = 10.dp,
+        shadowElevation = 6.dp,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.25f)),
         modifier = modifier.fillMaxWidth()
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 10.dp, vertical = 8.dp),
+                .padding(horizontal = 8.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
@@ -184,11 +182,9 @@ internal fun CatalogPane(
     bottomExtraPadding: Dp = 16.dp
 ) {
     val semantics = LocalNexusSemanticColors.current
-    val reducedMotion = rememberReducedMotion()
-    Column(modifier = modifier.padding(horizontal = 16.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    Column(modifier = modifier.padding(horizontal = 12.dp, vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         NexusTabTitle(
             title = "Sell",
-            modifier = Modifier.staggeredEntrance(0, reducedMotion),
             trailing = {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -268,7 +264,7 @@ internal fun CatalogPane(
         )
 
         Row(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
             modifier = Modifier.horizontalScroll(rememberScrollState())
         ) {
             FilterChip(
@@ -288,7 +284,7 @@ internal fun CatalogPane(
         }
 
         if (searchQuery.isBlank() && selectedCategory == "ALL" && topProducts.isNotEmpty()) {
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(4.dp)
@@ -297,24 +293,24 @@ internal fun CatalogPane(
                         Icons.Rounded.FlashOn,
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(16.dp)
+                        modifier = Modifier.size(15.dp)
                     )
                     Text(
                         text = "Quick Add · Tap to Bill",
-                        style = MaterialTheme.typography.labelMedium,
+                        style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.SemiBold,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
                 Row(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                     modifier = Modifier.horizontalScroll(rememberScrollState())
                 ) {
                     topProducts.forEach { tp ->
                         val qty = cartQtyMap[tp.id] ?: 0.0
                         Surface(
                             onClick = { onAddProduct(tp) },
-                            shape = RoundedCornerShape(12.dp),
+                            shape = RoundedCornerShape(10.dp),
                             color = if (qty > 0.0) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
                             border = BorderStroke(
                                 1.dp,
@@ -323,9 +319,9 @@ internal fun CatalogPane(
                             modifier = Modifier.height(48.dp).testTag("pos_quick_add_${tp.sku}")
                         ) {
                             Row(
-                                modifier = Modifier.padding(horizontal = 12.dp),
+                                modifier = Modifier.padding(horizontal = 10.dp),
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                horizontalArrangement = Arrangement.spacedBy(5.dp)
                             ) {
                                 Text(
                                     text = tp.name,
@@ -360,8 +356,8 @@ internal fun CatalogPane(
         } else if (isGridView) {
             LazyVerticalGrid(
                 columns = GridCells.Fixed(if (isWide) 3 else 2),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
                 contentPadding = PaddingValues(bottom = bottomExtraPadding),
                 modifier = Modifier.weight(1f)
             ) {
@@ -392,7 +388,7 @@ internal fun CatalogPane(
             }
         } else {
             LazyColumn(
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
                 contentPadding = PaddingValues(bottom = bottomExtraPadding),
                 modifier = Modifier.weight(1f)
             ) {

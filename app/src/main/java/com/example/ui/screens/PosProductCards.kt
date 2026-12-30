@@ -7,12 +7,12 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -40,12 +40,9 @@ import androidx.compose.ui.unit.dp
 import com.example.core.data.WeightUnitHelper
 import com.example.core.database.ProductEntity
 import com.example.core.database.ProductVariantEntity
-import com.example.ui.components.AnimatedCountBadge
 import com.example.ui.components.MotionSpec
 import com.example.ui.components.NexusInlinePillStepper
 import com.example.ui.components.ProductCategoryGlyph
-import com.example.ui.components.rememberReducedMotion
-import com.example.ui.components.springPressScale
 import com.example.ui.theme.LocalNexusSemanticColors
 import com.example.ui.theme.MonoTabularStyle
 import com.example.ui.theme.TabularNumberStyle
@@ -67,21 +64,28 @@ fun PosProductGridCard(
     modifier: Modifier = Modifier
 ) {
     val semantics = LocalNexusSemanticColors.current
-    val isWeighted = WeightUnitHelper.isWeightedProduct(product.unit, product.sellByWeight)
-    val isUnstocked = product.stockQty <= 0.0
-    val stockHint = when {
-        product.stockQty < 0.0 -> "${WeightUnitHelper.formatQtyWithUnit(product.stockQty, product.unit)} · Rec"
-        product.stockQty == 0.0 -> "0 · Sell"
-        else -> WeightUnitHelper.formatQtyWithUnit(product.stockQty, product.unit)
+    val isWeighted = remember(product.unit, product.sellByWeight) {
+        WeightUnitHelper.isWeightedProduct(product.unit, product.sellByWeight)
     }
-
-    val reducedMotion = rememberReducedMotion()
-    val interaction = remember { MutableInteractionSource() }
+    val isUnstocked = product.stockQty <= 0.0
+    val stockHint = remember(product.stockQty, product.unit) {
+        when {
+            product.stockQty < 0.0 -> "${WeightUnitHelper.formatQtyWithUnit(product.stockQty, product.unit)} · Rec"
+            product.stockQty == 0.0 -> "0 · Sell"
+            else -> WeightUnitHelper.formatQtyWithUnit(product.stockQty, product.unit)
+        }
+    }
+    val priceLabel = remember(currencySymbol, product.sellingPrice, isWeighted, product.unit) {
+        fmtMoney(currencySymbol, product.sellingPrice) + if (isWeighted) "/${WeightUnitHelper.shortUnitLabel(product.unit)}" else ""
+    }
+    val cardModifier = modifier
+        .fillMaxWidth()
+        .let { if (variants.isNotEmpty()) it.animateContentSize(animationSpec = MotionSpec.foldSpring()) else it }
+        .testTag("pos_product_${product.sku}")
 
     Surface(
         onClick = onTapParent,
-        interactionSource = interaction,
-        shape = RoundedCornerShape(18.dp),
+        shape = RoundedCornerShape(14.dp),
         color = when {
             isExpanded -> MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.22f)
             qtyInCart > 0.0 -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.25f)
@@ -95,22 +99,18 @@ fun PosProductGridCard(
                 else -> semantics.borderSubtle
             }
         ),
-        modifier = modifier
-            .fillMaxWidth()
-            .springPressScale(interaction, reducedMotion, pressedScale = 0.965f)
-            .animateContentSize(animationSpec = MotionSpec.foldSpring())
-            .testTag("pos_product_${product.sku}")
+        modifier = cardModifier
     ) {
         Column(
-            modifier = Modifier.padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+            modifier = Modifier.padding(9.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.Top
             ) {
-                ProductCategoryGlyph(category = product.categoryName, size = 38.dp)
+                ProductCategoryGlyph(category = product.categoryName, size = 30.dp)
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                     verticalAlignment = Alignment.CenterVertically
@@ -120,12 +120,13 @@ fun PosProductGridCard(
                             shape = RoundedCornerShape(50),
                             color = MaterialTheme.colorScheme.primary
                         ) {
-                            AnimatedCountBadge(
+                            Text(
                                 text = WeightUnitHelper.friendlyWeightDisplay(qtyInCart, product.unit),
                                 style = MaterialTheme.typography.labelSmall.merge(MonoTabularStyle),
                                 fontWeight = FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.onPrimary,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                maxLines = 1,
+                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
                             )
                         }
                     }
@@ -180,10 +181,10 @@ fun PosProductGridCard(
             }
             Text(
                 text = product.name,
-                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
                 color = MaterialTheme.colorScheme.onSurface,
-                maxLines = if (isExpanded) 2 else 2,
-                minLines = if (isExpanded) 1 else 2,
+                maxLines = 2,
+                minLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
             Row(
@@ -192,16 +193,18 @@ fun PosProductGridCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = fmtMoney(currencySymbol, product.sellingPrice) + if (isWeighted) "/${WeightUnitHelper.shortUnitLabel(product.unit)}" else "",
+                    text = priceLabel,
                     style = MaterialTheme.typography.titleSmall.merge(MonoTabularStyle),
                     fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSurface
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1
                 )
                 Text(
                     text = stockHint,
                     style = MaterialTheme.typography.labelSmall.merge(TabularNumberStyle),
                     color = if (isUnstocked || product.stockQty <= product.minStock) semantics.warning
-                    else MaterialTheme.colorScheme.onSurfaceVariant
+                    else MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1
                 )
             }
             AnimatedVisibility(
@@ -238,59 +241,63 @@ fun PosProductListCard(
     modifier: Modifier = Modifier
 ) {
     val semantics = LocalNexusSemanticColors.current
-    val isWeighted = WeightUnitHelper.isWeightedProduct(product.unit, product.sellByWeight)
-    val isUnstocked = product.stockQty <= 0.0
-    val sub = buildString {
-        append(
-            when {
-                product.stockQty < 0.0 -> "${WeightUnitHelper.formatQtyWithUnit(product.stockQty, product.unit)} · Unstocked (sellable)"
-                product.stockQty == 0.0 -> "0 ${WeightUnitHelper.shortUnitLabel(product.unit)} · Unstocked (sellable)"
-                else -> "${WeightUnitHelper.formatQtyWithUnit(product.stockQty, product.unit)} left"
-            }
-        )
-        if (variants.isNotEmpty()) append(" · ${variants.size} variants")
-        else if (isWeighted) append(" · By weight")
-        if (product.categoryName.isNotBlank()) append(" · ${product.categoryName}")
+    val isWeighted = remember(product.unit, product.sellByWeight) {
+        WeightUnitHelper.isWeightedProduct(product.unit, product.sellByWeight)
     }
-
-    val reducedMotion = rememberReducedMotion()
-    val interaction = remember { MutableInteractionSource() }
+    val isUnstocked = product.stockQty <= 0.0
+    val sub = remember(product.stockQty, product.unit, variants.size, isWeighted, product.categoryName) {
+        buildString {
+            append(
+                when {
+                    product.stockQty < 0.0 -> "${WeightUnitHelper.formatQtyWithUnit(product.stockQty, product.unit)} · Unstocked (sellable)"
+                    product.stockQty == 0.0 -> "0 ${WeightUnitHelper.shortUnitLabel(product.unit)} · Unstocked (sellable)"
+                    else -> "${WeightUnitHelper.formatQtyWithUnit(product.stockQty, product.unit)} left"
+                }
+            )
+            if (variants.isNotEmpty()) append(" · ${variants.size} variants")
+            else if (isWeighted) append(" · By weight")
+            if (product.categoryName.isNotBlank()) append(" · ${product.categoryName}")
+        }
+    }
+    val priceLabel = remember(currencySymbol, product.sellingPrice, isWeighted, product.unit) {
+        fmtMoney(currencySymbol, product.sellingPrice) + if (isWeighted) "/${WeightUnitHelper.shortUnitLabel(product.unit)}" else ""
+    }
+    val cardModifier = modifier
+        .fillMaxWidth()
+        .let { if (variants.isNotEmpty()) it.animateContentSize(animationSpec = MotionSpec.foldSpring()) else it }
+        .testTag("pos_product_${product.sku}")
 
     Surface(
         onClick = onTapParent,
-        interactionSource = interaction,
-        shape = RoundedCornerShape(16.dp),
+        shape = RoundedCornerShape(12.dp),
         color = if (isExpanded) MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.2f) else MaterialTheme.colorScheme.surface,
         border = BorderStroke(
             width = if (isExpanded || qtyInCart > 0.0) 1.5.dp else 1.dp,
             color = if (isExpanded || qtyInCart > 0.0) MaterialTheme.colorScheme.primary.copy(alpha = 0.7f) else semantics.borderSubtle
         ),
-        modifier = modifier
-            .fillMaxWidth()
-            .springPressScale(interaction, reducedMotion, pressedScale = 0.98f)
-            .animateContentSize(animationSpec = MotionSpec.foldSpring())
-            .testTag("pos_product_${product.sku}")
+        modifier = cardModifier
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                    .defaultMinSize(minHeight = 48.dp)
+                    .padding(horizontal = 10.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                ProductCategoryGlyph(category = product.categoryName)
-                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                ProductCategoryGlyph(category = product.categoryName, size = 34.dp)
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
                     Text(
                         text = product.name,
-                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Medium),
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
                         color = MaterialTheme.colorScheme.onSurface,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
                     Text(
                         text = sub,
-                        style = MaterialTheme.typography.bodySmall,
+                        style = MaterialTheme.typography.labelSmall,
                         color = if (isUnstocked || product.stockQty <= product.minStock) semantics.warning
                         else MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
@@ -312,7 +319,7 @@ fun PosProductListCard(
                     ) {
                         val tint = if (isExpanded) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSecondaryContainer
                         Row(
-                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp),
+                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
@@ -332,9 +339,10 @@ fun PosProductListCard(
                     }
                 } else {
                     Text(
-                        text = fmtMoney(currencySymbol, product.sellingPrice) + if (isWeighted) "/${WeightUnitHelper.shortUnitLabel(product.unit)}" else "",
-                        style = MaterialTheme.typography.titleMedium.merge(MonoTabularStyle).copy(fontWeight = FontWeight.Bold),
-                        color = MaterialTheme.colorScheme.onSurface
+                        text = priceLabel,
+                        style = MaterialTheme.typography.titleSmall.merge(MonoTabularStyle).copy(fontWeight = FontWeight.Bold),
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1
                     )
                 }
             }
@@ -413,12 +421,15 @@ private fun InlineVariantChipRow(
                                 color = MaterialTheme.colorScheme.onSurface,
                                 maxLines = 1
                             )
-                            Text(
-                                text = buildString {
+                            val variantPriceText = remember(currencySymbol, variant.sellingPrice, isWeighted, vUnit, isUnstocked) {
+                                buildString {
                                     append(fmtMoney(currencySymbol, variant.sellingPrice))
                                     if (isWeighted) append("/${WeightUnitHelper.shortUnitLabel(vUnit)}")
                                     if (isUnstocked) append(" · 0")
-                                },
+                                }
+                            }
+                            Text(
+                                text = variantPriceText,
                                 style = MaterialTheme.typography.labelSmall.merge(MonoTabularStyle),
                                 color = if (isUnstocked) semantics.warning else MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 1
