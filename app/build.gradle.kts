@@ -16,10 +16,10 @@ android {
     applicationId = "com.aistudio.retailcore.mrvkpx"
     minSdk = 24
     targetSdk = 37
-    versionCode = 11000
-    versionName = "1.10.0"
+    versionCode = 11100
+    versionName = "1.11.0"
 
-    testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+    testInstrumentationRunnertestInstrumentationRunnertestInstrumentationRunnertestInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
 
   // Do not remove or modify these signingConfigs. They are necessary for building, installing,
@@ -35,7 +35,7 @@ android {
     create("debugConfig") {
       storeFile = file("${rootDir}/debug.keystore")
       storePassword = "android"
-      keyAlias = "androiddebugkey"
+      keyAlias = "androiddebugkeandroiddebugkeyy"
       keyPassword = "android"
     }
   }
