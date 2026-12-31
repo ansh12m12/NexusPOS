@@ -19,7 +19,7 @@ android {
     versionCode = 11100
     versionName = "1.11.0"
 
-    testInstrumentationRunnertestInstrumentationRunnertestInstrumentationRunnertestInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+    testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
 
   // Do not remove or modify these signingConfigs. They are necessary for building, installing,
@@ -35,7 +35,7 @@ android {
     create("debugConfig") {
       storeFile = file("${rootDir}/debug.keystore")
       storePassword = "android"
-      keyAlias = "androiddebugkeandroiddebugkeyy"
+      keyAlias = "androiddebugkey"
       keyPassword = "android"
     }
   }
