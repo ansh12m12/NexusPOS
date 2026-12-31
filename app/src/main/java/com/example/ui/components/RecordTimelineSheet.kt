@@ -1,7 +1,6 @@
 package com.example.ui.components
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -29,7 +28,6 @@ import androidx.compose.material.icons.rounded.Send
 import androidx.compose.material.icons.rounded.StickyNote2
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -90,6 +88,7 @@ fun RecordTimelineSheet(
     var draftType by remember { mutableStateOf(RecordActivityEntity.TYPE_NOTE) }
     var draftText by remember { mutableStateOf("") }
     var dueOffsetMs by remember { mutableLongStateOf(86_400_000L) } // default Tomorrow
+    var deletingIds by remember { mutableStateOf(setOf<String>()) }
     val nowMs = System.currentTimeMillis()
 
     ModalBottomSheet(
@@ -160,12 +159,12 @@ fun RecordTimelineSheet(
                     Triple(RecordActivityEntity.TYPE_FOLLOW_UP, "Follow-up", Icons.Rounded.Event),
                     Triple(RecordActivityEntity.TYPE_CALL, "Call Log", Icons.Rounded.Call)
                 ).forEach { (code, label, icon) ->
-                    FilterChip(
+                    CapsuleFilterChip(
+                        label = label,
                         selected = draftType == code,
                         onClick = { draftType = code },
-                        leadingIcon = { Icon(icon, contentDescription = null, modifier = Modifier.size(16.dp)) },
-                        label = { Text(label) },
-                        modifier = Modifier.heightIn(min = 48.dp).testTag("timeline_type_${code.lowercase()}")
+                        leadingIcon = icon,
+                        modifier = Modifier.testTag("timeline_type_${code.lowercase()}")
                     )
                 }
             }
@@ -183,11 +182,10 @@ fun RecordTimelineSheet(
                         "In 3 Days" to 86_400_000L * 3,
                         "Next Week" to 86_400_000L * 7
                     ).forEach { (label, offset) ->
-                        FilterChip(
+                        CapsuleFilterChip(
+                            label = label,
                             selected = dueOffsetMs == offset,
-                            onClick = { dueOffsetMs = offset },
-                            label = { Text(label) },
-                            modifier = Modifier.heightIn(min = 48.dp)
+                            onClick = { dueOffsetMs = offset }
                         )
                     }
                 }
@@ -216,10 +214,10 @@ fun RecordTimelineSheet(
                         .weight(1f)
                         .testTag("timeline_input_field")
                 )
-                Button(
+                PaperPlaneSendButton(
                     onClick = {
                         val msg = draftText.trim()
-                        if (msg.isEmpty()) return@Button
+                        if (msg.isEmpty()) return@PaperPlaneSendButton
                         val due = if (draftType == RecordActivityEntity.TYPE_FOLLOW_UP) {
                             System.currentTimeMillis() + dueOffsetMs
                         } else 0L
@@ -242,12 +240,9 @@ fun RecordTimelineSheet(
                         }
                     },
                     enabled = draftText.isNotBlank(),
-                    modifier = Modifier
-                        .heightIn(min = 48.dp)
-                        .testTag("timeline_send_button")
-                ) {
-                    Icon(Icons.Rounded.Send, contentDescription = "Post activity", modifier = Modifier.size(18.dp))
-                }
+                    contentDescription = "Post activity",
+                    modifier = Modifier.testTag("timeline_send_button")
+                )
             }
 
             HorizontalDivider(color = semantics.borderSubtle.copy(alpha = 0.7f))
@@ -287,95 +282,102 @@ fun RecordTimelineSheet(
                     items(activities, key = { it.id }, contentType = { it.activityType }) { act ->
                         val isFollowUp = act.activityType == RecordActivityEntity.TYPE_FOLLOW_UP
                         val isOverdue = isFollowUp && !act.isDone && act.dueAtMs > 0L && act.dueAtMs < nowMs
-                        Surface(
-                            shape = RoundedCornerShape(14.dp),
-                            color = if (isOverdue) {
-                                MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.35f)
-                            } else {
-                                MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
-                            },
-                            border = BorderStroke(
-                                1.dp,
-                                if (isOverdue) MaterialTheme.colorScheme.error.copy(alpha = 0.4f) else semantics.borderSubtle
-                            ),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(10.dp),
-                                verticalAlignment = Alignment.Top,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                if (isFollowUp) {
-                                    IconButton(
-                                        onClick = {
-                                            scope.launch {
-                                                activityRepo.setFollowUpDone(storeContext.orgId, act.id, !act.isDone)
-                                            }
-                                        },
-                                        modifier = Modifier.testTag("timeline_done_${act.id}")
-                                    ) {
-                                        Icon(
-                                            imageVector = if (act.isDone) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked,
-                                            contentDescription = if (act.isDone) "Mark pending" else "Mark done",
-                                            tint = if (act.isDone) semantics.success else if (isOverdue) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
-                                        )
-                                    }
-                                } else {
-                                    Surface(
-                                        shape = RoundedCornerShape(10.dp),
-                                        color = MaterialTheme.colorScheme.surface,
-                                        modifier = Modifier.padding(4.dp)
-                                    ) {
-                                        Icon(
-                                            imageVector = when (act.activityType) {
-                                                RecordActivityEntity.TYPE_CALL -> Icons.Rounded.Call
-                                                RecordActivityEntity.TYPE_STATUS -> Icons.Rounded.History
-                                                else -> Icons.Rounded.StickyNote2
-                                            },
-                                            contentDescription = act.activityType,
-                                            tint = MaterialTheme.colorScheme.primary,
-                                            modifier = Modifier.padding(6.dp).size(16.dp)
-                                        )
-                                    }
+                        SmokeDeleteRow(
+                            isDeleting = act.id in deletingIds,
+                            onDeleteFinished = {
+                                deletingIds = deletingIds - act.id
+                                scope.launch {
+                                    activityRepo.deleteActivity(act.id, expectedOrgId = storeContext.orgId)
                                 }
-                                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                                    Text(
-                                        text = act.summary,
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        textDecoration = if (act.isDone) TextDecoration.LineThrough else TextDecoration.None,
-                                        color = if (act.isDone) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface
-                                    )
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                    ) {
-                                        Text(
-                                            text = "${act.createdByName.ifBlank { "Staff" }} · ${NexusFormatters.formatDateDotTime(act.createdAtMs)}",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                        if (isFollowUp && act.dueAtMs > 0L) {
-                                            Text(
-                                                text = if (act.isDone) "Done" else if (isOverdue) "Overdue (${NexusFormatters.formatDateShort(act.dueAtMs)})" else "Due ${NexusFormatters.formatDateShort(act.dueAtMs)}",
-                                                style = MaterialTheme.typography.labelSmall,
-                                                fontWeight = FontWeight.SemiBold,
-                                                color = if (act.isDone) semantics.success else if (isOverdue) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
+                            }
+                        ) {
+                            Surface(
+                                shape = RoundedCornerShape(14.dp),
+                                color = if (isOverdue) {
+                                    MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.45f)
+                                } else {
+                                    MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
+                                },
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(10.dp),
+                                    verticalAlignment = Alignment.Top,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    if (isFollowUp) {
+                                        IconButton(
+                                            onClick = {
+                                                scope.launch {
+                                                    activityRepo.setFollowUpDone(storeContext.orgId, act.id, !act.isDone)
+                                                }
+                                            },
+                                            modifier = Modifier.testTag("timeline_done_${act.id}")
+                                        ) {
+                                            Icon(
+                                                imageVector = if (act.isDone) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked,
+                                                contentDescription = if (act.isDone) "Mark pending" else "Mark done",
+                                                tint = if (act.isDone) semantics.success else if (isOverdue) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
+                                            )
+                                        }
+                                    } else {
+                                        Surface(
+                                            shape = RoundedCornerShape(10.dp),
+                                            color = MaterialTheme.colorScheme.surface,
+                                            modifier = Modifier.padding(4.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = when (act.activityType) {
+                                                    RecordActivityEntity.TYPE_CALL -> Icons.Rounded.Call
+                                                    RecordActivityEntity.TYPE_STATUS -> Icons.Rounded.History
+                                                    else -> Icons.Rounded.StickyNote2
+                                                },
+                                                contentDescription = act.activityType,
+                                                tint = MaterialTheme.colorScheme.primary,
+                                                modifier = Modifier.padding(6.dp).size(16.dp)
                                             )
                                         }
                                     }
-                                }
-                                IconButton(
-                                    onClick = {
-                                        scope.launch { activityRepo.deleteActivity(act.id, expectedOrgId = storeContext.orgId) }
-                                    },
-                                    modifier = Modifier.testTag("timeline_delete_${act.id}")
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.DeleteOutline,
-                                        contentDescription = "Delete activity",
-                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.size(18.dp)
-                                    )
+                                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                        Text(
+                                            text = act.summary,
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            textDecoration = if (act.isDone) TextDecoration.LineThrough else TextDecoration.None,
+                                            color = if (act.isDone) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface
+                                        )
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                        ) {
+                                            Text(
+                                                text = "${act.createdByName.ifBlank { "Staff" }} · ${NexusFormatters.formatDateDotTime(act.createdAtMs)}",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                            if (isFollowUp && act.dueAtMs > 0L) {
+                                                Text(
+                                                    text = if (act.isDone) "Done" else if (isOverdue) "Overdue (${NexusFormatters.formatDateShort(act.dueAtMs)})" else "Due ${NexusFormatters.formatDateShort(act.dueAtMs)}",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    color = if (act.isDone) semantics.success else if (isOverdue) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
+                                                )
+                                            }
+                                        }
+                                    }
+                                    IconButton(
+                                        onClick = {
+                                            deletingIds = deletingIds + act.id
+                                        },
+                                        enabled = act.id !in deletingIds,
+                                        modifier = Modifier.testTag("timeline_delete_${act.id}")
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.DeleteOutline,
+                                            contentDescription = "Delete activity",
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -404,6 +406,7 @@ fun OpenFollowUpsQueueSheet(
     val semantics = LocalNexusSemanticColors.current
     val itemsFlow = remember(orgId) { activityRepo.observeOpenFollowUps(orgId) }
     val items by itemsFlow.collectAsStateWithLifecycle(initialValue = emptyList())
+    var deletingQueueIds by remember { mutableStateOf(setOf<String>()) }
     val nowMs = System.currentTimeMillis()
 
     ModalBottomSheet(
@@ -497,76 +500,81 @@ fun OpenFollowUpsQueueSheet(
                             RecordActivityEntity.ENTITY_PURCHASE_ORDER -> "PO"
                             else -> "Sale"
                         }
-                        Surface(
-                            shape = RoundedCornerShape(14.dp),
-                            color = if (isOverdue) {
-                                MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.35f)
-                            } else {
-                                MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
-                            },
-                            border = BorderStroke(
-                                1.dp,
-                                if (isOverdue) MaterialTheme.colorScheme.error.copy(alpha = 0.4f) else semantics.borderSubtle
-                            ),
-                            modifier = Modifier.fillMaxWidth()
+                        SmokeDeleteRow(
+                            isDeleting = act.id in deletingQueueIds,
+                            onDeleteFinished = {
+                                deletingQueueIds = deletingQueueIds - act.id
+                                scope.launch { activityRepo.deleteActivity(act.id, expectedOrgId = orgId) }
+                            }
                         ) {
-                            Row(
-                                modifier = Modifier.padding(10.dp),
-                                verticalAlignment = Alignment.Top,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            Surface(
+                                shape = RoundedCornerShape(14.dp),
+                                color = if (isOverdue) {
+                                    MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.45f)
+                                } else {
+                                    MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
+                                },
+                                modifier = Modifier.fillMaxWidth()
                             ) {
-                                IconButton(
-                                    onClick = {
-                                        scope.launch {
-                                            activityRepo.setFollowUpDone(orgId, act.id, true)
-                                            onShowMessage("Follow-up completed")
-                                        }
-                                    },
-                                    modifier = Modifier.testTag("queue_done_${act.id}")
+                                Row(
+                                    modifier = Modifier.padding(10.dp),
+                                    verticalAlignment = Alignment.Top,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.RadioButtonUnchecked,
-                                        contentDescription = "Mark follow-up done",
-                                        tint = if (isOverdue) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
-                                    )
-                                }
-                                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                                    Text(
-                                        text = act.summary,
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        fontWeight = FontWeight.Medium
-                                    )
-                                    Row(
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                        verticalAlignment = Alignment.CenterVertically
+                                    IconButton(
+                                        onClick = {
+                                            scope.launch {
+                                                activityRepo.setFollowUpDone(orgId, act.id, true)
+                                                onShowMessage("Follow-up completed")
+                                            }
+                                        },
+                                        modifier = Modifier.testTag("queue_done_${act.id}")
                                     ) {
-                                        Text(
-                                            text = entityLabel,
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        Icon(
+                                            imageVector = Icons.Rounded.RadioButtonUnchecked,
+                                            contentDescription = "Mark follow-up done",
+                                            tint = if (isOverdue) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
                                         )
-                                        if (act.dueAtMs > 0L) {
+                                    }
+                                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                        Text(
+                                            text = act.summary,
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            fontWeight = FontWeight.Medium
+                                        )
+                                        Row(
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
                                             Text(
-                                                text = if (isOverdue) "Overdue (${NexusFormatters.formatDateShort(act.dueAtMs)})" else "Due ${NexusFormatters.formatDateShort(act.dueAtMs)}",
+                                                text = entityLabel,
                                                 style = MaterialTheme.typography.labelSmall,
-                                                fontWeight = FontWeight.SemiBold,
-                                                color = if (isOverdue) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
                                             )
+                                            if (act.dueAtMs > 0L) {
+                                                Text(
+                                                    text = if (isOverdue) "Overdue (${NexusFormatters.formatDateShort(act.dueAtMs)})" else "Due ${NexusFormatters.formatDateShort(act.dueAtMs)}",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    color = if (isOverdue) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
+                                                )
+                                            }
                                         }
                                     }
-                                }
-                                IconButton(
-                                    onClick = {
-                                        scope.launch { activityRepo.deleteActivity(act.id, expectedOrgId = orgId) }
-                                    },
-                                    modifier = Modifier.testTag("queue_delete_${act.id}")
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.DeleteOutline,
-                                        contentDescription = "Delete follow-up",
-                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.size(18.dp)
-                                    )
+                                    IconButton(
+                                        onClick = {
+                                            deletingQueueIds = deletingQueueIds + act.id
+                                        },
+                                        enabled = act.id !in deletingQueueIds,
+                                        modifier = Modifier.testTag("queue_delete_${act.id}")
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.DeleteOutline,
+                                            contentDescription = "Delete follow-up",
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
                                 }
                             }
                         }

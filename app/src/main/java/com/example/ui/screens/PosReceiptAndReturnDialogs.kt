@@ -18,8 +18,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -72,91 +74,16 @@ import com.example.core.hardware.InvoicePrintHelper
 import com.example.core.hardware.PairedPrinterDevice
 import com.example.core.hardware.ThermalReceiptFormatter
 import com.example.core.util.NexusFormatters
+import com.example.ui.components.InsetRowDivider
+import com.example.ui.components.InsetSectionCard
 import com.example.ui.components.NexusTextField
 import com.example.ui.components.ThermalReceiptPaperCard
+import com.example.ui.theme.LocalNexusSemanticColors
+import com.example.ui.theme.NexusRadius
 import com.example.ui.theme.TabularNumberStyle
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-
-@Composable
-fun HeldBillsDialog(
-    bills: List<HeldBillEntity>,
-    onResume: (HeldBillEntity) -> Unit,
-    onDiscard: (HeldBillEntity) -> Unit,
-    onDismiss: () -> Unit
-) {
-    var pendingDiscardBill by remember { mutableStateOf<HeldBillEntity?>(null) }
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Held Bills (${bills.size})") },
-        text = {
-            if (bills.isEmpty()) {
-                Text("No held bills on this device.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            } else {
-                LazyColumn(modifier = Modifier.heightIn(max = 300.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(bills, key = { it.id }) { b ->
-                        Surface(
-                            shape = MaterialTheme.shapes.small,
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(10.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(b.label, style = MaterialTheme.typography.titleSmall)
-                                    Text("${b.customerName} · ${NexusFormatters.formatDateTimeShort(b.createdAtMs)}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                }
-                                IconButton(
-                                    onClick = { onResume(b) },
-                                    modifier = Modifier.testTag("held_bill_resume_${b.id}")
-                                ) {
-                                    Icon(Icons.Rounded.Restore, contentDescription = "Resume bill", tint = MaterialTheme.colorScheme.primary)
-                                }
-                                IconButton(
-                                    onClick = { pendingDiscardBill = b },
-                                    modifier = Modifier.testTag("held_bill_discard_${b.id}")
-                                ) {
-                                    Icon(Icons.Rounded.Delete, contentDescription = "Discard bill", tint = MaterialTheme.colorScheme.error)
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        },
-        confirmButton = { TextButton(onClick = onDismiss) { Text("Close") } }
-    )
-
-    pendingDiscardBill?.let { target ->
-        AlertDialog(
-            onDismissRequest = { pendingDiscardBill = null },
-            title = { Text(stringResource(R.string.held_bill_discard_title)) },
-            text = {
-                Text(stringResource(R.string.held_bill_discard_body, target.label, target.customerName))
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        pendingDiscardBill = null
-                        onDiscard(target)
-                    },
-                    modifier = Modifier.testTag("confirm_discard_held_bill_button")
-                ) {
-                    Text(stringResource(R.string.held_bill_discard), color = MaterialTheme.colorScheme.error)
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { pendingDiscardBill = null }) {
-                    Text(stringResource(R.string.held_bill_keep))
-                }
-            }
-        )
-    }
-}
 
 @Composable
 fun ReceiptPreviewAndPrintDialog(
@@ -175,6 +102,7 @@ fun ReceiptPreviewAndPrintDialog(
     onShowMessage: (String) -> Unit,
     onDismiss: () -> Unit
 ) {
+    val semantics = LocalNexusSemanticColors.current
     val context = LocalContext.current
     val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
     val scope = rememberCoroutineScope()
@@ -221,8 +149,9 @@ fun ReceiptPreviewAndPrintDialog(
 
     Dialog(onDismissRequest = onDismiss) {
         Surface(
-            shape = MaterialTheme.shapes.large,
+            shape = RoundedCornerShape(NexusRadius.xl),
             color = MaterialTheme.colorScheme.surface,
+            shadowElevation = 1.dp,
             modifier = Modifier.fillMaxWidth()
         ) {
             Column(
@@ -251,7 +180,8 @@ fun ReceiptPreviewAndPrintDialog(
                                 widthChars = 32
                                 onWidthCharsChange(32)
                             },
-                            label = { Text("58mm") }
+                            label = { Text("58mm") },
+                            shape = CircleShape
                         )
                         FilterChip(
                             selected = widthChars == 48,
@@ -259,7 +189,8 @@ fun ReceiptPreviewAndPrintDialog(
                                 widthChars = 48
                                 onWidthCharsChange(48)
                             },
-                            label = { Text("80mm") }
+                            label = { Text("80mm") },
+                            shape = CircleShape
                         )
                         IconButton(
                             onClick = {
@@ -279,14 +210,14 @@ fun ReceiptPreviewAndPrintDialog(
 
                 if (changeDue > 0.009) {
                     Surface(
-                        shape = MaterialTheme.shapes.small,
-                        color = MaterialTheme.colorScheme.primaryContainer,
+                        shape = RoundedCornerShape(NexusRadius.md),
+                        color = semantics.incomeContainer,
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Text(
                             text = "Change due to customer: ${fmtMoney(currencySymbol, changeDue)}",
                             style = MaterialTheme.typography.labelLarge.merge(TabularNumberStyle),
-                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                            color = semantics.income,
                             modifier = Modifier.padding(10.dp)
                         )
                     }
@@ -328,6 +259,7 @@ fun ReceiptPreviewAndPrintDialog(
                             UpiLinkBuilder.openPaymentApp(ctx, qrData.first)
                                 .onFailure { onShowMessage(it.message ?: "No UPI payment app found on this device.") }
                         },
+                        shape = CircleShape,
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(48.dp)
@@ -340,32 +272,36 @@ fun ReceiptPreviewAndPrintDialog(
                 }
 
                 if (showPrinterList && pairedDevices.isNotEmpty()) {
-                    HorizontalDivider()
+                    HorizontalDivider(color = semantics.borderSubtle)
                     Text("Select Paired Thermal Printer:", style = MaterialTheme.typography.labelLarge)
-                    pairedDevices.forEach { dev ->
-                        Surface(
-                            onClick = {
-                                scope.launch {
-                                    val bytes = ThermalReceiptFormatter.buildEscPosBytes(org, detail, currencySymbol, widthChars)
-                                    BluetoothThermalPrinterHelper.printRaw(context, dev.address, bytes)
-                                        .onSuccess { onShowMessage("Sent to ${dev.name}") }
-                                        .onFailure { onShowMessage(it.message ?: "Print failed") }
-                                }
-                            },
-                            shape = MaterialTheme.shapes.small,
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(12.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    InsetSectionCard {
+                        pairedDevices.forEachIndexed { idx, dev ->
+                            Surface(
+                                onClick = {
+                                    scope.launch {
+                                        val bytes = ThermalReceiptFormatter.buildEscPosBytes(org, detail, currencySymbol, widthChars)
+                                        BluetoothThermalPrinterHelper.printRaw(context, dev.address, bytes)
+                                            .onSuccess { onShowMessage("Sent to ${dev.name}") }
+                                            .onFailure { onShowMessage(it.message ?: "Print failed") }
+                                    }
+                                },
+                                color = androidx.compose.ui.graphics.Color.Transparent,
+                                modifier = Modifier.fillMaxWidth()
                             ) {
-                                Icon(Icons.Rounded.Bluetooth, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                                Column {
-                                    Text(dev.name, style = MaterialTheme.typography.bodyMedium)
-                                    Text(dev.address, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Row(
+                                    modifier = Modifier.padding(12.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Icon(Icons.Rounded.Bluetooth, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                                    Column {
+                                        Text(dev.name, style = MaterialTheme.typography.bodyMedium)
+                                        Text(dev.address, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
                                 }
+                            }
+                            if (idx < pairedDevices.lastIndex) {
+                                InsetRowDivider(startIndent = 44.dp)
                             }
                         }
                     }
@@ -374,6 +310,7 @@ fun ReceiptPreviewAndPrintDialog(
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                     OutlinedButton(
                         onClick = { pdfLauncher.launch("${detail.sale.invoiceNo}.pdf") },
+                        shape = CircleShape,
                         modifier = Modifier.weight(1f).height(48.dp)
                     ) {
                         Icon(Icons.Rounded.PictureAsPdf, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -414,6 +351,7 @@ fun ReceiptPreviewAndPrintDialog(
                                     }.onFailure { onShowMessage("No share app available on this device.") }
                                 }
                             },
+                            shape = CircleShape,
                             modifier = Modifier.weight(1f).height(48.dp).testTag("receipt_whatsapp_button")
                         ) {
                             Icon(Icons.Rounded.Chat, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -433,6 +371,7 @@ fun ReceiptPreviewAndPrintDialog(
                                     context.startActivity(Intent.createChooser(send, "Share Receipt"))
                                 }.onFailure { onShowMessage("No share app available on this device.") }
                             },
+                            shape = CircleShape,
                             modifier = Modifier.weight(1f).height(48.dp).testTag("receipt_share_button")
                         ) {
                             Icon(Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -448,6 +387,7 @@ fun ReceiptPreviewAndPrintDialog(
                             InvoicePrintHelper.printInvoice(context, org, detail, currencySymbol)
                                 .onFailure { onShowMessage(it.message ?: "System print unavailable") }
                         },
+                        shape = CircleShape,
                         modifier = Modifier
                             .weight(1f)
                             .height(48.dp)
@@ -471,6 +411,7 @@ fun ReceiptPreviewAndPrintDialog(
                                     .onFailure { onShowMessage(it.message ?: "Bluetooth unavailable") }
                             }
                         },
+                        shape = CircleShape,
                         modifier = Modifier
                             .weight(1f)
                             .height(48.dp)
@@ -550,7 +491,12 @@ fun ReturnSaleDialog(
                         if (detail.sale.customerId.isNotBlank()) add("CREDIT_LEDGER" to "Credit Ledger")
                     }
                     methods.forEach { (id, label) ->
-                        FilterChip(selected = refundMethod == id, onClick = { refundMethod = id }, label = { Text(label) })
+                        FilterChip(
+                            selected = refundMethod == id,
+                            onClick = { refundMethod = id },
+                            label = { Text(label) },
+                            shape = CircleShape
+                        )
                     }
                 }
                 NexusTextField(
@@ -567,6 +513,7 @@ fun ReturnSaleDialog(
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
         confirmButton = {
             Button(
+                shape = CircleShape,
                 onClick = {
                     val parsed = qtyMap.mapValues { it.value.toDoubleOrNull() ?: 0.0 }
                     onConfirm(parsed, refundMethod, reason)

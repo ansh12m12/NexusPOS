@@ -18,6 +18,7 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.FlashOn
@@ -28,6 +29,7 @@ import androidx.compose.material.icons.rounded.PointOfSale
 import androidx.compose.material.icons.rounded.QrCode2
 import androidx.compose.material.icons.rounded.ViewList
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -47,6 +49,8 @@ import com.example.ui.components.CeramicComboboxSearch
 import com.example.ui.components.NexusTabTitle
 import com.example.ui.theme.LocalNexusSemanticColors
 import com.example.ui.theme.MonoTabularStyle
+import com.example.ui.theme.NexusElevation
+import com.example.ui.theme.NexusRadius
 import com.example.ui.theme.TabularNumberStyle
 
 @Composable
@@ -61,33 +65,32 @@ internal fun FastExpressCheckoutBar(
 ) {
     val semantics = LocalNexusSemanticColors.current
     Surface(
-        shape = RoundedCornerShape(18.dp),
+        shape = RoundedCornerShape(NexusRadius.xl),
         color = MaterialTheme.colorScheme.surface,
-        shadowElevation = 6.dp,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.25f)),
+        shadowElevation = 14.dp,
         modifier = modifier.fillMaxWidth()
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 8.dp, vertical = 6.dp),
+                .padding(horizontal = 8.dp, vertical = 7.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             Surface(
                 onClick = onOpenBill,
-                shape = RoundedCornerShape(14.dp),
-                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f),
+                shape = RoundedCornerShape(NexusRadius.md),
+                color = MaterialTheme.colorScheme.primaryContainer,
                 modifier = Modifier.weight(1f).height(48.dp)
             ) {
                 Column(
-                    modifier = Modifier.padding(horizontal = 10.dp),
+                    modifier = Modifier.padding(horizontal = 12.dp),
                     verticalArrangement = Arrangement.Center
                 ) {
                     Text(
                         text = "$itemCount item${if (itemCount == 1) "" else "s"}" + (customerName?.let { " · $it" } ?: ""),
                         style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -95,46 +98,46 @@ internal fun FastExpressCheckoutBar(
                         text = totalFormatted,
                         style = MaterialTheme.typography.titleMedium.merge(MonoTabularStyle),
                         fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.primary,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
                         maxLines = 1
                     )
                 }
             }
             Surface(
                 onClick = onExpressCash,
-                shape = RoundedCornerShape(14.dp),
-                color = semantics.success,
+                shape = RoundedCornerShape(NexusRadius.md),
+                color = semantics.income,
                 modifier = Modifier.height(48.dp).testTag("pos_express_cash_button")
             ) {
                 Row(
-                    modifier = Modifier.padding(horizontal = 12.dp),
+                    modifier = Modifier.padding(horizontal = 14.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
                 ) {
                     Icon(
                         Icons.Rounded.Payments,
                         contentDescription = "Instant cash checkout",
-                        tint = semantics.onSuccess,
+                        tint = semantics.onIncome,
                         modifier = Modifier.size(16.dp)
                     )
                     Text(
                         text = "Cash",
                         style = MaterialTheme.typography.labelLarge,
                         fontWeight = FontWeight.Bold,
-                        color = semantics.onSuccess
+                        color = semantics.onIncome
                     )
                 }
             }
             Surface(
                 onClick = onExpressUpi,
-                shape = RoundedCornerShape(14.dp),
+                shape = RoundedCornerShape(NexusRadius.md),
                 color = MaterialTheme.colorScheme.primary,
                 modifier = Modifier.height(48.dp).testTag("pos_express_upi_button")
             ) {
                 Row(
-                    modifier = Modifier.padding(horizontal = 12.dp),
+                    modifier = Modifier.padding(horizontal = 14.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
                 ) {
                     Icon(
                         Icons.Rounded.QrCode2,
@@ -192,9 +195,8 @@ internal fun CatalogPane(
                 ) {
                     Surface(
                         onClick = onToggleGridView,
-                        shape = RoundedCornerShape(14.dp),
+                        shape = RoundedCornerShape(NexusRadius.md),
                         color = MaterialTheme.colorScheme.surface,
-                        border = BorderStroke(1.dp, semantics.borderSubtle),
                         modifier = Modifier.size(48.dp).testTag("pos_view_toggle_button")
                     ) {
                         Box(contentAlignment = Alignment.Center) {
@@ -208,26 +210,25 @@ internal fun CatalogPane(
                     }
                     Surface(
                         onClick = onOpenHeld,
-                        shape = RoundedCornerShape(50),
-                        color = MaterialTheme.colorScheme.surface,
-                        border = BorderStroke(1.dp, semantics.borderSubtle),
+                        shape = RoundedCornerShape(NexusRadius.md),
+                        color = if (heldCount > 0) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
                         modifier = Modifier.height(48.dp).testTag("pos_held_button")
                     ) {
                         Row(
-                            modifier = Modifier.padding(horizontal = 12.dp),
+                            modifier = Modifier.padding(horizontal = 13.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(5.dp)
                         ) {
                             Icon(
                                 Icons.Rounded.PauseCircleOutline,
                                 contentDescription = "Held bills",
-                                tint = MaterialTheme.colorScheme.primary,
+                                tint = if (heldCount > 0) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.primary,
                                 modifier = Modifier.size(18.dp)
                             )
                             Text(
                                 text = if (heldCount > 0) "$heldCount held" else "Held",
-                                style = TabularNumberStyle.merge(MaterialTheme.typography.labelLarge),
-                                color = MaterialTheme.colorScheme.primary
+                                style = TabularNumberStyle.merge(MaterialTheme.typography.labelLarge).copy(fontWeight = FontWeight.SemiBold),
+                                color = if (heldCount > 0) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.primary
                             )
                         }
                     }
@@ -267,18 +268,29 @@ internal fun CatalogPane(
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             modifier = Modifier.horizontalScroll(rememberScrollState())
         ) {
+            val chipColors = FilterChipDefaults.filterChipColors(
+                containerColor = semantics.tonalSurface,
+                labelColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer
+            )
             FilterChip(
                 selected = selectedCategory == "ALL",
                 onClick = { onCategorySelect("ALL") },
                 label = { Text("All") },
-                shape = RoundedCornerShape(50)
+                shape = RoundedCornerShape(NexusRadius.md),
+                colors = chipColors,
+                border = null
             )
             categories.forEach { cat ->
+                val isSel = selectedCategory == cat
                 FilterChip(
-                    selected = selectedCategory == cat,
+                    selected = isSel,
                     onClick = { onCategorySelect(cat) },
                     label = { Text(cat) },
-                    shape = RoundedCornerShape(50)
+                    shape = RoundedCornerShape(NexusRadius.md),
+                    colors = chipColors,
+                    border = null
                 )
             }
         }
@@ -310,30 +322,28 @@ internal fun CatalogPane(
                         val qty = cartQtyMap[tp.id] ?: 0.0
                         Surface(
                             onClick = { onAddProduct(tp) },
-                            shape = RoundedCornerShape(10.dp),
+                            shape = RoundedCornerShape(NexusRadius.md),
                             color = if (qty > 0.0) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
-                            border = BorderStroke(
-                                1.dp,
-                                if (qty > 0.0) MaterialTheme.colorScheme.primary else semantics.borderSubtle
-                            ),
+                            shadowElevation = if (qty > 0.0) 2.dp else 1.dp,
                             modifier = Modifier.height(48.dp).testTag("pos_quick_add_${tp.sku}")
                         ) {
                             Row(
-                                modifier = Modifier.padding(horizontal = 10.dp),
+                                modifier = Modifier.padding(horizontal = 13.dp),
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
                                 Text(
                                     text = tp.name,
                                     style = MaterialTheme.typography.labelMedium,
                                     fontWeight = FontWeight.SemiBold,
+                                    color = if (qty > 0.0) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
                                 Text(
                                     text = if (qty > 0.0) "×${trimPosQty(qty)}" else fmtMoney(currencySymbol, tp.sellingPrice),
-                                    style = MaterialTheme.typography.labelSmall.merge(MonoTabularStyle),
-                                    color = if (qty > 0.0) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                                    style = MaterialTheme.typography.labelSmall.merge(MonoTabularStyle).copy(fontWeight = FontWeight.SemiBold),
+                                    color = if (qty > 0.0) MaterialTheme.colorScheme.primary else semantics.income
                                 )
                             }
                         }

@@ -2,7 +2,6 @@ package com.example.ui.screens
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -37,7 +36,6 @@ import androidx.compose.material.icons.rounded.TableRestaurant
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.material.icons.rounded.VolunteerActivism
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -59,8 +57,14 @@ import com.example.core.security.EmployeeRole
 import com.example.core.security.Permission
 import com.example.core.security.RbacPolicy
 import com.example.ui.components.AccessRestrictedCard
+import com.example.ui.components.CategoryIconBadge
+import com.example.ui.components.InsetRowDivider
+import com.example.ui.components.InsetSectionCard
+import com.example.ui.components.InsetSectionHeader
 import com.example.ui.components.confirmTick
 import com.example.ui.components.tapLight
+import com.example.ui.theme.LocalNexusSemanticColors
+import com.example.ui.theme.NexusRadius
 
 @Composable
 fun FeatureModulesScreen(
@@ -104,14 +108,15 @@ fun FeatureModulesScreen(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
+                val semantics = LocalNexusSemanticColors.current
                 Surface(
                     shape = RoundedCornerShape(100),
-                    color = MaterialTheme.colorScheme.primaryContainer
+                    color = semantics.incomeContainer
                 ) {
                     Text(
-                        "${flags.activeModuleCount} ON",
+                        "● ${flags.activeModuleCount} ON",
                         style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                        color = semantics.income,
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
                     )
                 }
@@ -123,11 +128,7 @@ fun FeatureModulesScreen(
             }
 
             // One-tap presets
-            Text(
-                "Quick Business Presets",
-                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+            InsetSectionHeader(title = "Quick Business Presets")
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 BusinessPreset.entries.chunked(2).forEach { pair ->
                     Row(
@@ -142,14 +143,10 @@ fun FeatureModulesScreen(
                                     haptic.confirmTick()
                                     onApplyPreset(preset)
                                 },
-                                shape = MaterialTheme.shapes.medium,
-                                color = if (isActive) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f)
+                                shape = RoundedCornerShape(NexusRadius.md),
+                                color = if (isActive) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f)
                                 else MaterialTheme.colorScheme.surface,
-                                border = BorderStroke(
-                                    width = if (isActive) 1.5.dp else 1.dp,
-                                    color = if (isActive) MaterialTheme.colorScheme.primary
-                                    else MaterialTheme.colorScheme.outlineVariant
-                                ),
+                                shadowElevation = if (isActive) 0.dp else 1.dp,
                                 modifier = Modifier
                                     .weight(1f)
                                     .testTag("preset_${preset.id.lowercase()}")
@@ -192,17 +189,7 @@ fun FeatureModulesScreen(
             }
 
             // Restaurant Suite card
-            Surface(
-                shape = MaterialTheme.shapes.large,
-                color = MaterialTheme.colorScheme.surface,
-                border = BorderStroke(
-                    width = if (flags.restaurantMode) 1.5.dp else 1.dp,
-                    color = if (flags.restaurantMode) MaterialTheme.colorScheme.primary
-                    else MaterialTheme.colorScheme.outlineVariant
-                ),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(modifier = Modifier.padding(vertical = 4.dp)) {
+            InsetSectionCard {
                     ModuleSwitchRow(
                         icon = Icons.Rounded.Restaurant,
                         title = "Restaurant & Cafe Mode",
@@ -219,7 +206,7 @@ fun FeatureModulesScreen(
                             modifier = Modifier.padding(start = 16.dp, bottom = 6.dp),
                             verticalArrangement = Arrangement.spacedBy(2.dp)
                         ) {
-                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                            InsetRowDivider(startIndent = 52.dp)
                             ModuleSwitchRow(
                                 icon = Icons.Rounded.TableRestaurant,
                                 title = "Tables & Floor Zones",
@@ -288,22 +275,11 @@ fun FeatureModulesScreen(
                             )
                         }
                     }
-                }
             }
 
             // Core Retail Modules card
-            Text(
-                "Retail & Back-Office Modules",
-                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            Surface(
-                shape = MaterialTheme.shapes.large,
-                color = MaterialTheme.colorScheme.surface,
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(modifier = Modifier.padding(vertical = 4.dp)) {
+            InsetSectionHeader(title = "Retail & Back-Office Modules")
+            InsetSectionCard {
                     ModuleSwitchRow(
                         icon = Icons.Rounded.LocalShipping,
                         title = "Suppliers & Purchase Orders",
@@ -315,7 +291,7 @@ fun FeatureModulesScreen(
                         },
                         testTag = "toggle_suppliers_po"
                     )
-                    HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.outlineVariant)
+                    InsetRowDivider(startIndent = 64.dp)
                     ModuleSwitchRow(
                         icon = Icons.Rounded.AccountBalanceWallet,
                         title = "Customer Credit Ledger",
@@ -327,7 +303,7 @@ fun FeatureModulesScreen(
                         },
                         testTag = "toggle_credit_ledger"
                     )
-                    HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.outlineVariant)
+                    InsetRowDivider(startIndent = 64.dp)
                     ModuleSwitchRow(
                         icon = Icons.Rounded.QrCode2,
                         title = "QR Loyalty & Rewards",
@@ -339,7 +315,7 @@ fun FeatureModulesScreen(
                         },
                         testTag = "toggle_loyalty"
                     )
-                    HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.outlineVariant)
+                    InsetRowDivider(startIndent = 64.dp)
                     ModuleSwitchRow(
                         icon = Icons.Rounded.Assessment,
                         title = "Expenses, Cash Drawer & Reports",
@@ -351,7 +327,7 @@ fun FeatureModulesScreen(
                         },
                         testTag = "toggle_finance"
                     )
-                    HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.outlineVariant)
+                    InsetRowDivider(startIndent = 64.dp)
                     ModuleSwitchRow(
                         icon = Icons.Rounded.Storefront,
                         title = "Multi-Branch & Transfers",
@@ -363,7 +339,7 @@ fun FeatureModulesScreen(
                         },
                         testTag = "toggle_multi_branch"
                     )
-                    HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.outlineVariant)
+                    InsetRowDivider(startIndent = 64.dp)
                     ModuleSwitchRow(
                         icon = Icons.Rounded.Medication,
                         title = "Pharmacy Mode (Rx)",
@@ -375,7 +351,6 @@ fun FeatureModulesScreen(
                         },
                         testTag = "toggle_pharmacy"
                     )
-                }
             }
 
             // Reassurance footer
@@ -422,13 +397,14 @@ private fun ModuleSwitchRow(
             .padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Icon(
-            imageVector = icon,
+        CategoryIconBadge(
+            icon = icon,
             contentDescription = title,
             tint = if (checked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.size(22.dp)
+            containerColor = if (checked) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f)
+            else MaterialTheme.colorScheme.surfaceContainerHigh
         )
-        Spacer(Modifier.width(14.dp))
+        Spacer(Modifier.width(12.dp))
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 title,

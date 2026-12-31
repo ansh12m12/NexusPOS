@@ -9,7 +9,6 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -60,11 +59,9 @@ import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -97,12 +94,18 @@ import com.example.core.database.OrganisationEntity
 import com.example.core.datastore.AppLanguage
 import com.example.core.datastore.ThemeMode
 import com.example.core.datastore.ThemePalette
+import com.example.core.datastore.UiStylePreset
 import com.example.core.security.EmployeeRole
 import com.example.core.security.Permission
 import com.example.core.security.RbacPolicy
 import com.example.ui.components.AccessRestrictedCard
+import com.example.ui.components.CapsuleFilterChip
+import com.example.ui.components.CategoryIconBadge
 import com.example.ui.components.DuplicateWarningBadge
 import com.example.ui.components.FormSectionCard
+import com.example.ui.components.InsetRowDivider
+import com.example.ui.components.InsetSectionCard
+import com.example.ui.components.InsetSectionHeader
 import com.example.ui.components.NexusGliderTabItem
 import com.example.ui.components.NexusGliderTabs
 import com.example.ui.components.NexusPrimaryButton
@@ -112,6 +115,8 @@ import com.example.ui.components.ThemeSwatchCarousel
 import com.example.ui.components.rememberReducedMotion
 import com.example.ui.theme.LocalNexusSemanticColors
 import com.example.ui.theme.MonoTabularStyle
+import com.example.ui.theme.NexusRadius
+import com.example.ui.theme.styleTokensFor
 
 @Composable
 fun SettingsScreen(
@@ -119,6 +124,7 @@ fun SettingsScreen(
     employee: EmployeeEntity,
     themeMode: ThemeMode,
     themePalette: ThemePalette = ThemePalette.WARM_CERAMIC,
+    uiStylePreset: UiStylePreset = UiStylePreset.SOFT_BORDERLESS,
     oledTrueBlack: Boolean = false,
     scanBeepEnabled: Boolean = true,
     thermalPaperWidthChars: Int = 32,
@@ -126,6 +132,7 @@ fun SettingsScreen(
     language: AppLanguage,
     onThemeChange: (ThemeMode) -> Unit,
     onPaletteChange: (ThemePalette) -> Unit = {},
+    onUiStyleChange: (UiStylePreset) -> Unit = {},
     onOledTrueBlackChange: (Boolean) -> Unit = {},
     onScanBeepChange: (Boolean) -> Unit = {},
     onThermalPaperWidthChange: (Int) -> Unit = {},
@@ -258,6 +265,7 @@ fun SettingsScreen(
                     3 -> AppearanceSettingsTab(
                         themeMode = themeMode,
                         themePalette = themePalette,
+                        uiStylePreset = uiStylePreset,
                         oledTrueBlack = oledTrueBlack,
                         scanBeepEnabled = scanBeepEnabled,
                         dockItems = dockItems,
@@ -265,6 +273,7 @@ fun SettingsScreen(
                         language = language,
                         onThemeChange = onThemeChange,
                         onPaletteChange = onPaletteChange,
+                        onUiStyleChange = onUiStyleChange,
                         onOledTrueBlackChange = onOledTrueBlackChange,
                         onScanBeepChange = onScanBeepChange,
                         onDockItemsChange = onDockItemsChange,
@@ -462,10 +471,10 @@ private fun StoreSettingsTab(
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 listOf("GST", "VAT", "SALES_TAX", "NONE").forEach { scheme ->
-                    FilterChip(
+                    CapsuleFilterChip(
+                        label = scheme.replace("_", " "),
                         selected = taxScheme == scheme,
-                        onClick = { taxScheme = scheme },
-                        label = { Text(scheme.replace("_", " ")) }
+                        onClick = { taxScheme = scheme }
                     )
                 }
             }
@@ -479,10 +488,10 @@ private fun StoreSettingsTab(
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 listOf("INR", "USD", "EUR", "GBP", "AED").forEach { cur ->
-                    FilterChip(
+                    CapsuleFilterChip(
+                        label = cur,
                         selected = currencyCode == cur,
-                        onClick = { currencyCode = cur },
-                        label = { Text(cur) }
+                        onClick = { currencyCode = cur }
                     )
                 }
             }
@@ -512,19 +521,31 @@ private fun StoreSettingsTab(
                 },
                 switchTestTag = "settings_pin_lock_switch"
             )
-            OutlinedButton(
+            Surface(
                 onClick = {
                     enableLockOnPinSave = false
                     showPinDialog = true
                 },
+                shape = RoundedCornerShape(NexusRadius.md),
+                color = semantics.tonalSurface,
                 modifier = Modifier
                     .fillMaxWidth()
                     .heightIn(min = 48.dp)
                     .testTag("settings_set_pin_button")
             ) {
-                Icon(Icons.Rounded.Pin, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(8.dp))
-                Text(if (ownerHasPin) "Change App Lock PIN" else "Create App Lock PIN")
+                Row(
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center
+                ) {
+                    Icon(Icons.Rounded.Pin, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        if (ownerHasPin) "Change App Lock PIN" else "Create App Lock PIN",
+                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                }
             }
             HorizontalDivider(color = semantics.borderSubtle.copy(alpha = 0.7f))
             SettingsSwitchRow(
@@ -564,31 +585,48 @@ private fun StoreSettingsTab(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    OutlinedButton(
+                    Surface(
                         onClick = onOpenBusinessSwitcher,
+                        shape = RoundedCornerShape(NexusRadius.md),
+                        color = semantics.tonalSurface,
                         modifier = Modifier
                             .weight(1f)
                             .heightIn(min = 48.dp)
                             .testTag("settings_switch_business_button")
                     ) {
-                        Icon(Icons.Rounded.SwapHoriz, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text("Switch / Add", maxLines = 1)
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.Center
+                        ) {
+                            Icon(Icons.Rounded.SwapHoriz, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Switch / Add", style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold), color = MaterialTheme.colorScheme.onSurface, maxLines = 1)
+                        }
                     }
-                    OutlinedButton(
+                    Surface(
                         onClick = onOpenEditBusiness,
+                        shape = RoundedCornerShape(NexusRadius.md),
+                        color = semantics.tonalSurface,
                         modifier = Modifier
                             .weight(1f)
                             .heightIn(min = 48.dp)
                             .testTag("settings_edit_business_button")
                     ) {
-                        Icon(Icons.Rounded.Edit, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text("Edit Profile", maxLines = 1)
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.Center
+                        ) {
+                            Icon(Icons.Rounded.Edit, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Edit Profile", style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold), color = MaterialTheme.colorScheme.onSurface, maxLines = 1)
+                        }
                     }
                 }
                 Button(
                     onClick = onOpenDeleteBusiness,
+                    shape = RoundedCornerShape(NexusRadius.md),
                     colors = ButtonDefaults.buttonColors(
                         containerColor = MaterialTheme.colorScheme.errorContainer,
                         contentColor = MaterialTheme.colorScheme.onErrorContainer
@@ -669,7 +707,7 @@ private fun RulesSettingsTab(
         Surface(
             shape = MaterialTheme.shapes.large,
             color = MaterialTheme.colorScheme.surface,
-            border = BorderStroke(1.dp, semantics.borderSubtle),
+            shadowElevation = 1.dp,
             modifier = Modifier.fillMaxWidth()
         ) {
             Column(modifier = Modifier.fillMaxWidth()) {
@@ -763,6 +801,7 @@ private fun SmsSettingsTab(
 private fun AppearanceSettingsTab(
     themeMode: ThemeMode,
     themePalette: ThemePalette,
+    uiStylePreset: UiStylePreset,
     oledTrueBlack: Boolean,
     scanBeepEnabled: Boolean,
     dockItems: List<String>,
@@ -770,6 +809,7 @@ private fun AppearanceSettingsTab(
     language: AppLanguage,
     onThemeChange: (ThemeMode) -> Unit,
     onPaletteChange: (ThemePalette) -> Unit,
+    onUiStyleChange: (UiStylePreset) -> Unit,
     onOledTrueBlackChange: (Boolean) -> Unit,
     onScanBeepChange: (Boolean) -> Unit,
     onDockItemsChange: (List<String>) -> Unit,
@@ -787,7 +827,7 @@ private fun AppearanceSettingsTab(
         FormSectionCard(
             icon = Icons.Rounded.Palette,
             title = stringResource(R.string.settings_theme),
-            subtitle = "Applies instantly across every counter screen"
+            subtitle = "12 live color palettes & 4 surface styles"
         ) {
             NexusSegmentedControl(
                 options = listOf(
@@ -799,13 +839,85 @@ private fun AppearanceSettingsTab(
                 onSelect = onThemeChange,
                 testTagPrefix = "settings_theme_mode"
             )
-            Text("Color Palette", style = MaterialTheme.typography.titleSmall)
+            HorizontalDivider(color = semantics.borderSubtle.copy(alpha = 0.7f))
+            Text(
+                text = "Color Palette (${ThemePalette.entries.size})",
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.onSurface
+            )
             ThemeSwatchCarousel(
                 selected = themePalette,
                 darkTheme = previewDark,
                 oledDark = oledTrueBlack,
                 onSelect = onPaletteChange
             )
+            HorizontalDivider(color = semantics.borderSubtle.copy(alpha = 0.7f))
+            Text(
+                text = "Surface Style",
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                UiStylePreset.entries.forEach { preset ->
+                    val tokens = remember(preset) { styleTokensFor(preset) }
+                    val isSelected = preset == uiStylePreset
+                    Surface(
+                        onClick = { onUiStyleChange(preset) },
+                        shape = RoundedCornerShape(tokens.cornerMd),
+                        color = if (isSelected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f) else semantics.tonalSurface,
+                        shadowElevation = if (isSelected) 3.dp else 1.dp,
+                        modifier = Modifier
+                            .width(116.dp)
+                            .heightIn(min = 78.dp)
+                            .testTag("settings_style_${preset.name.lowercase()}")
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Surface(
+                                shape = RoundedCornerShape(tokens.cornerSm),
+                                color = MaterialTheme.colorScheme.surface,
+                                shadowElevation = tokens.cardElevation,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(22.dp)
+                            ) {
+                                Box(modifier = Modifier.fillMaxSize().padding(horizontal = 6.dp), contentAlignment = Alignment.CenterStart) {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth(if (isSelected) 0.72f else 0.48f)
+                                            .height(5.dp)
+                                            .background(
+                                                if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f),
+                                                RoundedCornerShape(tokens.cornerSm)
+                                            )
+                                    )
+                                }
+                            }
+                            Text(
+                                text = preset.label,
+                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                                color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = preset.tagline,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
+            }
             HorizontalDivider(color = semantics.borderSubtle.copy(alpha = 0.7f))
             SettingsSwitchRow(
                 title = stringResource(R.string.settings_oled_black),
@@ -842,10 +954,10 @@ private fun AppearanceSettingsTab(
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 AppLanguage.entries.forEach { lang ->
-                    FilterChip(
+                    CapsuleFilterChip(
+                        label = lang.displayName,
                         selected = language == lang,
                         onClick = { if (lang != language) onApplyLanguage(lang) },
-                        label = { Text(lang.displayName) },
                         modifier = Modifier.testTag("settings_lang_${lang.code}")
                     )
                 }
@@ -873,38 +985,28 @@ private fun AdminSettingsTab(
 ) {
     val semantics = LocalNexusSemanticColors.current
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Surface(
-            shape = MaterialTheme.shapes.large,
-            color = MaterialTheme.colorScheme.surface,
-            border = BorderStroke(1.dp, semantics.borderSubtle),
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Column(
-                modifier = Modifier.padding(12.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
-                Text(
-                    text = "MODULES & TOOLS",
-                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(start = 10.dp, top = 4.dp, bottom = 4.dp)
-                )
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            InsetSectionHeader(title = "Modules & Tools")
+            InsetSectionCard {
                 SettingsLinkRow(
                     icon = Icons.Rounded.Tune,
                     title = "Feature Modules",
                     subtitle = "${featureFlags.activeModuleCount} active · Enable Restaurant, Loyalty & Reports",
+                    badge = "● ${featureFlags.activeModuleCount}",
                     onClick = onOpenFeatures,
                     testTag = "settings_link_features"
                 )
+                InsetRowDivider(startIndent = 60.dp)
                 SettingsLinkRow(
                     icon = Icons.Rounded.CloudSync,
                     title = "Sync, Branches & Backups",
                     subtitle = if (pendingSyncCount > 0 && !isLocalOnly) "$pendingSyncCount pending sync" else "Outlets, cloud sync & pharmacy register",
-                    badge = if (pendingSyncCount > 0 && !isLocalOnly) "$pendingSyncCount" else null,
+                    badge = if (pendingSyncCount > 0 && !isLocalOnly) "● $pendingSyncCount" else null,
                     onClick = onOpenOperations,
                     testTag = "settings_link_operations"
                 )
                 if (featureFlags.loyalty) {
+                    InsetRowDivider(startIndent = 60.dp)
                     SettingsLinkRow(
                         icon = Icons.Rounded.QrCode2,
                         title = "QR Loyalty",
@@ -913,16 +1015,12 @@ private fun AdminSettingsTab(
                         testTag = "settings_link_loyalty"
                     )
                 }
-                HorizontalDivider(
-                    modifier = Modifier.padding(vertical = 6.dp),
-                    color = semantics.borderSubtle
-                )
-                Text(
-                    text = "SECURITY & SUPPORT",
-                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(start = 10.dp, top = 2.dp, bottom = 4.dp)
-                )
+            }
+        }
+
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            InsetSectionHeader(title = "Security & Support")
+            InsetSectionCard {
                 SettingsLinkRow(
                     icon = Icons.Rounded.Groups,
                     title = "Staff & PINs",
@@ -930,6 +1028,7 @@ private fun AdminSettingsTab(
                     onClick = onOpenStaff,
                     testTag = "settings_link_staff"
                 )
+                InsetRowDivider(startIndent = 60.dp)
                 SettingsLinkRow(
                     icon = Icons.Rounded.History,
                     title = "Audit Log",
@@ -937,6 +1036,7 @@ private fun AdminSettingsTab(
                     onClick = onOpenAudit,
                     testTag = "settings_link_audit"
                 )
+                InsetRowDivider(startIndent = 60.dp)
                 SettingsLinkRow(
                     icon = Icons.AutoMirrored.Rounded.HelpOutline,
                     title = "Help & Guide",
@@ -944,11 +1044,12 @@ private fun AdminSettingsTab(
                     onClick = onOpenHelp,
                     testTag = "settings_link_help"
                 )
+                InsetRowDivider(startIndent = 60.dp)
                 SettingsLinkRow(
                     icon = Icons.Rounded.BugReport,
                     title = "Error Logs",
                     subtitle = if (errorCount > 0) "$errorCount recorded" else "Diagnostics & export",
-                    badge = if (errorCount > 0) "$errorCount" else null,
+                    badge = if (errorCount > 0) "● $errorCount" else null,
                     isAlertBadge = errorCount > 0,
                     onClick = onOpenErrorLogs,
                     testTag = "settings_link_error_logs"
@@ -961,20 +1062,33 @@ private fun AdminSettingsTab(
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             if (pinLockEnabled) {
-                OutlinedButton(
+                Surface(
                     onClick = onLockCounter,
+                    shape = RoundedCornerShape(NexusRadius.md),
+                    color = semantics.tonalSurface,
                     modifier = Modifier
                         .weight(1f)
                         .heightIn(min = 48.dp)
                         .testTag("settings_lock_button")
                 ) {
-                    Icon(Icons.Rounded.Lock, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text("Lock")
+                    Row(
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center
+                    ) {
+                        Icon(Icons.Rounded.Lock, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            "Lock",
+                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
                 }
             }
             Button(
                 onClick = onSignOut,
+                shape = RoundedCornerShape(NexusRadius.md),
                 colors = ButtonDefaults.buttonColors(
                     containerColor = MaterialTheme.colorScheme.errorContainer,
                     contentColor = MaterialTheme.colorScheme.onErrorContainer
@@ -1049,22 +1163,18 @@ private fun SettingsLinkRow(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 10.dp, vertical = 8.dp),
+                .padding(horizontal = 14.dp, vertical = 11.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Surface(
-                shape = MaterialTheme.shapes.small,
-                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f),
-                modifier = Modifier.size(36.dp)
-            ) {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.padding(8.dp)
-                )
-            }
+            CategoryIconBadge(
+                icon = icon,
+                tint = MaterialTheme.colorScheme.primary,
+                containerColor = MaterialTheme.colorScheme.primaryContainer,
+                size = 34.dp,
+                iconSize = 18.dp,
+                cornerRadius = 10.dp
+            )
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = title,
@@ -1082,15 +1192,15 @@ private fun SettingsLinkRow(
             }
             if (!badge.isNullOrBlank()) {
                 Surface(
-                    shape = RoundedCornerShape(50),
-                    color = if (isAlertBadge) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.secondaryContainer
+                    shape = RoundedCornerShape(NexusRadius.pill),
+                    color = if (isAlertBadge) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.primaryContainer
                 ) {
                     Text(
                         text = badge,
                         style = MaterialTheme.typography.labelSmall.merge(MonoTabularStyle),
                         fontWeight = FontWeight.Bold,
-                        color = if (isAlertBadge) MaterialTheme.colorScheme.onError else MaterialTheme.colorScheme.onSecondaryContainer,
-                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                        color = if (isAlertBadge) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
                     )
                 }
             }
@@ -1165,16 +1275,16 @@ private fun FeaturePreferencesCard(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                FilterChip(
+                CapsuleFilterChip(
+                    label = stringResource(R.string.settings_thermal_58mm),
                     selected = thermalPaperWidthChars == 32,
                     onClick = { onThermalPaperWidthChange(32) },
-                    label = { Text(stringResource(R.string.settings_thermal_58mm)) },
                     modifier = Modifier.testTag("settings_thermal_58mm_chip")
                 )
-                FilterChip(
+                CapsuleFilterChip(
+                    label = stringResource(R.string.settings_thermal_80mm),
                     selected = thermalPaperWidthChars == 48,
                     onClick = { onThermalPaperWidthChange(48) },
-                    label = { Text(stringResource(R.string.settings_thermal_80mm)) },
                     modifier = Modifier.testTag("settings_thermal_80mm_chip")
                 )
             }
@@ -1234,19 +1344,12 @@ private fun FeaturePreferencesCard(
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 NegativeStockPolicy.entries.forEach { policy ->
-                    FilterChip(
+                    CapsuleFilterChip(
+                        label = policy.label,
                         selected = negativeStockPolicy == policy,
                         onClick = { negativeStockPolicy = policy },
-                        label = {
-                            Text(
-                                policy.label,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        },
                         modifier = Modifier
                             .weight(1f)
-                            .heightIn(min = 48.dp)
                             .testTag("settings_negative_stock_${policy.name.lowercase()}")
                     )
                 }
@@ -1256,16 +1359,24 @@ private fun FeaturePreferencesCard(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            OutlinedButton(
+            Surface(
                 onClick = onOpenFeatureModules,
+                shape = RoundedCornerShape(NexusRadius.md),
+                color = semantics.tonalSurface,
                 modifier = Modifier
                     .weight(1f)
                     .heightIn(min = 48.dp)
                     .testTag("settings_store_open_features_button")
             ) {
-                Icon(Icons.Rounded.Tune, contentDescription = null, modifier = Modifier.size(16.dp))
-                Spacer(Modifier.width(6.dp))
-                Text("Modules (${featureFlags.activeModuleCount})", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Row(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center
+                ) {
+                    Icon(Icons.Rounded.Tune, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Modules (${featureFlags.activeModuleCount})", style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold), color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
             }
             Button(
                 onClick = {
@@ -1280,6 +1391,7 @@ private fun FeaturePreferencesCard(
                         )
                     )
                 },
+                shape = RoundedCornerShape(NexusRadius.md),
                 modifier = Modifier
                     .weight(1f)
                     .heightIn(min = 48.dp)
@@ -1290,16 +1402,28 @@ private fun FeaturePreferencesCard(
                 Text("Save Defaults", maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
-        OutlinedButton(
+        Surface(
             onClick = onOpenPricingRules,
+            shape = RoundedCornerShape(NexusRadius.md),
+            color = semantics.tonalSurface,
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(min = 48.dp)
                 .testTag("settings_open_pricing_rules_button")
         ) {
-            Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp))
-            Spacer(Modifier.width(6.dp))
-            Text("Manage Pricing Rules & Promos")
+            Row(
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.Center
+            ) {
+                Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    "Manage Pricing Rules & Promos",
+                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+            }
         }
     }
 }

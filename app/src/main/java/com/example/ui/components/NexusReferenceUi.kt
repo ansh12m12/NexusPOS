@@ -151,7 +151,7 @@ fun NexusPressCard(
     enabled: Boolean = true,
     shape: RoundedCornerShape = RoundedCornerShape(16.dp),
     color: Color = MaterialTheme.colorScheme.surface,
-    border: BorderStroke? = BorderStroke(1.dp, LocalNexusSemanticColors.current.borderSubtle),
+    border: BorderStroke? = null,
     content: @Composable () -> Unit
 ) {
     val reducedMotion = rememberReducedMotion()
@@ -163,6 +163,7 @@ fun NexusPressCard(
         shape = shape,
         color = color,
         border = border,
+        shadowElevation = 1.dp,
         modifier = modifier.springPressScale(interaction, reducedMotion, pressedScale = 0.975f),
         content = content
     )
@@ -579,9 +580,9 @@ fun NexusGroupedSection(
         }
         Surface(
             modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(16.dp),
+            shape = RoundedCornerShape(18.dp),
             color = MaterialTheme.colorScheme.surface,
-            border = BorderStroke(1.dp, LocalNexusSemanticColors.current.borderSubtle)
+            shadowElevation = 1.dp
         ) {
             Column(modifier = Modifier.fillMaxWidth(), content = content)
         }
@@ -756,10 +757,9 @@ fun NexusGliderTabs(
 
     Surface(
         shape = RoundedCornerShape(99.dp),
-        color = MaterialTheme.colorScheme.surface,
-        tonalElevation = 1.dp,
-        shadowElevation = 2.dp,
-        border = BorderStroke(1.dp, LocalNexusSemanticColors.current.borderSubtle),
+        color = LocalNexusSemanticColors.current.tonalSurface,
+        tonalElevation = 0.dp,
+        shadowElevation = 0.dp,
         modifier = modifier
             .fillMaxWidth()
             .height(50.dp)
@@ -776,14 +776,15 @@ fun NexusGliderTabs(
                 animationSpec = if (reducedMotion) tween(0) else MotionSpec.snappySpring(),
                 label = "glider_thumb"
             )
-            Box(
+            Surface(
+                shape = RoundedCornerShape(99.dp),
+                color = MaterialTheme.colorScheme.surface,
+                shadowElevation = 2.dp,
                 modifier = Modifier
                     .offset(x = thumbOffset)
                     .width(segmentWidth)
                     .fillMaxHeight()
-                    .clip(RoundedCornerShape(99.dp))
-                    .background(MaterialTheme.colorScheme.primaryContainer)
-            )
+            ) {}
 
             Row(
                 modifier = Modifier

@@ -210,6 +210,10 @@ class RetailCoreViewModel(
         viewModelScope.launch { preferences.setThemePalette(palette) }
     }
 
+    fun setUiStylePreset(style: com.example.core.datastore.UiStylePreset) {
+        viewModelScope.launch { preferences.setUiStylePreset(style) }
+    }
+
     fun setOledTrueBlack(enabled: Boolean) {
         viewModelScope.launch { preferences.setOledTrueBlack(enabled) }
     }

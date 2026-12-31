@@ -17,11 +17,9 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -137,20 +135,14 @@ fun ThemeSwatchCarousel(
                 semanticColorsFor(darkTheme = darkTheme, palette = palette, oledDark = oledDark)
             }
             val isSelected = palette == selected
-            val borderColor by animateColorAsState(
-                targetValue = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
-                animationSpec = tween(180),
-                label = "swatch_border"
-            )
             Surface(
                 onClick = {
                     if (!isSelected) haptic.tapLight()
                     onSelect(palette)
                 },
-                color = MaterialTheme.colorScheme.surface,
+                color = if (isSelected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.25f) else MaterialTheme.colorScheme.surface,
                 shape = RoundedCornerShape(16.dp),
-                border = BorderStroke(if (isSelected) 2.dp else 1.dp, borderColor),
-                shadowElevation = if (isSelected) 4.dp else 0.dp,
+                shadowElevation = if (isSelected) 4.dp else 1.dp,
                 modifier = Modifier
                     .width(104.dp)
                     .defaultMinSize(minHeight = 96.dp)
@@ -168,7 +160,6 @@ fun ThemeSwatchCarousel(
                             .height(44.dp)
                             .clip(RoundedCornerShape(10.dp))
                             .background(previewScheme.background)
-                            .border(1.dp, previewScheme.outlineVariant, RoundedCornerShape(10.dp))
                             .padding(6.dp)
                     ) {
                         // Top mini surface bar
@@ -295,15 +286,6 @@ fun FloatingLabelCeramicField(
         animationSpec = tween(180),
         label = "ceramic_field_bg"
     )
-    val borderColor by animateColorAsState(
-        targetValue = when {
-            hasError -> MaterialTheme.colorScheme.error
-            focused -> MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)
-            else -> Color.Transparent
-        },
-        animationSpec = tween(180),
-        label = "ceramic_field_border"
-    )
     val elevation by animateDpAsState(
         targetValue = if (focused && !hasError) 4.dp else 0.dp,
         animationSpec = tween(180),
@@ -329,7 +311,6 @@ fun FloatingLabelCeramicField(
             color = containerColor,
             shape = RoundedCornerShape(16.dp),
             shadowElevation = elevation,
-            border = if (borderColor != Color.Transparent) BorderStroke(1.2.dp, borderColor) else null,
             modifier = Modifier
                 .fillMaxWidth()
                 .defaultMinSize(minHeight = 54.dp)
@@ -485,18 +466,11 @@ fun <T> CeramicComboboxSearch(
         animationSpec = tween(160),
         label = "combo_elev"
     )
-    val borderColor by animateColorAsState(
-        targetValue = if (isFocused) MaterialTheme.colorScheme.primary.copy(alpha = 0.4f) else semantics.borderSubtle.copy(alpha = 0.6f),
-        animationSpec = tween(160),
-        label = "combo_border"
-    )
-
     Column(modifier = modifier.fillMaxWidth().zIndex(if (shouldOpen) 10f else 0f)) {
         Surface(
             color = containerColor,
             shape = RoundedCornerShape(16.dp),
             shadowElevation = elevation,
-            border = BorderStroke(1.dp, borderColor),
             modifier = Modifier
                 .fillMaxWidth()
                 .defaultMinSize(minHeight = 50.dp)
@@ -602,8 +576,7 @@ fun <T> CeramicComboboxSearch(
             Surface(
                 color = semantics.cardElevated,
                 shape = RoundedCornerShape(18.dp),
-                shadowElevation = 10.dp,
-                border = BorderStroke(1.dp, semantics.borderSubtle),
+                shadowElevation = 14.dp,
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(top = 6.dp)

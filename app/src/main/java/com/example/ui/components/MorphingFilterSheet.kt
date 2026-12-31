@@ -10,7 +10,6 @@ import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -40,12 +39,10 @@ import androidx.compose.material.icons.rounded.FilterList
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -159,8 +156,7 @@ fun MorphingFilterSheetOverlay(
             Surface(
                 shape = RoundedCornerShape(24.dp),
                 color = MaterialTheme.colorScheme.surface,
-                shadowElevation = 12.dp,
-                border = BorderStroke(1.dp, semantics.borderSubtle),
+                shadowElevation = 16.dp,
                 modifier = Modifier
                     .fillMaxWidth()
                     .testTag("morphing_filter_sheet")
@@ -271,32 +267,16 @@ fun MorphingFilterSheetOverlay(
                     ) { tabKey ->
                         when (tabKey) {
                             "TAGS" -> {
-                                FlowRow(
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    FilterChip(
-                                        selected = selectedTag.isBlank(),
-                                        onClick = {
-                                            haptic.tapLight()
-                                            onSelectTag("")
-                                        },
-                                        label = { Text("All Tags") },
-                                        modifier = Modifier.heightIn(min = 48.dp)
-                                    )
-                                    tagOptions.forEach { tag ->
+                                MagnetTagFilterStrip(
+                                    tags = tagOptions,
+                                    selectedTags = if (selectedTag.isBlank()) emptySet() else setOf(selectedTag),
+                                    onToggleTag = { tag ->
                                         val isSel = selectedTag.equals(tag, ignoreCase = true)
-                                        FilterChip(
-                                            selected = isSel,
-                                            onClick = {
-                                                haptic.tapLight()
-                                                onSelectTag(if (isSel) "" else tag)
-                                            },
-                                            label = { Text("#$tag") },
-                                            modifier = Modifier.heightIn(min = 48.dp).testTag("morph_tag_${tag.lowercase().replace(' ', '_')}")
-                                        )
-                                    }
-                                }
+                                        onSelectTag(if (isSel) "" else tag)
+                                    },
+                                    onClearAll = { onSelectTag("") },
+                                    testTagPrefix = "morph_tag"
+                                )
                             }
                             "VIEWS" -> {
                                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -309,50 +289,71 @@ fun MorphingFilterSheetOverlay(
                                     } else {
                                         savedPresets.forEach { preset ->
                                             val isSel = activePresetId == preset.id
-                                            Surface(
-                                                onClick = {
-                                                    haptic.confirmTick()
-                                                    onApplyPreset(preset)
-                                                },
-                                                shape = RoundedCornerShape(12.dp),
-                                                color = if (isSel) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
-                                                border = BorderStroke(1.dp, if (isSel) MaterialTheme.colorScheme.primary else semantics.borderSubtle),
-                                                modifier = Modifier.fillMaxWidth()
+                                            var isDeleting by remember(preset.id) { mutableStateOf(false) }
+                                            SmokeDeleteRow(
+                                                isDeleting = isDeleting,
+                                                onDeleteFinished = {
+                                                    isDeleting = false
+                                                    onDeletePreset(preset)
+                                                }
                                             ) {
-                                                Row(
-                                                    modifier = Modifier
-                                                        .fillMaxWidth()
-                                                        .padding(start = 12.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
-                                                    verticalAlignment = Alignment.CenterVertically,
-                                                    horizontalArrangement = Arrangement.SpaceBetween
+                                                Surface(
+                                                    onClick = {
+                                                        haptic.confirmTick()
+                                                        onApplyPreset(preset)
+                                                    },
+                                                    shape = RoundedCornerShape(12.dp),
+                                                    color = if (isSel) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+                                                    modifier = Modifier.fillMaxWidth()
                                                 ) {
-                                                    Column(modifier = Modifier.weight(1f)) {
-                                                        Text(preset.name, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
-                                                        val detail = buildString {
-                                                            append(preset.filterKey)
-                                                            if (preset.tagFilter.isNotBlank()) append(" · #${preset.tagFilter}")
+                                                    Row(
+                                                        modifier = Modifier
+                                                            .fillMaxWidth()
+                                                            .padding(start = 12.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+                                                        verticalAlignment = Alignment.CenterVertically,
+                                                        horizontalArrangement = Arrangement.SpaceBetween
+                                                    ) {
+                                                        Column(modifier = Modifier.weight(1f)) {
+                                                            Text(preset.name, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+                                                            val detail = buildString {
+                                                                append(preset.filterKey)
+                                                                if (preset.tagFilter.isNotBlank()) append(" · #${preset.tagFilter}")
+                                                            }
+                                                            Text(detail, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                                         }
-                                                        Text(detail, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                                    }
-                                                    IconButton(onClick = { onDeletePreset(preset) }) {
-                                                        Icon(Icons.Rounded.DeleteOutline, contentDescription = "Delete saved view", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                                                        IconButton(
+                                                            onClick = { isDeleting = true },
+                                                            enabled = !isDeleting
+                                                        ) {
+                                                            Icon(Icons.Rounded.DeleteOutline, contentDescription = "Delete saved view", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                                                        }
                                                     }
                                                 }
                                             }
                                         }
                                     }
                                     if (onSavePreset != null) {
-                                        OutlinedButton(
+                                        val saveBg = if (canSave) MaterialTheme.colorScheme.surfaceContainerHigh else MaterialTheme.colorScheme.surfaceContainerLow
+                                        val saveFg = if (canSave) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f)
+                                        Surface(
                                             onClick = {
                                                 presetName = ""
                                                 showSaveDialog = true
                                             },
                                             enabled = canSave,
+                                            shape = RoundedCornerShape(14.dp),
+                                            color = saveBg,
                                             modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
                                         ) {
-                                            Icon(Icons.Rounded.BookmarkAdd, contentDescription = null, modifier = Modifier.size(18.dp))
-                                            Spacer(Modifier.width(6.dp))
-                                            Text("Save Current View")
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+                                                horizontalArrangement = Arrangement.Center,
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                Icon(Icons.Rounded.BookmarkAdd, contentDescription = null, tint = saveFg, modifier = Modifier.size(18.dp))
+                                                Spacer(Modifier.width(6.dp))
+                                                Text("Save Current View", style = MaterialTheme.typography.labelLarge, color = saveFg)
+                                            }
                                         }
                                     }
                                 }
@@ -364,14 +365,14 @@ fun MorphingFilterSheetOverlay(
                                 ) {
                                     statusOptions.forEach { opt ->
                                         val labelText = if (opt.count != null) "${opt.label} (${opt.count})" else opt.label
-                                        FilterChip(
+                                        CapsuleFilterChip(
+                                            label = labelText,
                                             selected = selectedStatus == opt.key,
                                             onClick = {
                                                 haptic.tapLight()
                                                 onSelectStatus(opt.key)
                                             },
-                                            label = { Text(labelText) },
-                                            modifier = Modifier.heightIn(min = 48.dp).testTag("morph_status_${opt.key.lowercase()}")
+                                            modifier = Modifier.testTag("morph_status_${opt.key.lowercase()}")
                                         )
                                     }
                                 }
@@ -471,10 +472,7 @@ fun MorphingFilterTriggerButton(
         interactionSource = interaction,
         shape = RoundedCornerShape(14.dp),
         color = if (isFiltered) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface,
-        border = BorderStroke(
-            1.dp,
-            if (isFiltered) MaterialTheme.colorScheme.primary else LocalNexusSemanticColors.current.borderSubtle
-        ),
+        shadowElevation = if (isFiltered) 2.dp else 1.dp,
         modifier = modifier
             .heightIn(min = 48.dp)
             .springPressScale(interaction, reducedMotion, pressedScale = 0.94f)

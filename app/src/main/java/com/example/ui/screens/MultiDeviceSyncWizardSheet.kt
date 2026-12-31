@@ -4,7 +4,7 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
-import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -36,12 +36,9 @@ import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
@@ -68,9 +65,14 @@ import com.example.core.cloud.MultiDeviceSyncEngine
 import com.example.core.cloud.ShopCodeGenerator
 import com.example.core.cloud.ShopCodeInfo
 import com.example.core.database.OrganisationEntity
+import androidx.compose.foundation.layout.heightIn
+import com.example.ui.components.CapsuleFilterChip
+import com.example.ui.components.CookbookBouncingDotsLoader
+import com.example.ui.components.CookbookStepProgressBar
 import com.example.ui.components.FormInfoPill
 import com.example.ui.components.FormSectionCard
 import com.example.ui.components.FullPageFormScaffold
+import com.example.ui.theme.NexusRadius
 import com.example.ui.theme.TabularNumberStyle
 import kotlinx.coroutines.launch
 
@@ -169,14 +171,25 @@ fun MultiDeviceSyncWizardSheet(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 if (step in 0..2) {
-                    OutlinedButton(
+                    Surface(
                         onClick = { if (step == 0) onDismiss() else handleBack() },
                         enabled = !stepBusy,
+                        shape = RoundedCornerShape(NexusRadius.md),
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
                         modifier = Modifier
-                            .height(48.dp)
+                            .heightIn(min = 48.dp)
                             .testTag("sync_wizard_secondary_button")
                     ) {
-                        Text(if (step == 0) "Not Now" else "Back")
+                        Box(
+                            modifier = Modifier.padding(horizontal = 16.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = if (step == 0) "Not Now" else "Back",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = if (!stepBusy) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
+                            )
+                        }
                     }
                 }
                 Spacer(Modifier.weight(1f))
@@ -242,37 +255,11 @@ fun MultiDeviceSyncWizardSheet(
             }
         }
     ) {
-        // Step Progress Strip
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            listOf("Account", "Code", "Policy", "Sync").forEachIndexed { idx, label ->
-                val active = idx == step
-                val done = idx < step
-                Surface(
-                    shape = RoundedCornerShape(10.dp),
-                    color = when {
-                        active -> MaterialTheme.colorScheme.primaryContainer
-                        done -> MaterialTheme.colorScheme.secondaryContainer
-                        else -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
-                    },
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Text(
-                        text = "${idx + 1}. $label",
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = if (active || done) FontWeight.Bold else FontWeight.Medium,
-                        color = when {
-                            active -> MaterialTheme.colorScheme.onPrimaryContainer
-                            done -> MaterialTheme.colorScheme.onSecondaryContainer
-                            else -> MaterialTheme.colorScheme.onSurfaceVariant
-                        },
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 7.dp)
-                    )
-                }
-            }
-        }
+        // Animated segmented step progress strip
+        CookbookStepProgressBar(
+            steps = listOf("Account", "Code", "Policy", "Sync"),
+            currentStep = step
+        )
 
         if (errorMessage.isNotBlank()) {
             Surface(
@@ -392,10 +379,10 @@ fun MultiDeviceSyncWizardSheet(
                         )
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             listOf("CASHIER", "MANAGER", "INVENTORY").forEach { roleOpt ->
-                                FilterChip(
+                                CapsuleFilterChip(
+                                    label = roleOpt.lowercase().replaceFirstChar { it.uppercase() },
                                     selected = selectedRole == roleOpt,
                                     onClick = { selectedRole = roleOpt },
-                                    label = { Text(roleOpt.lowercase().replaceFirstChar { it.uppercase() }) },
                                     modifier = Modifier.testTag("sync_wizard_role_${roleOpt.lowercase()}")
                                 )
                             }
@@ -522,7 +509,8 @@ fun MultiDeviceSyncWizardSheet(
                     )
 
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                        OutlinedButton(
+                        val checkEnabled = !stepBusy && ShopCodeGenerator.isValid(codeInput)
+                        Surface(
                             onClick = {
                                 scope.launch {
                                     stepBusy = true
@@ -545,13 +533,22 @@ fun MultiDeviceSyncWizardSheet(
                                     stepBusy = false
                                 }
                             },
-                            enabled = !stepBusy && ShopCodeGenerator.isValid(codeInput),
+                            enabled = checkEnabled,
+                            shape = RoundedCornerShape(NexusRadius.md),
+                            color = if (checkEnabled) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f)
+                            else MaterialTheme.colorScheme.surfaceContainerHigh,
                             modifier = Modifier
                                 .weight(1f)
-                                .height(48.dp)
+                                .heightIn(min = 48.dp)
                                 .testTag("sync_wizard_check_code_button")
                         ) {
-                            Text("Check Code")
+                            Box(contentAlignment = Alignment.Center) {
+                                Text(
+                                    text = "Check Code",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = if (checkEnabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
+                                )
+                            }
                         }
 
                         if (previewedCode != null) {
@@ -707,11 +704,18 @@ fun MultiDeviceSyncWizardSheet(
                     subtitle = syncProgressLabel
                 ) {
                     if (stepBusy) {
-                        LinearProgressIndicator(
+                        Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .testTag("sync_wizard_progress_bar")
-                        )
+                                .padding(vertical = 6.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            CookbookBouncingDotsLoader(
+                                dotColor = MaterialTheme.colorScheme.primary,
+                                dotSize = 8.dp,
+                                modifier = Modifier.testTag("sync_wizard_progress_bar")
+                            )
+                        }
                     }
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -761,7 +765,7 @@ fun MultiDeviceSyncWizardSheet(
                         )
                     }
                     if (!stepBusy && initialSyncFailed) {
-                        OutlinedButton(
+                        Surface(
                             onClick = {
                                 initialSyncDone = false
                                 initialSyncFailed = false
@@ -780,14 +784,22 @@ fun MultiDeviceSyncWizardSheet(
                                     stepBusy = false
                                 }
                             },
+                            shape = RoundedCornerShape(NexusRadius.md),
+                            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f),
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(48.dp)
+                                .heightIn(min = 48.dp)
                                 .testTag("sync_wizard_retry_button")
                         ) {
-                            Icon(Icons.Rounded.Sync, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(8.dp))
-                            Text("Retry Sync")
+                            Row(
+                                modifier = Modifier.padding(horizontal = 16.dp),
+                                horizontalArrangement = Arrangement.Center,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(Icons.Rounded.Sync, contentDescription = null, modifier = Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
+                                Spacer(Modifier.width(8.dp))
+                                Text("Retry Sync", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                            }
                         }
                     }
                 }
@@ -810,10 +822,7 @@ private fun ModeSelectCard(
         shape = RoundedCornerShape(14.dp),
         color = if (selected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f)
         else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
-        border = BorderStroke(
-            width = if (selected) 2.dp else 1.dp,
-            color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant
-        ),
+        shadowElevation = 1.dp,
         modifier = Modifier
             .fillMaxWidth()
             .clickable(enabled = enabled, onClick = onClick)

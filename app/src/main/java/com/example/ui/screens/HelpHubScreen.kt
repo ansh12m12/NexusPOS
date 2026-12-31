@@ -4,7 +4,6 @@ import androidx.annotation.DrawableRes
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.shrinkVertically
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -45,8 +44,6 @@ import androidx.compose.material.icons.rounded.Restaurant
 import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material.icons.rounded.Sms
 import androidx.compose.material.icons.rounded.Tune
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -69,6 +66,15 @@ import com.example.core.config.AutomationSettings
 import com.example.core.config.FeatureFlags
 import com.example.core.config.SmsTemplateTag
 import com.example.ui.components.AsyncBrandedArtwork
+import com.example.ui.components.CapsuleFilterChip
+import com.example.ui.components.CookbookAnimatedTabBar
+import com.example.ui.components.CookbookExpandableBanner
+import com.example.ui.components.CookbookStatusTimeline
+import com.example.ui.components.CookbookTabItem
+import com.example.ui.components.CookbookTimelineState
+import com.example.ui.components.CookbookTimelineStep
+import com.example.ui.components.InsetRowDivider
+import com.example.ui.components.InsetSectionHeader
 import com.example.ui.components.NexusSearchField
 import com.example.ui.components.NexusTonalButton
 
@@ -451,7 +457,7 @@ fun HelpHubScreen(
                 Surface(
                     shape = MaterialTheme.shapes.large,
                     color = MaterialTheme.colorScheme.surface,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    shadowElevation = 1.dp,
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(
@@ -544,10 +550,10 @@ fun HelpHubScreen(
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     HelpCategory.entries.forEach { cat ->
-                        FilterChip(
+                        CapsuleFilterChip(
+                            label = cat.label,
                             selected = selectedCategory == cat,
                             onClick = { selectedCategory = cat },
-                            label = { Text(cat.label) },
                             modifier = Modifier.testTag("help_cat_${cat.name.lowercase()}")
                         )
                     }
@@ -585,7 +591,7 @@ fun HelpHubScreen(
                     Surface(
                         shape = MaterialTheme.shapes.medium,
                         color = MaterialTheme.colorScheme.surface,
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                        shadowElevation = 1.dp,
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Column(
@@ -627,16 +633,13 @@ fun HelpHubScreen(
             if (filteredGlossary.isNotEmpty()) {
                 item {
                     Spacer(Modifier.height(4.dp))
-                    Text(
-                        text = "Field & Term Quick Glossary",
-                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold)
-                    )
+                    InsetSectionHeader(title = "Field & Term Quick Glossary")
                 }
                 item {
                     Surface(
                         shape = MaterialTheme.shapes.large,
                         color = MaterialTheme.colorScheme.surface,
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                        shadowElevation = 1.dp,
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Column(modifier = Modifier.padding(vertical = 4.dp)) {
@@ -681,7 +684,7 @@ fun HelpHubScreen(
                                     )
                                 }
                                 if (idx < filteredGlossary.lastIndex) {
-                                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                                    InsetRowDivider(startIndent = 16.dp, endIndent = 16.dp)
                                 }
                             }
                         }
@@ -692,61 +695,25 @@ fun HelpHubScreen(
             // FAQ Accordion
             item {
                 Spacer(Modifier.height(4.dp))
-                Text(
-                    text = "Frequently Asked Questions",
-                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold)
-                )
+                InsetSectionHeader(title = "Frequently Asked Questions")
             }
             item {
-                Surface(
-                    shape = MaterialTheme.shapes.large,
-                    color = MaterialTheme.colorScheme.surface,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column {
-                        faqs.forEachIndexed { idx, faq ->
-                            val isOpen = expandedFaqIdx == idx
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clickable { expandedFaqIdx = if (isOpen) null else idx }
-                                    .padding(horizontal = 16.dp, vertical = 14.dp)
-                                    .testTag("help_faq_$idx")
-                            ) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Text(
-                                        text = faq.question,
-                                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Medium),
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                    Spacer(Modifier.width(8.dp))
-                                    Icon(
-                                        imageVector = if (isOpen) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
-                                        contentDescription = if (isOpen) "Collapse answer" else "Expand answer",
-                                        tint = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-                                AnimatedVisibility(
-                                    visible = isOpen,
-                                    enter = expandVertically(),
-                                    exit = shrinkVertically()
-                                ) {
-                                    Text(
-                                        text = faq.answer,
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.padding(top = 8.dp)
-                                    )
-                                }
-                            }
-                            if (idx < faqs.lastIndex) {
-                                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                            }
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    faqs.forEachIndexed { idx, faq ->
+                        val isOpen = expandedFaqIdx == idx
+                        CookbookExpandableBanner(
+                            title = faq.question,
+                            summary = if (isOpen) "Tap to collapse" else "Tap to read answer",
+                            expanded = isOpen,
+                            onToggle = { expandedFaqIdx = if (isOpen) null else idx },
+                            leadingIcon = Icons.Rounded.HelpOutline,
+                            modifier = Modifier.testTag("help_faq_$idx")
+                        ) {
+                            Text(
+                                text = faq.answer,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
                         }
                     }
                 }
@@ -767,10 +734,7 @@ private fun HelpGuideCard(
     Surface(
         shape = MaterialTheme.shapes.large,
         color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(
-            width = if (expanded) 1.5.dp else 1.dp,
-            color = if (expanded) MaterialTheme.colorScheme.primary.copy(alpha = 0.5f) else MaterialTheme.colorScheme.outlineVariant
-        ),
+        shadowElevation = 1.dp,
         modifier = Modifier
             .fillMaxWidth()
             .testTag("help_guide_${guide.id}")
@@ -846,7 +810,7 @@ private fun HelpGuideCard(
                         .padding(start = 14.dp, end = 14.dp, bottom = 14.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    InsetRowDivider(startIndent = 0.dp, endIndent = 0.dp)
                     AsyncBrandedArtwork(
                         drawableRes = guide.imageRes,
                         contentDescription = "${guide.title} visual guide",
@@ -858,32 +822,15 @@ private fun HelpGuideCard(
                         style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
                         color = MaterialTheme.colorScheme.onSurface
                     )
-                    guide.steps.forEachIndexed { idx, step ->
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            verticalAlignment = Alignment.Top
-                        ) {
-                            Surface(
-                                shape = CircleShape,
-                                color = MaterialTheme.colorScheme.primaryContainer,
-                                modifier = Modifier.size(24.dp)
-                            ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    Text(
-                                        text = "${idx + 1}",
-                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                        color = MaterialTheme.colorScheme.primary
-                                    )
-                                }
-                            }
-                            Text(
-                                text = step,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurface,
-                                modifier = Modifier.weight(1f)
+                    CookbookStatusTimeline(
+                        steps = guide.steps.mapIndexed { idx, step ->
+                            CookbookTimelineStep(
+                                title = "Step ${idx + 1}",
+                                subtitle = step,
+                                state = if (idx == 0) CookbookTimelineState.ACTIVE else CookbookTimelineState.UPCOMING
                             )
                         }
-                    }
+                    )
                     Surface(
                         shape = RoundedCornerShape(10.dp),
                         color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
@@ -958,7 +905,7 @@ private fun SmsTemplateGuideSection(
         Surface(
             shape = MaterialTheme.shapes.large,
             color = MaterialTheme.colorScheme.surface,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+            shadowElevation = 1.dp,
             modifier = Modifier.fillMaxWidth()
         ) {
             Column(
@@ -993,21 +940,16 @@ private fun SmsTemplateGuideSection(
                         )
                     }
                 }
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    HelpSmsTagTab.entries.forEach { tab ->
-                        FilterChip(
-                            selected = selectedTab == tab,
-                            onClick = { selectedTab = tab },
-                            label = { Text(tab.label) },
-                            modifier = Modifier.testTag("help_sms_tab_${tab.name.lowercase()}")
+                CookbookAnimatedTabBar(
+                    items = HelpSmsTagTab.entries.map { tab ->
+                        CookbookTabItem(
+                            label = tab.label,
+                            testTag = "help_sms_tab_${tab.name.lowercase()}"
                         )
-                    }
-                }
+                    },
+                    selectedIndex = HelpSmsTagTab.entries.indexOf(selectedTab).coerceAtLeast(0),
+                    onSelect = { idx -> selectedTab = HelpSmsTagTab.entries[idx] }
+                )
                 Surface(
                     shape = RoundedCornerShape(10.dp),
                     color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.4f),
@@ -1078,7 +1020,7 @@ private fun SmsTemplateGuideSection(
                             )
                         }
                         if (idx < activeTags.lastIndex) {
-                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                            InsetRowDivider(startIndent = 0.dp, endIndent = 0.dp)
                         }
                     }
                 }

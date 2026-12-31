@@ -9,9 +9,11 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -21,6 +23,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -93,16 +96,27 @@ import com.example.core.database.CreditLedgerEntity
 import com.example.core.database.CustomerEntity
 import com.example.core.datastore.AppPreferences
 import com.example.core.datastore.CustomerFormDraft
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import com.example.core.util.NexusFormatters
+import com.example.ui.components.CapsuleFilterChip
+import com.example.ui.components.CollapsibleFormSection
 import com.example.ui.components.DraftRecoveredBanner
 import com.example.ui.components.DuplicateWarningBadge
 import com.example.ui.components.FormSectionCard
 import com.example.ui.components.FullPageFormScaffold
+import com.example.ui.components.InsetRowDivider
+import com.example.ui.components.MoneyAmountText
+import com.example.ui.components.MoneyKind
+import com.example.ui.components.NexusFormDialog
 import com.example.ui.components.NexusInitialAvatar
 import com.example.ui.components.NexusPrimaryButton
 import com.example.ui.components.NexusTextField
 import com.example.ui.components.UnsavedChangesDialog
 import com.example.ui.theme.LocalNexusSemanticColors
 import com.example.ui.theme.MonoTabularStyle
+import com.example.ui.theme.NexusElevation
+import com.example.ui.theme.NexusRadius
 import com.example.ui.theme.TabularNumberStyle
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
@@ -158,6 +172,34 @@ fun CustomerEditorDialog(
     var showDiscardConfirm by remember { mutableStateOf(false) }
     var draftLoaded by remember { mutableStateOf(!draftEnabled) }
     var draftRecovered by remember { mutableStateOf(false) }
+
+    // Progressive disclosure: keep quick-add lean by folding secondary sections when creating new
+    var showCreditTerms by remember {
+        mutableStateOf(
+            existing != null && (existing.creditLimit > 0.0 || existing.defaultDiscountPercent > 0.0)
+        )
+    }
+    var showBusinessDetails by remember {
+        mutableStateOf(
+            existing != null && (
+                existing.companyName.isNotBlank() ||
+                    existing.address.isNotBlank() ||
+                    existing.gstin.isNotBlank() ||
+                    existing.email.isNotBlank()
+                )
+        )
+    }
+    var showPreferences by remember {
+        mutableStateOf(
+            existing != null && (
+                existing.notes.isNotBlank() ||
+                    !existing.reminderConsent ||
+                    !existing.overdueChargeEnabled ||
+                    !existing.autoCreditSmsEnabled ||
+                    existing.creditSmsPresetId.isNotBlank()
+                )
+        )
+    }
 
     val photoPickerLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.PickVisualMedia()
@@ -392,98 +434,62 @@ fun CustomerEditorDialog(
             onStartFresh = ::resetToBlank
         )
 
-        // Section 1: Profile & Contact
+        // Essentials (always visible for fast counter customer creation)
         FormSectionCard(
             icon = Icons.Rounded.Person,
-            title = "Profile & Contact",
-            subtitle = "Customer identity, photo, and details for checkout & Khata"
+            title = "Customer Basics",
+            subtitle = "Only name is required — add other details anytime"
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(14.dp)
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 NexusInitialAvatar(
                     name = name.ifBlank { "C" },
                     photoPath = photoPath,
-                    size = 64.dp
+                    size = 56.dp
                 )
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedButton(
-                            onClick = {
-                                photoPickerLauncher.launch(
-                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                                )
-                            },
-                            modifier = Modifier.testTag("customer_pick_photo_button")
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    TextButton(
+                        onClick = {
+                            photoPickerLauncher.launch(
+                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                            )
+                        },
+                        modifier = Modifier.testTag("customer_pick_photo_button")
+                    ) {
+                        Icon(Icons.Rounded.PhotoCamera, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text(if (photoPath.isBlank()) "Add photo" else "Change photo")
+                    }
+                    if (photoPath.isNotBlank()) {
+                        TextButton(
+                            onClick = { photoPath = "" },
+                            modifier = Modifier.testTag("customer_remove_photo_button")
                         ) {
-                            Icon(Icons.Rounded.PhotoCamera, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.width(4.dp))
-                            Text(if (photoPath.isBlank()) "Add Photo" else "Change")
-                        }
-                        if (photoPath.isNotBlank()) {
-                            TextButton(
-                                onClick = { photoPath = "" },
-                                modifier = Modifier.testTag("customer_remove_photo_button")
-                            ) {
-                                Text("Remove")
-                            }
+                            Text("Remove", color = MaterialTheme.colorScheme.error)
                         }
                     }
-                    Text(
-                        "Uses private Photo Picker (no storage permission).",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
                 }
             }
             NexusTextField(
                 value = name,
                 onValueChange = { name = it; error = null },
-                label = "Customer Name *",
+                label = "Full Name *",
                 infoText = "Customer's full name or business title shown on bills, Khata ledger, and PDF statements.",
                 infoExample = "Rohan Desai",
                 inputTestTag = "customer_name_input",
                 modifier = Modifier.fillMaxWidth()
             )
             NexusTextField(
-                value = companyName,
-                onValueChange = { companyName = it.take(120) },
-                label = "Company / Workplace (Optional)",
-                infoText = "Where the customer works or their business name. Can be included in SMS using {company}.",
-                infoExample = "Apex Textiles",
-                inputTestTag = "customer_company_input",
-                modifier = Modifier.fillMaxWidth()
-            )
-            NexusTextField(
-                value = identityTitle,
-                onValueChange = { identityTitle = it.take(80) },
-                label = "Identity Title — Internal Only (Optional)",
-                infoText = "Short tag to tell apart customers with similar names. Shown only inside your app and NEVER sent in any SMS or message.",
-                infoExample = "Blue Bike / Main Rd Branch",
-                inputTestTag = "customer_identity_title_input",
-                modifier = Modifier.fillMaxWidth()
-            )
-            NexusTextField(
-                value = customerCode,
-                onValueChange = { customerCode = it.uppercase().take(20); error = null },
-                label = "Customer Code (Auto if blank)",
-                infoText = "Optional short reference code. Leave blank to auto-assign the next CUST-XXXX code.",
-                infoExample = "CUST-0042",
-                isError = duplicateCode != null,
-                inputTestTag = "customer_code_input",
-                modifier = Modifier.fillMaxWidth()
-            )
-            if (duplicateCode != null) {
-                DuplicateWarningBadge(
-                    message = "Customer code already used by '${duplicateCode.name}' (${duplicateCode.status.lowercase()})."
-                )
-            }
-            NexusTextField(
                 value = phone,
                 onValueChange = { phone = it.take(18); error = null },
-                label = "Mobile",
+                label = "Mobile Number",
+                placeholder = "Optional",
                 infoText = "Used for fast checkout lookup, loyalty linking, and payment reminder sharing.",
                 infoExample = "+91 98765 11111",
                 isError = duplicatePhone != null,
@@ -496,60 +502,32 @@ fun CustomerEditorDialog(
                     message = "Mobile number already belongs to '${duplicatePhone.name}'."
                 )
             }
-            NexusTextField(
-                value = email,
-                onValueChange = { email = it },
-                label = "Email",
-                infoText = "Optional email for sending digital receipts and monthly account statements.",
-                infoExample = "rohan@example.com",
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
-                modifier = Modifier.fillMaxWidth()
-            )
-        }
-
-        // Section 2: Address & Business Tax
-        FormSectionCard(
-            icon = Icons.Rounded.Business,
-            title = "Address & Business Tax",
-            subtitle = "Billing address and optional B2B GST details",
-            accentContainer = MaterialTheme.colorScheme.secondaryContainer,
-            accentContent = MaterialTheme.colorScheme.onSecondaryContainer
-        ) {
-            NexusTextField(
-                value = address,
-                onValueChange = { address = it },
-                label = "Address",
-                infoText = "Delivery or billing address printed on credit invoices and statements.",
-                infoExample = "42 Lakeview Colony",
-                modifier = Modifier.fillMaxWidth()
-            )
-            NexusTextField(
-                value = gstin,
-                onValueChange = { gstin = it.uppercase().take(20) },
-                label = "GSTIN (Optional)",
-                infoText = "Customer's B2B tax ID so they can claim input tax credit on invoices.",
-                infoExample = "27AABCU9603R1ZM",
-                modifier = Modifier.fillMaxWidth()
-            )
-        }
-
-        // Section 3: Segment & Credit Terms
-        FormSectionCard(
-            icon = Icons.Rounded.AccountBalanceWallet,
-            title = "Segment & Credit Terms",
-            subtitle = "Tier, Khata limit, default discount, and due period",
-            accentContainer = MaterialTheme.colorScheme.tertiaryContainer,
-            accentContent = MaterialTheme.colorScheme.onTertiaryContainer
-        ) {
             Text("Segment", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Row(
                 modifier = Modifier.horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 customerSegments.forEach { seg ->
-                    FilterChip(selected = segment == seg, onClick = { segment = seg }, label = { Text(seg) })
+                    CapsuleFilterChip(label = seg, selected = segment == seg, onClick = { segment = seg })
                 }
             }
+        }
+
+        // Optional Section 1: Credit & Khata Terms
+        val creditSummary = buildString {
+            append(if (parsedLimit > 0.0) "Limit $currencySymbol${fmtMoney(parsedLimit)}" else "No credit limit")
+            append(" · ${dueDays.ifBlank { "15" }}d terms")
+            val discVal = discount.toDoubleOrNull() ?: 0.0
+            if (discVal > 0.0) append(" · ${discVal}% off")
+        }
+        CollapsibleFormSection(
+            icon = Icons.Rounded.AccountBalanceWallet,
+            title = "Credit & Khata Terms",
+            summary = creditSummary,
+            badgeText = if ((openingBal.toDoubleOrNull() ?: 0.0) > 0.0 || parsedLimit > 0.0) "Set" else null,
+            expanded = showCreditTerms,
+            onToggle = { showCreditTerms = !showCreditTerms }
+        ) {
             if (existing == null || canEditLimit) {
                 NexusTextField(
                     value = creditLimit,
@@ -594,11 +572,92 @@ fun CustomerEditorDialog(
             }
         }
 
-        // Section 4: Preferences & Notes
-        FormSectionCard(
+        // Optional Section 2: Business, Address & Extra IDs
+        val bizFilledCount = listOf(companyName, address, gstin, email, customerCode, identityTitle).count { it.isNotBlank() }
+        CollapsibleFormSection(
+            icon = Icons.Rounded.Business,
+            title = "Business & Address",
+            summary = if (bizFilledCount > 0) "$bizFilledCount detail(s) added" else "Company, email, address, GSTIN & code",
+            badgeText = if (bizFilledCount > 0) "$bizFilledCount" else null,
+            expanded = showBusinessDetails,
+            onToggle = { showBusinessDetails = !showBusinessDetails }
+        ) {
+            NexusTextField(
+                value = companyName,
+                onValueChange = { companyName = it.take(120) },
+                label = "Company / Shop Name",
+                infoText = "Where the customer works or their business name. Can be included in SMS using {company}.",
+                infoExample = "Apex Textiles",
+                inputTestTag = "customer_company_input",
+                modifier = Modifier.fillMaxWidth()
+            )
+            NexusTextField(
+                value = email,
+                onValueChange = { email = it },
+                label = "Email",
+                infoText = "Optional email for sending digital receipts and monthly account statements.",
+                infoExample = "rohan@example.com",
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
+                modifier = Modifier.fillMaxWidth()
+            )
+            NexusTextField(
+                value = address,
+                onValueChange = { address = it },
+                label = "Billing Address",
+                infoText = "Delivery or billing address printed on credit invoices and statements.",
+                infoExample = "42 Lakeview Colony",
+                singleLine = false,
+                maxLines = 3,
+                modifier = Modifier.fillMaxWidth()
+            )
+            NexusTextField(
+                value = gstin,
+                onValueChange = { gstin = it.uppercase().take(20) },
+                label = "GSTIN / Tax ID",
+                infoText = "Customer's B2B tax ID so they can claim input tax credit on invoices.",
+                infoExample = "27AABCU9603R1ZM",
+                modifier = Modifier.fillMaxWidth()
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                NexusTextField(
+                    value = customerCode,
+                    onValueChange = { customerCode = it.uppercase().take(20); error = null },
+                    label = "Code (auto)",
+                    placeholder = "Auto",
+                    infoText = "Optional short reference code. Leave blank to auto-assign CUST-XXXX.",
+                    infoExample = "CUST-0042",
+                    isError = duplicateCode != null,
+                    inputTestTag = "customer_code_input",
+                    modifier = Modifier.weight(1f)
+                )
+                NexusTextField(
+                    value = identityTitle,
+                    onValueChange = { identityTitle = it.take(80) },
+                    label = "Internal Tag",
+                    infoText = "Private label to tell apart similar names. Never sent in any SMS.",
+                    infoExample = "Main Rd",
+                    inputTestTag = "customer_identity_title_input",
+                    modifier = Modifier.weight(1f)
+                )
+            }
+            if (duplicateCode != null) {
+                DuplicateWarningBadge(
+                    message = "Customer code already used by '${duplicateCode.name}' (${duplicateCode.status.lowercase()})."
+                )
+            }
+        }
+
+        // Optional Section 3: Reminders, SMS & Private Notes
+        val prefSummary = buildString {
+            append(if (autoCreditSmsEnabled) "Auto SMS on" else "Auto SMS off")
+            if (notes.isNotBlank()) append(" · Has notes")
+        }
+        CollapsibleFormSection(
             icon = Icons.Rounded.Settings,
-            title = "Preferences & Notes",
-            subtitle = "Reminder consent and private account remarks"
+            title = "Reminders, SMS & Notes",
+            summary = prefSummary,
+            expanded = showPreferences,
+            onToggle = { showPreferences = !showPreferences }
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -606,9 +665,9 @@ fun CustomerEditorDialog(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
-                    Text("Allow payment reminders", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                    Text("Payment reminders", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
                     Text(
-                        "Enables WhatsApp / SMS due balance reminder sharing for this account.",
+                        "Allow WhatsApp / SMS due balance reminders.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -621,9 +680,9 @@ fun CustomerEditorDialog(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
-                    Text("Apply overdue late fees", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                    Text("Overdue late fees", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
                     Text(
-                        "Disable to exempt this customer from batch or individual overdue charges.",
+                        "Turn off to exempt this customer from late fees.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -634,19 +693,18 @@ fun CustomerEditorDialog(
                     modifier = Modifier.testTag("customer_overdue_toggle")
                 )
             }
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
-                    Text("Auto SMS on credit purchase", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                    Text("Auto credit SMS", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
                     Text(
                         if (automationSettings.autoCreditSmsEnabled) {
-                            "Sends an automatic bill SMS when this customer buys on credit."
+                            "Send bill SMS automatically on credit sales."
                         } else {
-                            "Turn on global Auto Credit SMS in Settings to activate sending."
+                            "Enable Auto Credit SMS in Settings to activate."
                         },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -658,63 +716,75 @@ fun CustomerEditorDialog(
                     modifier = Modifier.testTag("customer_auto_credit_sms_switch")
                 )
             }
-            Text(
-                text = "Credit SMS Preset",
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            Row(
-                modifier = Modifier.horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                FilterChip(
-                    selected = creditSmsPresetId.isBlank(),
-                    onClick = { creditSmsPresetId = "" },
-                    label = { Text("Store Default (${automationSettings.resolveCreditSmsPresetLabel(automationSettings.defaultCreditSmsPresetId)})") },
-                    modifier = Modifier.testTag("customer_sms_preset_default")
+            if (autoCreditSmsEnabled) {
+                Text(
+                    text = "SMS Template",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-                automationSettings.allCreditSmsPresetOptions().forEach { preset ->
-                    FilterChip(
-                        selected = creditSmsPresetId.equals(preset.id, ignoreCase = true),
-                        onClick = { creditSmsPresetId = preset.id },
-                        label = { Text(preset.label) },
-                        modifier = Modifier.testTag("customer_sms_preset_${preset.id}")
+                Row(
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    CapsuleFilterChip(
+                        label = "Default (${automationSettings.resolveCreditSmsPresetLabel(automationSettings.defaultCreditSmsPresetId)})",
+                        selected = creditSmsPresetId.isBlank(),
+                        onClick = { creditSmsPresetId = "" },
+                        modifier = Modifier.testTag("customer_sms_preset_default")
+                    )
+                    automationSettings.allCreditSmsPresetOptions().forEach { preset ->
+                        CapsuleFilterChip(
+                            label = preset.label,
+                            selected = creditSmsPresetId.equals(preset.id, ignoreCase = true),
+                            onClick = { creditSmsPresetId = preset.id },
+                            modifier = Modifier.testTag("customer_sms_preset_${preset.id}")
+                        )
+                    }
+                }
+                val presetPreview = remember(creditSmsPresetId, automationSettings, shopName, name, companyName, currencySymbol) {
+                    automationSettings.renderCreditPurchaseMessage(
+                        presetId = creditSmsPresetId,
+                        shopName = shopName.ifBlank { "Nexus Mart" },
+                        customerName = name.ifBlank { "Customer" },
+                        customerCompany = companyName,
+                        currencySymbol = currencySymbol,
+                        invoiceNo = "INV-1042",
+                        billTotal = 900.0,
+                        creditAmount = 500.0,
+                        totalBalance = 1200.0,
+                        dueDateText = "15 Jan 2027",
+                        upiLink = if (automationSettings.hasValidUpi) "upi://pay?pa=${automationSettings.upiVpa}&am=1200.00" else ""
                     )
                 }
-            }
-            val presetPreview = remember(creditSmsPresetId, automationSettings, shopName, name, companyName, currencySymbol) {
-                automationSettings.renderCreditPurchaseMessage(
-                    presetId = creditSmsPresetId,
-                    shopName = shopName.ifBlank { "Nexus Mart" },
-                    customerName = name.ifBlank { "Customer" },
-                    customerCompany = companyName,
-                    currencySymbol = currencySymbol,
-                    invoiceNo = "INV-1042",
-                    billTotal = 900.0,
-                    creditAmount = 500.0,
-                    totalBalance = 1200.0,
-                    dueDateText = "15 Jan 2027",
-                    upiLink = if (automationSettings.hasValidUpi) "upi://pay?pa=${automationSettings.upiVpa}&am=1200.00" else ""
-                )
-            }
-            Surface(
-                shape = RoundedCornerShape(10.dp),
-                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Text(
-                    text = presetPreview,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(10.dp)
-                )
+                Surface(
+                    shape = RoundedCornerShape(NexusRadius.md),
+                    color = LocalNexusSemanticColors.current.tonalSurface,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(modifier = Modifier.height(IntrinsicSize.Min)) {
+                        Box(
+                            modifier = Modifier
+                                .width(3.dp)
+                                .fillMaxHeight()
+                                .background(MaterialTheme.colorScheme.primary)
+                        )
+                        Text(
+                            text = presetPreview,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(12.dp)
+                        )
+                    }
+                }
             }
             NexusTextField(
                 value = notes,
                 onValueChange = { notes = it },
-                label = "Notes",
-                infoText = "Private reminders like preferred delivery hours, contact person, or account terms.",
+                label = "Private Notes",
+                infoText = "Internal reminders like preferred delivery hours or contact person.",
                 infoExample = "Pays every Friday via UPI",
+                singleLine = false,
+                maxLines = 3,
                 modifier = Modifier.fillMaxWidth()
             )
         }
@@ -746,50 +816,49 @@ fun CreditAdjustmentDialog(
     var note by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
 
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Adjust Ledger · ${customer.name}") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilterChip(selected = entryType == "ADJUSTMENT" && !isDebit, onClick = { entryType = "ADJUSTMENT"; isDebit = false }, label = { Text("Credit (-)") })
-                    FilterChip(selected = entryType == "ADJUSTMENT" && isDebit, onClick = { entryType = "ADJUSTMENT"; isDebit = true }, label = { Text("Debit (+)") })
-                    FilterChip(selected = entryType == "REFUND", onClick = { entryType = "REFUND"; isDebit = false }, label = { Text("Refund (-)") })
-                }
-                NexusTextField(
-                    value = amount,
-                    onValueChange = { amount = it; error = null },
-                    label = "Amount *",
-                    infoText = "Adjustment amount applied according to the chip selected above (Credit, Debit, or Refund).",
-                    infoExample = "250.00",
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                    modifier = Modifier.fillMaxWidth()
-                )
-                NexusTextField(
-                    value = note,
-                    onValueChange = { note = it; error = null },
-                    label = "Reason * (Audit Log)",
-                    infoText = "Required explanation stored permanently with your staff name and timestamp for audit compliance.",
-                    infoExample = "Goodwill discount approved by owner",
-                    modifier = Modifier.fillMaxWidth()
-                )
-                if (error != null) Text(error!!, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+    NexusFormDialog(
+        title = "Adjust Ledger",
+        subtitle = customer.name,
+        icon = Icons.Rounded.AccountBalanceWallet,
+        confirmLabel = "Add Entry",
+        errorMessage = error,
+        onConfirm = {
+            val amt = amount.toDoubleOrNull()
+            when {
+                amt == null || amt <= 0.0 -> error = "Enter a valid amount."
+                note.trim().length < 3 -> error = "Enter a short reason for the audit log."
+                else -> onSubmit(entryType, isDebit, amt, note)
             }
         },
-        confirmButton = {
-            Button(
-                onClick = {
-                    val amt = amount.toDoubleOrNull()
-                    when {
-                        amt == null || amt <= 0.0 -> error = "Enter a valid amount."
-                        note.trim().length < 3 -> error = "Provide a reason."
-                        else -> onSubmit(entryType, isDebit, amt, note)
-                    }
-                }
-            ) { Text("Append Entry") }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
-    )
+        onDismiss = onDismiss
+    ) {
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            modifier = Modifier.horizontalScroll(rememberScrollState())
+        ) {
+            CapsuleFilterChip(label = "Credit (-)", selected = entryType == "ADJUSTMENT" && !isDebit, onClick = { entryType = "ADJUSTMENT"; isDebit = false })
+            CapsuleFilterChip(label = "Debit (+)", selected = entryType == "ADJUSTMENT" && isDebit, onClick = { entryType = "ADJUSTMENT"; isDebit = true })
+            CapsuleFilterChip(label = "Refund (-)", selected = entryType == "REFUND", onClick = { entryType = "REFUND"; isDebit = false })
+        }
+        NexusTextField(
+            value = amount,
+            onValueChange = { amount = it; error = null },
+            label = "Amount *",
+            infoText = "Adjustment amount applied according to the type selected above.",
+            infoExample = "250.00",
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+            modifier = Modifier.fillMaxWidth()
+        )
+        NexusTextField(
+            value = note,
+            onValueChange = { note = it; error = null },
+            label = "Reason *",
+            placeholder = "Saved in audit log",
+            infoText = "Required explanation stored permanently with your staff name and timestamp.",
+            infoExample = "Goodwill discount approved by owner",
+            modifier = Modifier.fillMaxWidth()
+        )
+    }
 }
 
 @Composable
@@ -832,16 +901,40 @@ fun CustomerProfileLedgerDialog(
     val balance = entriesWithRunningBalance.lastOrNull()?.second ?: 0.0
     val ageing = remember(rawEntries) { CreditAgeingCalculator.compute(rawEntries.sortedBy { it.createdAtMs }) }
 
-    val listItems: List<LedgerTimelineItem<CreditLedgerEntity>> = remember(entriesWithRunningBalance) {
+    val listItems: List<LedgerTimelineItem<CreditLedgerEntity>> = remember(entriesWithRunningBalance, currencySymbol) {
         buildList {
-            var lastHeader = ""
-            for ((entry, running) in entriesWithRunningBalance) {
-                val hdr = formatLedgerDateHeader(entry.createdAtMs)
-                if (hdr != lastHeader) {
-                    lastHeader = hdr
-                    add(LedgerTimelineItem.DateHeader(hdr))
+            var idx = 0
+            while (idx < entriesWithRunningBalance.size) {
+                val hdr = formatLedgerDateHeader(entriesWithRunningBalance[idx].first.createdAtMs)
+                val dayStart = idx
+                var dayDebit = 0.0
+                var dayCredit = 0.0
+                while (idx < entriesWithRunningBalance.size &&
+                    formatLedgerDateHeader(entriesWithRunningBalance[idx].first.createdAtMs) == hdr
+                ) {
+                    val entry = entriesWithRunningBalance[idx].first
+                    dayDebit += entry.debit
+                    dayCredit += entry.credit
+                    idx++
                 }
-                add(LedgerTimelineItem.Entry(key = entry.id, item = entry, runningBalance = running))
+                val dayNet = dayDebit - dayCredit
+                val summaryText = when {
+                    dayDebit > 0.01 && dayCredit > 0.01 ->
+                        "+${NexusFormatters.formatMoneyWhole(currencySymbol, dayDebit)} / −${NexusFormatters.formatMoneyWhole(currencySymbol, dayCredit)}"
+                    dayDebit > 0.01 -> "Debit +${NexusFormatters.formatMoneyWhole(currencySymbol, dayDebit)}"
+                    dayCredit > 0.01 -> "Paid −${NexusFormatters.formatMoneyWhole(currencySymbol, dayCredit)}"
+                    else -> null
+                }
+                val summaryKind = when {
+                    dayNet > 0.01 -> MoneyKind.EXPENSE
+                    dayNet < -0.01 -> MoneyKind.INCOME
+                    else -> MoneyKind.DEFAULT
+                }
+                add(LedgerTimelineItem.DateHeader(hdr, summaryText = summaryText, summaryKind = summaryKind))
+                for (j in dayStart until idx) {
+                    val (entry, running) = entriesWithRunningBalance[j]
+                    add(LedgerTimelineItem.Entry(key = entry.id, item = entry, runningBalance = running))
+                }
             }
         }
     }
@@ -953,14 +1046,15 @@ fun CustomerProfileLedgerDialog(
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
-                                Text(
-                                    text = fmtLedgerMoney(currencySymbol, kotlin.math.abs(balance)),
-                                    style = MaterialTheme.typography.titleSmall.merge(MonoTabularStyle),
-                                    fontWeight = FontWeight.Bold,
-                                    color = when {
-                                        balance > 0.01 -> MaterialTheme.colorScheme.error
-                                        else -> semantics.success
-                                    }
+                                MoneyAmountText(
+                                    amount = kotlin.math.abs(balance),
+                                    currencySymbol = currencySymbol,
+                                    kind = when {
+                                        balance > 0.01 -> MoneyKind.EXPENSE
+                                        balance < -0.01 -> MoneyKind.INCOME
+                                        else -> MoneyKind.DEFAULT
+                                    },
+                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)
                                 )
                             }
                             if (onOpenTimeline != null) {
@@ -1163,7 +1257,11 @@ fun CustomerProfileLedgerDialog(
                             key = { it.key }
                         ) { timelineItem ->
                             when (timelineItem) {
-                                is LedgerTimelineItem.DateHeader -> LedgerChatDateChip(label = timelineItem.label)
+                                is LedgerTimelineItem.DateHeader -> LedgerChatDateChip(
+                                    label = timelineItem.label,
+                                    summaryText = timelineItem.summaryText,
+                                    summaryKind = timelineItem.summaryKind
+                                )
                                 is LedgerTimelineItem.Entry -> {
                                     val entry = timelineItem.item
                                     val runBal = timelineItem.runningBalance
@@ -1224,7 +1322,6 @@ fun CustomerProfileLedgerDialog(
                 Surface(
                     color = MaterialTheme.colorScheme.surface,
                     shadowElevation = 6.dp,
-                    border = BorderStroke(1.dp, semantics.borderSubtle),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Row(
@@ -1238,10 +1335,10 @@ fun CustomerProfileLedgerDialog(
                         Button(
                             onClick = onCreditSaleClick,
                             colors = ButtonDefaults.buttonColors(
-                                containerColor = MaterialTheme.colorScheme.error,
-                                contentColor = MaterialTheme.colorScheme.onError
+                                containerColor = semantics.expense,
+                                contentColor = Color.White
                             ),
-                            shape = RoundedCornerShape(14.dp),
+                            shape = RoundedCornerShape(NexusRadius.md),
                             modifier = Modifier
                                 .weight(1f)
                                 .height(50.dp)
@@ -1254,10 +1351,10 @@ fun CustomerProfileLedgerDialog(
                         Button(
                             onClick = onPaymentClick,
                             colors = ButtonDefaults.buttonColors(
-                                containerColor = semantics.success,
-                                contentColor = MaterialTheme.colorScheme.surface
+                                containerColor = semantics.income,
+                                contentColor = Color.White
                             ),
-                            shape = RoundedCornerShape(14.dp),
+                            shape = RoundedCornerShape(NexusRadius.md),
                             modifier = Modifier
                                 .weight(1f)
                                 .height(50.dp)

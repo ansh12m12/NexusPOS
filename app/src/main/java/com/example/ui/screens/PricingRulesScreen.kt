@@ -1,15 +1,16 @@
 package com.example.ui.screens
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -33,13 +34,10 @@ import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FloatingActionButton
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -72,18 +70,19 @@ import com.example.core.domain.PricingRuleType
 import com.example.core.security.EmployeeRole
 import com.example.core.security.Permission
 import com.example.core.security.RbacPolicy
+import com.example.core.util.NexusFormatters
 import com.example.ui.components.AccessRestrictedCard
+import com.example.ui.components.CapsuleFilterChip
 import com.example.ui.components.DuplicateWarningBadge
 import com.example.ui.components.FormSectionCard
 import com.example.ui.components.FullPageFormScaffold
+import com.example.ui.components.InsetRowDivider
 import com.example.ui.components.NexusPrimaryButton
 import com.example.ui.components.NexusTextField
 import com.example.ui.theme.LocalNexusSemanticColors
 import com.example.ui.theme.MonoTabularStyle
+import com.example.ui.theme.NexusRadius
 import com.example.ui.viewmodel.PricingRulesViewModel
-import com.example.core.util.NexusFormatters
-import java.util.Date
-import java.util.Locale
 
 @Composable
 fun PricingRulesScreen(
@@ -196,11 +195,10 @@ fun PricingRulesScreen(
                     ) {
                         listOf("ALL" to "All (${rules.size})", "ITEM" to "Item", "CATEGORY" to "Category", "BRAND" to "Brand", "TAG" to "Tag", "TRANSACTION" to "Whole Bill")
                             .forEach { (code, label) ->
-                                FilterChip(
+                                CapsuleFilterChip(
+                                    label = label,
                                     selected = filterScope == code,
-                                    onClick = { filterScope = code },
-                                    label = { Text(label) },
-                                    modifier = Modifier.heightIn(min = 48.dp)
+                                    onClick = { filterScope = code }
                                 )
                             }
                     }
@@ -218,7 +216,7 @@ fun PricingRulesScreen(
                     Surface(
                         shape = RoundedCornerShape(20.dp),
                         color = MaterialTheme.colorScheme.surface,
-                        border = BorderStroke(1.dp, semantics.borderSubtle),
+                        shadowElevation = 1.dp,
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Column(
@@ -375,11 +373,11 @@ private fun PricingRuleCard(
         rule.validToMs > 0L && nowMs > rule.validToMs -> "Expired"
         else -> "Active"
     }
-    val (statusBg, statusFg) = when (statusLabel) {
-        "Active" -> semantics.success.copy(alpha = 0.16f) to semantics.success
-        "Scheduled" -> MaterialTheme.colorScheme.secondaryContainer to MaterialTheme.colorScheme.onSecondaryContainer
-        "Expired" -> MaterialTheme.colorScheme.errorContainer to MaterialTheme.colorScheme.onErrorContainer
-        else -> MaterialTheme.colorScheme.surfaceVariant to MaterialTheme.colorScheme.onSurfaceVariant
+    val (statusBg, statusFg, accentColor) = when (statusLabel) {
+        "Active" -> Triple(semantics.incomeContainer, semantics.income, semantics.income)
+        "Scheduled" -> Triple(MaterialTheme.colorScheme.secondaryContainer, MaterialTheme.colorScheme.onSecondaryContainer, MaterialTheme.colorScheme.primary)
+        "Expired" -> Triple(semantics.expenseContainer, semantics.expense, semantics.expense)
+        else -> Triple(MaterialTheme.colorScheme.surfaceVariant, MaterialTheme.colorScheme.onSurfaceVariant, MaterialTheme.colorScheme.outlineVariant)
     }
 
     val effectLabel = when (PricingRuleType.fromRaw(rule.ruleType)) {
@@ -390,52 +388,62 @@ private fun PricingRuleCard(
     }
 
     Surface(
-        shape = RoundedCornerShape(18.dp),
+        shape = RoundedCornerShape(NexusRadius.lg),
         color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, semantics.borderSubtle),
+        shadowElevation = 1.dp,
         modifier = Modifier.fillMaxWidth().testTag("pricing_rule_card_${rule.id}")
     ) {
-        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+        Row(modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min)) {
+            Box(
+                modifier = Modifier
+                    .width(4.dp)
+                    .fillMaxHeight()
+                    .background(accentColor)
+            )
+            Column(
+                modifier = Modifier.weight(1f).padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Surface(
-                        shape = RoundedCornerShape(6.dp),
-                        color = MaterialTheme.colorScheme.primaryContainer
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier.weight(1f)
                     ) {
+                        Surface(
+                            shape = RoundedCornerShape(6.dp),
+                            color = MaterialTheme.colorScheme.primaryContainer
+                        ) {
+                            Text(
+                                text = "P${rule.priority}",
+                                style = MaterialTheme.typography.labelSmall.merge(MonoTabularStyle),
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                            )
+                        }
                         Text(
-                            text = "P${rule.priority}",
-                            style = MaterialTheme.typography.labelSmall.merge(MonoTabularStyle),
+                            text = rule.title,
+                            style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer,
-                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
-                    Text(
-                        text = rule.title,
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
+                    Surface(shape = RoundedCornerShape(50), color = statusBg) {
+                        Text(
+                            text = "● $statusLabel",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = statusFg,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                        )
+                    }
                 }
-                Surface(shape = RoundedCornerShape(50), color = statusBg) {
-                    Text(
-                        text = statusLabel,
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.SemiBold,
-                        color = statusFg,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
-                    )
-                }
-            }
 
             Row(
                 modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
@@ -504,7 +512,7 @@ private fun PricingRuleCard(
             }
 
             if (canEdit) {
-                HorizontalDivider(color = semantics.borderSubtle.copy(alpha = 0.6f))
+                InsetRowDivider(startIndent = 0.dp, endIndent = 0.dp)
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -531,6 +539,7 @@ private fun PricingRuleCard(
                         }
                     }
                 }
+            }
             }
         }
     }
@@ -657,16 +666,15 @@ private fun PricingRuleEditorDialog(
             Text("Apply On", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 PricingRuleApplyOn.entries.forEach { scope ->
-                    FilterChip(
+                    CapsuleFilterChip(
+                        label = scope.label,
                         selected = applyOn == scope,
                         onClick = {
                             applyOn = scope
                             targetRefId = ""
                             targetDisplayName = ""
                             error = null
-                        },
-                        label = { Text(scope.label) },
-                        modifier = Modifier.heightIn(min = 48.dp)
+                        }
                     )
                 }
             }
@@ -678,11 +686,10 @@ private fun PricingRuleEditorDialog(
                     } else {
                         Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             products.take(40).forEach { p ->
-                                FilterChip(
+                                CapsuleFilterChip(
+                                    label = p.name,
                                     selected = targetRefId == p.id,
-                                    onClick = { targetRefId = p.id; targetDisplayName = p.name; error = null },
-                                    label = { Text(p.name) },
-                                    modifier = Modifier.heightIn(min = 48.dp)
+                                    onClick = { targetRefId = p.id; targetDisplayName = p.name; error = null }
                                 )
                             }
                         }
@@ -695,11 +702,10 @@ private fun PricingRuleEditorDialog(
                     } else {
                         Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             categories.forEach { cat ->
-                                FilterChip(
+                                CapsuleFilterChip(
+                                    label = cat,
                                     selected = targetRefId.equals(cat, true),
-                                    onClick = { targetRefId = cat; targetDisplayName = cat; error = null },
-                                    label = { Text(cat) },
-                                    modifier = Modifier.heightIn(min = 48.dp)
+                                    onClick = { targetRefId = cat; targetDisplayName = cat; error = null }
                                 )
                             }
                         }
@@ -712,11 +718,10 @@ private fun PricingRuleEditorDialog(
                     } else {
                         Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             brands.forEach { b ->
-                                FilterChip(
+                                CapsuleFilterChip(
+                                    label = b,
                                     selected = targetRefId.equals(b, true),
-                                    onClick = { targetRefId = b; targetDisplayName = b; error = null },
-                                    label = { Text(b) },
-                                    modifier = Modifier.heightIn(min = 48.dp)
+                                    onClick = { targetRefId = b; targetDisplayName = b; error = null }
                                 )
                             }
                         }
@@ -729,11 +734,10 @@ private fun PricingRuleEditorDialog(
                     }
                     Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         tagOptions.forEach { tag ->
-                            FilterChip(
+                            CapsuleFilterChip(
+                                label = tag,
                                 selected = targetRefId.equals(tag, true),
-                                onClick = { targetRefId = tag; targetDisplayName = tag; error = null },
-                                label = { Text(tag) },
-                                modifier = Modifier.heightIn(min = 48.dp)
+                                onClick = { targetRefId = tag; targetDisplayName = tag; error = null }
                             )
                         }
                     }
@@ -751,11 +755,10 @@ private fun PricingRuleEditorDialog(
                 PricingRuleType.entries
                     .filterNot { applyOn == PricingRuleApplyOn.TRANSACTION && it == PricingRuleType.FIXED_RATE }
                     .forEach { rt ->
-                        FilterChip(
+                        CapsuleFilterChip(
+                            label = rt.label,
                             selected = ruleType == rt,
-                            onClick = { ruleType = rt; error = null },
-                            label = { Text(rt.label) },
-                            modifier = Modifier.heightIn(min = 48.dp)
+                            onClick = { ruleType = rt; error = null }
                         )
                     }
             }
@@ -763,11 +766,10 @@ private fun PricingRuleEditorDialog(
                 Text("Free Product to Award", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     products.take(40).forEach { p ->
-                        FilterChip(
+                        CapsuleFilterChip(
+                            label = p.name,
                             selected = freeProductId == p.id,
-                            onClick = { freeProductId = p.id; error = null },
-                            label = { Text(p.name) },
-                            modifier = Modifier.heightIn(min = 48.dp)
+                            onClick = { freeProductId = p.id; error = null }
                         )
                     }
                 }
@@ -820,11 +822,10 @@ private fun PricingRuleEditorDialog(
             Text("Customer Segment", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 listOf("ALL", "REGULAR", "VIP", "WHOLESALE").forEach { seg ->
-                    FilterChip(
+                    CapsuleFilterChip(
+                        label = seg,
                         selected = customerSegment == seg,
-                        onClick = { customerSegment = seg },
-                        label = { Text(seg) },
-                        modifier = Modifier.heightIn(min = 48.dp)
+                        onClick = { customerSegment = seg }
                     )
                 }
             }
@@ -865,22 +866,32 @@ private fun PricingRuleEditorDialog(
         ) {
             val now = System.currentTimeMillis()
             Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(
-                    onClick = { validFromMs = 0L; validToMs = 0L },
-                    modifier = Modifier.heightIn(min = 48.dp)
-                ) { Text("Always On") }
-                OutlinedButton(
-                    onClick = { validFromMs = now; validToMs = now + 7L * dayMs },
-                    modifier = Modifier.heightIn(min = 48.dp)
-                ) { Text("Next 7 Days") }
-                OutlinedButton(
-                    onClick = { validFromMs = now; validToMs = now + 30L * dayMs },
-                    modifier = Modifier.heightIn(min = 48.dp)
-                ) { Text("Next 30 Days") }
-                OutlinedButton(
-                    onClick = { validFromMs = now + dayMs; validToMs = now + 3L * dayMs },
-                    modifier = Modifier.heightIn(min = 48.dp)
-                ) { Text("Upcoming") }
+                listOf(
+                    "Always On" to (0L to 0L),
+                    "Next 7 Days" to (now to now + 7L * dayMs),
+                    "Next 30 Days" to (now to now + 30L * dayMs),
+                    "Upcoming" to (now + dayMs to now + 3L * dayMs)
+                ).forEach { (label, range) ->
+                    val isSelected = (range.first == 0L && validFromMs == 0L && validToMs == 0L)
+                    Surface(
+                        onClick = { validFromMs = range.first; validToMs = range.second },
+                        shape = RoundedCornerShape(NexusRadius.md),
+                        color = if (isSelected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f)
+                        else MaterialTheme.colorScheme.surfaceContainerHigh,
+                        modifier = Modifier.heightIn(min = 48.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier.padding(horizontal = 14.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = label,
+                                style = MaterialTheme.typography.labelLarge,
+                                color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+                            )
+                        }
+                    }
+                }
             }
         }
     }

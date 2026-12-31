@@ -3,50 +3,58 @@ package com.example.ui.screens
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Bolt
+import androidx.compose.material.icons.rounded.Campaign
+import androidx.compose.material.icons.rounded.Category
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.Groups
+import androidx.compose.material.icons.rounded.Handyman
+import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.Inventory2
+import androidx.compose.material.icons.rounded.LocalShipping
 import androidx.compose.material.icons.rounded.PictureAsPdf
 import androidx.compose.material.icons.rounded.PointOfSale
 import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material.icons.rounded.TrendingUp
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import com.example.ui.components.NexusTextField
-import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -60,39 +68,91 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.core.data.AnalyticsSnapshot
 import com.example.core.data.ReportPeriod
 import com.example.core.data.TrendBucket
 import com.example.core.database.EmployeeEntity
+import com.example.core.database.ExpenseEntity
 import com.example.core.database.OrganisationEntity
 import com.example.core.domain.ValidationGuards
 import com.example.core.hardware.ReportPdfGenerator
 import com.example.core.security.EmployeeRole
 import com.example.core.security.Permission
 import com.example.core.security.RbacPolicy
+import com.example.core.util.NexusFormatters
 import com.example.ui.components.AccessRestrictedCard
-import com.example.ui.components.KpiMetricCard
+import com.example.ui.components.AnimatedTabularNumber
+import com.example.ui.components.CapsuleFilterChip
+import com.example.ui.components.CategoryIconBadge
+import com.example.ui.components.CollapsibleFormSection
+import com.example.ui.components.CookbookChartSlice
+import com.example.ui.components.CookbookDonutChart
+import com.example.ui.components.DateGroupHeader
+import com.example.ui.components.InsetRowDivider
+import com.example.ui.components.InsetSectionCard
+import com.example.ui.components.InsetSectionHeader
+import com.example.ui.components.MoneyAmountText
+import com.example.ui.components.MoneyKind
+import com.example.ui.components.NexusFormDialog
+import com.example.ui.components.NexusTextField
+import com.example.ui.components.SplitMeterBar
+import com.example.ui.theme.EbkPrimaryDeepDark
+import com.example.ui.theme.EbkPrimaryDeepLight
+import com.example.ui.theme.EbkPrimaryLight
 import com.example.ui.theme.LocalNexusSemanticColors
+import com.example.ui.theme.NexusElevation
+import com.example.ui.theme.NexusRadius
 import com.example.ui.theme.TabularNumberStyle
+import com.example.ui.theme.adaptiveHeroGradient
 import com.example.ui.viewmodel.FinanceViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import com.example.core.util.NexusFormatters
-import java.util.Date
-import java.util.Locale
+import kotlin.math.abs
 
 private val expenseCategories = listOf("RENT", "UTILITIES", "SALARY", "SUPPLIES", "TRANSPORT", "MAINTENANCE", "MARKETING", "OTHER")
+
+private fun expenseCategoryIcon(category: String): ImageVector = when (category.uppercase()) {
+    "RENT" -> Icons.Rounded.Home
+    "UTILITIES" -> Icons.Rounded.Bolt
+    "SALARY" -> Icons.Rounded.Groups
+    "SUPPLIES" -> Icons.Rounded.Inventory2
+    "TRANSPORT" -> Icons.Rounded.LocalShipping
+    "MAINTENANCE" -> Icons.Rounded.Handyman
+    "MARKETING" -> Icons.Rounded.Campaign
+    else -> Icons.Rounded.Category
+}
+
+private sealed interface ExpenseTimelineRow {
+    val key: String
+    data class DayHeader(val dateLabel: String, val totalAmount: Double) : ExpenseTimelineRow {
+        override val key: String = "exp_hdr:$dateLabel"
+    }
+    data class Entry(
+        val expense: ExpenseEntity,
+        val isFirst: Boolean,
+        val isLast: Boolean
+    ) : ExpenseTimelineRow {
+        override val key: String = expense.id
+    }
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -265,80 +325,266 @@ fun FinanceHubScreen(
                 )
 
                 2 -> {
+                    val semantics = LocalNexusSemanticColors.current
                     val filtered = remember(expenses, expenseFilter) {
                         if (expenseFilter == "ALL") expenses else expenses.filter { it.category == expenseFilter }
                     }
-                    LazyColumn(
-                        modifier = Modifier.weight(1f).fillMaxWidth(),
-                        contentPadding = PaddingValues(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        item {
-                            Row(
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                modifier = Modifier.horizontalScroll(rememberScrollState())
-                            ) {
-                                FilterChip(selected = expenseFilter == "ALL", onClick = { expenseFilter = "ALL" }, label = { Text("All") })
-                                expenseCategories.forEach { cat ->
-                                    FilterChip(
-                                        selected = expenseFilter == cat,
-                                        onClick = { expenseFilter = cat },
-                                        label = { Text(cat.lowercase().replaceFirstChar { it.uppercase() }) }
+                    val totalFiltered = remember(filtered) { filtered.sumOf { it.amount } }
+                    val timelineRows = remember(filtered) {
+                        val sorted = filtered.sortedByDescending { it.incurredAtMs }
+                        val grouped = linkedMapOf<String, MutableList<ExpenseEntity>>()
+                        sorted.forEach { e ->
+                            val lbl = NexusFormatters.formatDateHeader(e.incurredAtMs)
+                            grouped.getOrPut(lbl) { mutableListOf() }.add(e)
+                        }
+                        buildList {
+                            grouped.forEach { (dateLabel, dayItems) ->
+                                add(ExpenseTimelineRow.DayHeader(dateLabel, dayItems.sumOf { it.amount }))
+                                dayItems.forEachIndexed { idx, item ->
+                                    add(
+                                        ExpenseTimelineRow.Entry(
+                                            expense = item,
+                                            isFirst = idx == 0,
+                                            isLast = idx == dayItems.lastIndex
+                                        )
                                     )
                                 }
                             }
                         }
-                        if (filtered.isEmpty()) {
-                            item {
-                                Box(modifier = Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) {
-                                    Column(
-                                        horizontalAlignment = Alignment.CenterHorizontally,
-                                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    }
+                    LazyColumn(
+                        modifier = Modifier.weight(1f).fillMaxWidth(),
+                        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 92.dp)
+                    ) {
+                        item {
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(bottom = 10.dp)) {
+                                if (filtered.isNotEmpty()) {
+                                    Surface(
+                                        shape = RoundedCornerShape(NexusRadius.lg),
+                                        color = MaterialTheme.colorScheme.surface,
+                                        shadowElevation = NexusElevation.card,
+                                        modifier = Modifier.fillMaxWidth()
                                     ) {
-                                        Text(
-                                            if (expenseFilter == "ALL") "No expenses recorded yet." else "No expenses in this category yet.",
-                                            style = MaterialTheme.typography.bodyMedium,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                        OutlinedButton(
-                                            onClick = { showAddExpense = true },
-                                            modifier = Modifier.testTag("finance_empty_add_expense_button")
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(horizontal = 16.dp, vertical = 14.dp),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
                                         ) {
-                                            Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                                            Spacer(Modifier.width(6.dp))
-                                            Text("Add Expense")
+                                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                                Text(
+                                                    text = if (expenseFilter == "ALL") "TOTAL RECORDED EXPENSES" else "${expenseFilter} EXPENSES",
+                                                    style = MaterialTheme.typography.labelSmall.copy(
+                                                        fontWeight = FontWeight.SemiBold,
+                                                        letterSpacing = 0.7.sp
+                                                    ),
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
+                                                Text(
+                                                    text = "${filtered.size} entr${if (filtered.size == 1) "y" else "ies"}",
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
+                                            }
+                                            MoneyAmountText(
+                                                amount = totalFiltered,
+                                                currencySymbol = currencySymbol,
+                                                kind = MoneyKind.EXPENSE,
+                                                showSign = true,
+                                                style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold)
+                                            )
+                                        }
+                                    }
+                                }
+                                val expenseByCategory = remember(expenses) {
+                                    expenses
+                                        .groupBy { it.category }
+                                        .mapValues { (_, list) -> list.sumOf { it.amount } }
+                                        .entries
+                                        .sortedByDescending { it.value }
+                                }
+                                if (expenseByCategory.size >= 2) {
+                                    val palette = listOf(
+                                        semantics.expense,
+                                        semantics.warning,
+                                        MaterialTheme.colorScheme.primary,
+                                        Color(0xFF0EA5E9),
+                                        Color(0xFF6366F1),
+                                        semantics.income
+                                    )
+                                    val slices = expenseByCategory.take(6).mapIndexed { idx, entry ->
+                                        CookbookChartSlice(
+                                            id = entry.key,
+                                            label = entry.key.lowercase().replaceFirstChar { it.uppercase() },
+                                            value = entry.value,
+                                            color = palette[idx % palette.size],
+                                            formattedValue = fmtMoney(currencySymbol, entry.value)
+                                        )
+                                    }
+                                    Surface(
+                                        shape = RoundedCornerShape(NexusRadius.lg),
+                                        color = MaterialTheme.colorScheme.surface,
+                                        shadowElevation = NexusElevation.card,
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        CookbookDonutChart(
+                                            slices = slices,
+                                            centerTitle = "All Expenses",
+                                            centerValue = fmtMoney(currencySymbol, expenses.sumOf { it.amount }),
+                                            onSliceSelected = { slice ->
+                                                expenseFilter = slice?.id ?: "ALL"
+                                            },
+                                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 14.dp)
+                                        )
+                                    }
+                                }
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    modifier = Modifier.horizontalScroll(rememberScrollState())
+                                ) {
+                                    CapsuleFilterChip(
+                                        label = "All",
+                                        selected = expenseFilter == "ALL",
+                                        onClick = { expenseFilter = "ALL" }
+                                    )
+                                    expenseCategories.forEach { cat ->
+                                        CapsuleFilterChip(
+                                            label = cat.lowercase().replaceFirstChar { it.uppercase() },
+                                            selected = expenseFilter == cat,
+                                            onClick = { expenseFilter = cat }
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                        if (timelineRows.isEmpty()) {
+                            item {
+                                InsetSectionCard(modifier = Modifier.padding(top = 8.dp)) {
+                                    Box(modifier = Modifier.fillMaxWidth().padding(28.dp), contentAlignment = Alignment.Center) {
+                                        Column(
+                                            horizontalAlignment = Alignment.CenterHorizontally,
+                                            verticalArrangement = Arrangement.spacedBy(12.dp)
+                                        ) {
+                                            Text(
+                                                if (expenseFilter == "ALL") "No expenses recorded yet." else "No expenses in this category yet.",
+                                                style = MaterialTheme.typography.bodyMedium,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                            Button(
+                                                onClick = { showAddExpense = true },
+                                                shape = RoundedCornerShape(NexusRadius.md),
+                                                modifier = Modifier
+                                                    .heightIn(min = 48.dp)
+                                                    .testTag("finance_empty_add_expense_button")
+                                            ) {
+                                                Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                                                Spacer(Modifier.width(6.dp))
+                                                Text("Add Expense")
+                                            }
                                         }
                                     }
                                 }
                             }
                         } else {
-                            items(filtered, key = { it.id }, contentType = { "expense_row" }) { e ->
-                                Surface(
-                                    shape = MaterialTheme.shapes.medium,
-                                    color = MaterialTheme.colorScheme.surface,
-                                    border = BorderStroke(1.dp, LocalNexusSemanticColors.current.borderSubtle),
-                                    modifier = Modifier.fillMaxWidth()
-                                ) {
-                                    Row(modifier = Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-                                        Column(modifier = Modifier.weight(1f)) {
-                                            Text("${e.title} (${e.category})", style = MaterialTheme.typography.titleSmall)
-                                            Text("${e.paymentMode} · ${e.employeeName} · ${NexusFormatters.formatDateTimeShort(e.incurredAtMs)}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                            if (e.note.isNotBlank()) Text(e.note, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                        }
-                                        Text(
-                                            text = fmtMoney(currencySymbol, e.amount),
-                                            style = MaterialTheme.typography.titleMedium.merge(TabularNumberStyle),
-                                            color = MaterialTheme.colorScheme.error,
-                                            fontWeight = FontWeight.Bold
+                            items(timelineRows, key = { it.key }, contentType = { row ->
+                                if (row is ExpenseTimelineRow.DayHeader) "exp_hdr" else "exp_row"
+                            }) { row ->
+                                when (row) {
+                                    is ExpenseTimelineRow.DayHeader -> {
+                                        DateGroupHeader(
+                                            dateLabel = row.dateLabel,
+                                            summaryText = "-${fmtMoney(currencySymbol, row.totalAmount)}",
+                                            summaryKind = MoneyKind.EXPENSE,
+                                            modifier = Modifier.padding(top = 10.dp, bottom = 4.dp)
                                         )
-                                        if (canDeleteExpense) {
-                                            IconButton(onClick = {
-                                                vm.deleteExpense(actor, e.id) { res ->
-                                                    res.onSuccess { onShowMessage("Deleted expense '${e.title}'") }
-                                                        .onFailure { onShowMessage(it.message ?: "Delete failed") }
+                                    }
+                                    is ExpenseTimelineRow.Entry -> {
+                                        val e = row.expense
+                                        val rowShape = RoundedCornerShape(
+                                            topStart = if (row.isFirst) NexusRadius.lg else 0.dp,
+                                            topEnd = if (row.isFirst) NexusRadius.lg else 0.dp,
+                                            bottomStart = if (row.isLast) NexusRadius.lg else 0.dp,
+                                            bottomEnd = if (row.isLast) NexusRadius.lg else 0.dp
+                                        )
+                                        Surface(
+                                            shape = rowShape,
+                                            color = MaterialTheme.colorScheme.surface,
+                                            shadowElevation = if (row.isFirst || row.isLast) NexusElevation.card else 0.dp,
+                                            modifier = Modifier.fillMaxWidth()
+                                        ) {
+                                            Column {
+                                                Row(
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .padding(
+                                                            start = 12.dp,
+                                                            end = if (canDeleteExpense) 4.dp else 14.dp,
+                                                            top = 11.dp,
+                                                            bottom = 11.dp
+                                                        ),
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(11.dp)
+                                                ) {
+                                                    CategoryIconBadge(
+                                                        icon = expenseCategoryIcon(e.category),
+                                                        tint = semantics.expense,
+                                                        containerColor = semantics.expenseContainer,
+                                                        size = 38.dp,
+                                                        iconSize = 19.dp,
+                                                        cornerRadius = 11.dp
+                                                    )
+                                                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                                        Text(
+                                                            text = e.title,
+                                                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                                                            maxLines = 1,
+                                                            overflow = TextOverflow.Ellipsis
+                                                        )
+                                                        Text(
+                                                            text = "${e.category.lowercase().replaceFirstChar { it.uppercase() }} · ${e.paymentMode} · ${e.employeeName}",
+                                                            style = MaterialTheme.typography.labelSmall,
+                                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                            maxLines = 1,
+                                                            overflow = TextOverflow.Ellipsis
+                                                        )
+                                                        if (e.note.isNotBlank()) {
+                                                            Text(
+                                                                text = e.note,
+                                                                style = MaterialTheme.typography.labelSmall,
+                                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                                maxLines = 1,
+                                                                overflow = TextOverflow.Ellipsis
+                                                            )
+                                                        }
+                                                    }
+                                                    MoneyAmountText(
+                                                        amount = e.amount,
+                                                        currencySymbol = currencySymbol,
+                                                        kind = MoneyKind.EXPENSE,
+                                                        showSign = true,
+                                                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)
+                                                    )
+                                                    if (canDeleteExpense) {
+                                                        IconButton(
+                                                            onClick = {
+                                                                vm.deleteExpense(actor, e.id) { res ->
+                                                                    res.onSuccess { onShowMessage("Deleted expense '${e.title}'") }
+                                                                        .onFailure { onShowMessage(it.message ?: "Delete failed") }
+                                                                }
+                                                            }
+                                                        ) {
+                                                            Icon(
+                                                                Icons.Rounded.DeleteOutline,
+                                                                contentDescription = "Delete expense",
+                                                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                                            )
+                                                        }
+                                                    }
                                                 }
-                                            }) {
-                                                Icon(Icons.Rounded.DeleteOutline, contentDescription = "Delete expense", tint = MaterialTheme.colorScheme.error)
+                                                if (!row.isLast) {
+                                                    InsetRowDivider(startIndent = 61.dp, endIndent = 14.dp)
+                                                }
                                             }
                                         }
                                     }
@@ -349,45 +595,108 @@ fun FinanceHubScreen(
                 }
 
                 3 -> {
+                    val semantics = LocalNexusSemanticColors.current
                     LazyColumn(
                         modifier = Modifier.weight(1f).fillMaxWidth(),
-                        contentPadding = PaddingValues(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 32.dp)
                     ) {
                         item {
                             val open = openDrawer
-                            val semantics = LocalNexusSemanticColors.current
+                            val accentColor = if (open != null) semantics.income else MaterialTheme.colorScheme.primary
+                            val badgeBg = if (open != null) semantics.incomeContainer else semantics.tonalSurface
+                            val badgeFg = if (open != null) semantics.income else MaterialTheme.colorScheme.onSurfaceVariant
                             Surface(
-                                shape = MaterialTheme.shapes.large,
-                                color = if (open != null) semantics.successContainer else MaterialTheme.colorScheme.surfaceVariant,
-                                border = BorderStroke(1.dp, if (open != null) semantics.success.copy(alpha = 0.35f) else semantics.borderSubtle),
-                                modifier = Modifier.fillMaxWidth()
+                                shape = RoundedCornerShape(NexusRadius.xl),
+                                color = MaterialTheme.colorScheme.surface,
+                                shadowElevation = NexusElevation.card,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(bottom = 14.dp)
                             ) {
-                                Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    Text(
-                                        text = if (open != null) "Cash Drawer OPEN (by ${open.openedBy})" else "Cash Drawer CLOSED",
-                                        style = MaterialTheme.typography.titleMedium,
-                                        fontWeight = FontWeight.Bold
+                                Row(modifier = Modifier.height(IntrinsicSize.Min)) {
+                                    Box(
+                                        modifier = Modifier
+                                            .width(4.dp)
+                                            .fillMaxHeight()
+                                            .background(accentColor)
                                     )
-                                    if (open != null && liveCash != null) {
-                                        val lc = liveCash!!
-                                        Text("Opened: ${NexusFormatters.formatDateTimeShort(open.openedAtMs)}", style = MaterialTheme.typography.bodySmall)
-                                        CashRow("Opening Float", fmtMoney(currencySymbol, lc.openingFloat))
-                                        CashRow("+ Cash Sales", fmtMoney(currencySymbol, lc.cashSales))
-                                        CashRow("+ Credit Collections (Cash)", fmtMoney(currencySymbol, lc.cashCollections))
-                                        CashRow("- Cash Refunds", fmtMoney(currencySymbol, lc.cashRefunds))
-                                        CashRow("- Cash Expenses", fmtMoney(currencySymbol, lc.cashExpenses))
-                                        CashRow("Expected Cash in Drawer", fmtMoney(currencySymbol, lc.expectedCash), bold = true)
-                                        Spacer(Modifier.height(6.dp))
-                                        Button(onClick = { showCloseDrawer = true }, modifier = Modifier.fillMaxWidth()) {
-                                            Text("Close & Reconcile Register")
+                                    Column(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .padding(16.dp),
+                                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Column(verticalArrangement = Arrangement.spacedBy(2.dp), modifier = Modifier.weight(1f)) {
+                                                Text(
+                                                    text = if (open != null) "Cash Drawer" else "Register Closed",
+                                                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
+                                                )
+                                                if (open != null) {
+                                                    Text(
+                                                        text = "Opened by ${open.openedBy} · ${NexusFormatters.formatDateTimeShort(open.openedAtMs)}",
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                    )
+                                                }
+                                            }
+                                            Surface(shape = RoundedCornerShape(NexusRadius.pill), color = badgeBg) {
+                                                Text(
+                                                    text = if (open != null) "● OPEN" else "● CLOSED",
+                                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                                    color = badgeFg,
+                                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                                                )
+                                            }
                                         }
-                                    } else {
-                                        Text("Open a register session with your starting cash float to track daily over/short variance.", style = MaterialTheme.typography.bodySmall)
-                                        Button(onClick = { showOpenDrawer = true }, modifier = Modifier.fillMaxWidth()) {
-                                            Icon(Icons.Rounded.PointOfSale, contentDescription = null)
-                                            Spacer(Modifier.width(6.dp))
-                                            Text("Open Cash Register")
+
+                                        if (open != null && liveCash != null) {
+                                            val lc = liveCash!!
+                                            Surface(
+                                                shape = RoundedCornerShape(NexusRadius.md),
+                                                color = semantics.tonalSurface.copy(alpha = 0.7f),
+                                                modifier = Modifier.fillMaxWidth()
+                                            ) {
+                                                Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)) {
+                                                    CashRow("Opening Float", lc.openingFloat, currencySymbol, MoneyKind.DEFAULT)
+                                                    InsetRowDivider(startIndent = 0.dp, endIndent = 0.dp)
+                                                    CashRow("Cash Sales", lc.cashSales, currencySymbol, MoneyKind.INCOME, showSign = true)
+                                                    InsetRowDivider(startIndent = 0.dp, endIndent = 0.dp)
+                                                    CashRow("Credit Collections", lc.cashCollections, currencySymbol, MoneyKind.INCOME, showSign = true)
+                                                    InsetRowDivider(startIndent = 0.dp, endIndent = 0.dp)
+                                                    CashRow("Cash Refunds", lc.cashRefunds, currencySymbol, MoneyKind.EXPENSE, showSign = true)
+                                                    InsetRowDivider(startIndent = 0.dp, endIndent = 0.dp)
+                                                    CashRow("Cash Expenses", lc.cashExpenses, currencySymbol, MoneyKind.EXPENSE, showSign = true)
+                                                    InsetRowDivider(startIndent = 0.dp, endIndent = 0.dp)
+                                                    CashRow("Expected in Drawer", lc.expectedCash, currencySymbol, MoneyKind.NEUTRAL, bold = true)
+                                                }
+                                            }
+                                            Button(
+                                                onClick = { showCloseDrawer = true },
+                                                shape = RoundedCornerShape(NexusRadius.md),
+                                                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                                            ) {
+                                                Text("Close & Reconcile Register", fontWeight = FontWeight.SemiBold)
+                                            }
+                                        } else {
+                                            Text(
+                                                "Open a register session with your starting cash float to track daily over/short variance.",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                            Button(
+                                                onClick = { showOpenDrawer = true },
+                                                shape = RoundedCornerShape(NexusRadius.md),
+                                                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                                            ) {
+                                                Icon(Icons.Rounded.PointOfSale, contentDescription = null, modifier = Modifier.size(18.dp))
+                                                Spacer(Modifier.width(6.dp))
+                                                Text("Open Cash Register", fontWeight = FontWeight.SemiBold)
+                                            }
                                         }
                                     }
                                 }
@@ -395,31 +704,72 @@ fun FinanceHubScreen(
                         }
 
                         if (closedSessions.isNotEmpty()) {
-                            item { Text("Past Reconciliations", style = MaterialTheme.typography.titleSmall) }
-                            items(closedSessions, key = { it.id }, contentType = { "closed_session_row" }) { s ->
+                            item {
+                                InsetSectionHeader(
+                                    title = "Past Reconciliations",
+                                    modifier = Modifier.padding(bottom = 6.dp)
+                                )
+                            }
+                            itemsIndexed(closedSessions, key = { _, s -> s.id }, contentType = { _, _ -> "closed_session_row" }) { idx, s ->
+                                val isFirst = idx == 0
+                                val isLast = idx == closedSessions.lastIndex
+                                val isBalanced = abs(s.variance) < 0.01
+                                val pillBg = if (isBalanced) semantics.incomeContainer else semantics.expenseContainer
+                                val pillFg = if (isBalanced) semantics.income else semantics.expense
+                                val shortOrOver = when {
+                                    s.variance < -0.01 -> "● SHORT ${fmtMoney(currencySymbol, abs(s.variance))}"
+                                    s.variance > 0.01 -> "● OVER ${fmtMoney(currencySymbol, s.variance)}"
+                                    else -> "● BALANCED"
+                                }
+                                val rowShape = RoundedCornerShape(
+                                    topStart = if (isFirst) NexusRadius.lg else 0.dp,
+                                    topEnd = if (isFirst) NexusRadius.lg else 0.dp,
+                                    bottomStart = if (isLast) NexusRadius.lg else 0.dp,
+                                    bottomEnd = if (isLast) NexusRadius.lg else 0.dp
+                                )
                                 Surface(
-                                    shape = MaterialTheme.shapes.medium,
+                                    shape = rowShape,
                                     color = MaterialTheme.colorScheme.surface,
-                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                                    shadowElevation = if (isFirst || isLast) NexusElevation.card else 0.dp,
                                     modifier = Modifier.fillMaxWidth()
                                 ) {
-                                    Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                            Text(NexusFormatters.formatDateTimeShort(s.closedAtMs), style = MaterialTheme.typography.titleSmall)
-                                            val shortOrOver = when {
-                                                s.variance < -0.01 -> "SHORT ${fmtMoney(currencySymbol, kotlin.math.abs(s.variance))}"
-                                                s.variance > 0.01 -> "OVER ${fmtMoney(currencySymbol, s.variance)}"
-                                                else -> "BALANCED"
-                                            }
-                                            Surface(
-                                                shape = RoundedCornerShape(50),
-                                                color = if (kotlin.math.abs(s.variance) < 0.01) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.errorContainer
+                                    Column {
+                                        Column(
+                                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                horizontalArrangement = Arrangement.SpaceBetween,
+                                                verticalAlignment = Alignment.CenterVertically
                                             ) {
-                                                Text(shortOrOver, style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp))
+                                                Text(
+                                                    text = NexusFormatters.formatDateTimeShort(s.closedAtMs),
+                                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold)
+                                                )
+                                                Surface(shape = RoundedCornerShape(NexusRadius.pill), color = pillBg) {
+                                                    Text(
+                                                        text = shortOrOver,
+                                                        style = MaterialTheme.typography.labelSmall.merge(TabularNumberStyle).copy(fontWeight = FontWeight.SemiBold),
+                                                        color = pillFg,
+                                                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp)
+                                                    )
+                                                }
                                             }
+                                            Text(
+                                                text = "Expected ${fmtMoney(currencySymbol, s.expectedCash)} · Counted ${fmtMoney(currencySymbol, s.countedCash)}",
+                                                style = MaterialTheme.typography.bodySmall.merge(TabularNumberStyle),
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                            Text(
+                                                text = "Closed by ${s.closedBy}",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
                                         }
-                                        Text("Expected ${fmtMoney(currencySymbol, s.expectedCash)} · Counted ${fmtMoney(currencySymbol, s.countedCash)}", style = MaterialTheme.typography.bodySmall.merge(TabularNumberStyle))
-                                        Text("Closed by ${s.closedBy}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        if (!isLast) {
+                                            InsetRowDivider(startIndent = 14.dp, endIndent = 14.dp)
+                                        }
                                     }
                                 }
                             }
@@ -504,6 +854,7 @@ private fun AnalyticsTab(
     onExportCsv: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val semantics = LocalNexusSemanticColors.current
     LazyColumn(
         modifier = modifier.fillMaxWidth(),
         contentPadding = PaddingValues(16.dp),
@@ -512,46 +863,176 @@ private fun AnalyticsTab(
         item {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
                 ReportPeriod.entries.forEach { p ->
-                    FilterChip(selected = period == p, onClick = { onSelectPeriod(p) }, label = { Text(p.shortLabel) })
+                    CapsuleFilterChip(
+                        label = p.shortLabel,
+                        selected = period == p,
+                        onClick = { onSelectPeriod(p) }
+                    )
                 }
             }
         }
         if (snapshot == null) return@LazyColumn
 
         item {
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
-                KpiMetricCard(
-                    title = "Sales (${snapshot.metrics.billCount})",
-                    value = fmtMoney(currencySymbol, snapshot.metrics.grossSales),
-                    subtitle = "Avg ${fmtMoney(currencySymbol, snapshot.metrics.averageBill)}",
-                    icon = Icons.Rounded.PointOfSale,
-                    accentColor = MaterialTheme.colorScheme.primary,
-                    containerColor = MaterialTheme.colorScheme.primaryContainer,
-                    modifier = Modifier.weight(1f)
-                )
-                KpiMetricCard(
-                    title = "Net Profit",
-                    value = if (canSeeProfit) fmtMoney(currencySymbol, snapshot.netProfit) else "Hidden",
-                    subtitle = if (canSeeProfit) "Exp ${fmtMoney(currencySymbol, snapshot.totalExpenses)}" else "Owner/Manager only",
-                    icon = Icons.Rounded.TrendingUp,
-                    accentColor = MaterialTheme.colorScheme.secondary,
-                    containerColor = MaterialTheme.colorScheme.secondaryContainer,
-                    modifier = Modifier.weight(1f)
-                )
-            }
-        }
+            val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+            val gradientColors = adaptiveHeroGradient(MaterialTheme.colorScheme.primary, isDark)
+            val heroCtaBg = if (isDark) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface
+            val heroCtaTint = if (isDark) MaterialTheme.colorScheme.onPrimary else gradientColors.first()
+            val heroMuted = Color.White.copy(alpha = 0.78f)
+            val pillBg = Color.White.copy(alpha = if (isDark) 0.14f else 0.18f)
 
-        item {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                OutlinedButton(onClick = onExportPdf, modifier = Modifier.weight(1f)) {
-                    Icon(Icons.Rounded.PictureAsPdf, contentDescription = null)
-                    Spacer(Modifier.width(6.dp))
-                    Text("Export PDF")
-                }
-                OutlinedButton(onClick = onExportCsv, modifier = Modifier.weight(1f)) {
-                    Icon(Icons.Rounded.Download, contentDescription = null)
-                    Spacer(Modifier.width(6.dp))
-                    Text("Export CSV")
+            Surface(
+                shape = RoundedCornerShape(NexusRadius.xl),
+                color = Color.Transparent,
+                shadowElevation = if (isDark) 2.dp else 4.dp,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(Brush.linearGradient(gradientColors))
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .size(136.dp)
+                            .background(
+                                Brush.radialGradient(
+                                    colors = listOf(Color.White.copy(alpha = 0.13f), Color.Transparent)
+                                )
+                            )
+                    )
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.Top
+                        ) {
+                            Column(verticalArrangement = Arrangement.spacedBy(2.dp), modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "GROSS SALES · ${period.shortLabel.uppercase()}",
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontWeight = FontWeight.SemiBold,
+                                        letterSpacing = 0.8.sp
+                                    ),
+                                    color = heroMuted
+                                )
+                                AnimatedTabularNumber(
+                                    targetValue = snapshot.metrics.grossSales,
+                                    formatter = { NexusFormatters.formatMoneyGroupedWhole(currencySymbol, it) },
+                                    style = MaterialTheme.typography.headlineLarge.copy(
+                                        fontSize = 31.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        lineHeight = 36.sp
+                                    ),
+                                    color = Color.White
+                                )
+                                Text(
+                                    text = "${snapshot.metrics.billCount} bills · Avg ${fmtMoney(currencySymbol, snapshot.metrics.averageBill)}",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = heroMuted
+                                )
+                            }
+                            if (canSeeProfit) {
+                                val profitPositive = snapshot.netProfit >= 0.0
+                                Surface(
+                                    shape = RoundedCornerShape(NexusRadius.pill),
+                                    color = (if (profitPositive) Color(0xFF6EE7B7) else Color(0xFFFDA4AF)).copy(alpha = 0.24f)
+                                ) {
+                                    Text(
+                                        text = "● Net ${fmtMoney(currencySymbol, snapshot.netProfit)}",
+                                        style = MaterialTheme.typography.labelSmall.merge(TabularNumberStyle).copy(fontWeight = FontWeight.SemiBold),
+                                        color = if (profitPositive) Color(0xFFD1FAE5) else Color(0xFFFFE4E6),
+                                        maxLines = 1,
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                                    )
+                                }
+                            } else {
+                                Surface(shape = RoundedCornerShape(NexusRadius.pill), color = pillBg) {
+                                    Text(
+                                        text = "Profit Hidden",
+                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                        color = heroMuted,
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                                    )
+                                }
+                            }
+                        }
+
+                        if (canSeeProfit) {
+                            Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(CircleShape)
+                                        .background(Color.White.copy(alpha = 0.16f))
+                                ) {
+                                    SplitMeterBar(
+                                        incomeValue = snapshot.netProfit.coerceAtLeast(0.0),
+                                        expenseValue = snapshot.totalExpenses.coerceAtLeast(0.0),
+                                        height = 6.dp
+                                    )
+                                }
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Text(
+                                        text = "Net Profit ${fmtMoney(currencySymbol, snapshot.netProfit)}",
+                                        style = MaterialTheme.typography.labelSmall.merge(TabularNumberStyle),
+                                        color = Color(0xFFD1FAE5)
+                                    )
+                                    Text(
+                                        text = "Expenses ${fmtMoney(currencySymbol, snapshot.totalExpenses)}",
+                                        style = MaterialTheme.typography.labelSmall.merge(TabularNumberStyle),
+                                        color = Color(0xFFFFE4E6)
+                                    )
+                                }
+                            }
+                        }
+
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Box(
+                                modifier = Modifier
+                                    .defaultMinSize(minHeight = 48.dp)
+                                    .clickable(role = Role.Button, onClick = onExportPdf),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Surface(shape = RoundedCornerShape(NexusRadius.pill), color = heroCtaBg) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        Icon(Icons.Rounded.PictureAsPdf, contentDescription = null, tint = heroCtaTint, modifier = Modifier.size(16.dp))
+                                        Text("Export PDF", style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold), color = heroCtaTint)
+                                    }
+                                }
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .defaultMinSize(minHeight = 48.dp)
+                                    .clickable(role = Role.Button, onClick = onExportCsv),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Surface(shape = RoundedCornerShape(NexusRadius.pill), color = pillBg) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        Icon(Icons.Rounded.Download, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
+                                        Text("Export CSV", style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold), color = Color.White)
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -565,23 +1046,50 @@ private fun AnalyticsTab(
                 .sumOf { if (it.total.isFinite()) it.total.coerceAtLeast(0.0) else 0.0 }
                 .coerceAtLeast(1.0)
             item {
-                Surface(
-                    shape = MaterialTheme.shapes.medium,
-                    color = MaterialTheme.colorScheme.surface,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("Payment Mix", style = MaterialTheme.typography.titleSmall)
-                        snapshot.paymentSplits.forEach { sp ->
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    InsetSectionHeader("Payment Mix")
+                    InsetSectionCard {
+                        snapshot.paymentSplits.forEachIndexed { idx, sp ->
                             val safeTotal = if (sp.total.isFinite()) sp.total.coerceAtLeast(0.0) else 0.0
                             val frac = (safeTotal / totalPay).toFloat().coerceIn(0f, 1f)
-                            Column {
-                                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                    Text(sp.method, style = MaterialTheme.typography.bodySmall)
-                                    Text(fmtMoney(currencySymbol, sp.total), style = MaterialTheme.typography.bodySmall.merge(TabularNumberStyle))
+                            Column(
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 11.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                    Text(sp.method, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold))
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                        Text(
+                                            text = "${(frac * 100).toInt()}%",
+                                            style = MaterialTheme.typography.labelSmall.merge(TabularNumberStyle),
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                        MoneyAmountText(
+                                            amount = sp.total,
+                                            currencySymbol = currencySymbol,
+                                            kind = MoneyKind.INCOME,
+                                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold)
+                                        )
+                                    }
                                 }
-                                LinearProgressIndicator(progress = { frac }, modifier = Modifier.fillMaxWidth().height(6.dp))
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(6.dp)
+                                        .clip(CircleShape)
+                                        .background(semantics.tonalSurface)
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth(frac.coerceAtLeast(0.03f))
+                                            .fillMaxHeight()
+                                            .clip(CircleShape)
+                                            .background(MaterialTheme.colorScheme.primary)
+                                    )
+                                }
+                            }
+                            if (idx < snapshot.paymentSplits.lastIndex) {
+                                InsetRowDivider(startIndent = 14.dp, endIndent = 14.dp)
                             }
                         }
                     }
@@ -591,18 +1099,52 @@ private fun AnalyticsTab(
 
         if (snapshot.topProducts.isNotEmpty()) {
             item {
-                Surface(
-                    shape = MaterialTheme.shapes.medium,
-                    color = MaterialTheme.colorScheme.surface,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("Top Selling Products", style = MaterialTheme.typography.titleSmall)
-                        snapshot.topProducts.forEach { tp ->
-                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                Text("${tp.productName} (${trimPosQty(tp.qtySold)})", style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                                Text(fmtMoney(currencySymbol, tp.revenue), style = MaterialTheme.typography.bodySmall.merge(TabularNumberStyle), fontWeight = FontWeight.SemiBold)
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    InsetSectionHeader("Top Selling Products")
+                    InsetSectionCard {
+                        snapshot.topProducts.forEachIndexed { idx, tp ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 14.dp, vertical = 11.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(11.dp)
+                            ) {
+                                Surface(
+                                    shape = RoundedCornerShape(9.dp),
+                                    color = if (idx == 0) MaterialTheme.colorScheme.primaryContainer else semantics.tonalSurface,
+                                    modifier = Modifier.size(28.dp)
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Text(
+                                            text = "${idx + 1}",
+                                            style = MaterialTheme.typography.labelSmall.merge(TabularNumberStyle).copy(fontWeight = FontWeight.Bold),
+                                            color = if (idx == 0) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                }
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = tp.productName,
+                                        style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = "${trimPosQty(tp.qtySold)} sold",
+                                        style = MaterialTheme.typography.labelSmall.merge(TabularNumberStyle),
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                MoneyAmountText(
+                                    amount = tp.revenue,
+                                    currencySymbol = currencySymbol,
+                                    kind = MoneyKind.DEFAULT,
+                                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold)
+                                )
+                            }
+                            if (idx < snapshot.topProducts.lastIndex) {
+                                InsetRowDivider(startIndent = 53.dp, endIndent = 14.dp)
                             }
                         }
                     }
@@ -614,45 +1156,70 @@ private fun AnalyticsTab(
 
 @Composable
 private fun SalesTrendBarChart(trend: List<TrendBucket>, currencySymbol: String) {
-    val barColor = MaterialTheme.colorScheme.primary
-    val trackColor = MaterialTheme.colorScheme.surfaceVariant
+    val semantics = LocalNexusSemanticColors.current
+    val barColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.72f)
+    val peakColor = MaterialTheme.colorScheme.primary
+    val trackColor = semantics.tonalSurface
     Surface(
-        shape = MaterialTheme.shapes.medium,
+        shape = RoundedCornerShape(NexusRadius.lg),
         color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        shadowElevation = NexusElevation.card,
         modifier = Modifier.fillMaxWidth()
     ) {
-        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("Sales Trend", style = MaterialTheme.typography.titleSmall)
+        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("Sales Trend", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold))
+                if (trend.isNotEmpty()) {
+                    val maxVal = trend.maxOf { if (it.amount.isFinite()) it.amount else 0.0 }
+                    Surface(shape = RoundedCornerShape(NexusRadius.pill), color = MaterialTheme.colorScheme.primaryContainer) {
+                        Text(
+                            text = "Peak ${fmtMoney(currencySymbol, maxVal)}",
+                            style = MaterialTheme.typography.labelSmall.merge(TabularNumberStyle).copy(fontWeight = FontWeight.SemiBold),
+                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp)
+                        )
+                    }
+                }
+            }
             if (trend.isEmpty()) {
                 Text("No sales recorded in this period yet.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             } else {
                 val maxVal = trend.maxOf { if (it.amount.isFinite()) it.amount else 0.0 }.coerceAtLeast(1.0)
-                Canvas(modifier = Modifier.fillMaxWidth().height(120.dp)) {
+                Canvas(modifier = Modifier.fillMaxWidth().height(128.dp)) {
                     val count = trend.size.coerceAtLeast(1)
-                    val gap = 12f
+                    val gap = (size.width * 0.025f).coerceIn(6f, 16f)
                     val barW = ((size.width - gap * (count - 1)) / count).coerceAtLeast(8f)
+                    val corner = CornerRadius((barW / 2f).coerceAtMost(14f), (barW / 2f).coerceAtMost(14f))
                     trend.forEachIndexed { idx, bucket ->
                         val left = idx * (barW + gap)
                         drawRoundRect(
                             color = trackColor,
                             topLeft = Offset(left, 0f),
                             size = Size(barW, size.height),
-                            cornerRadius = CornerRadius(6f, 6f)
+                            cornerRadius = corner
                         )
                         val safeAmt = if (bucket.amount.isFinite()) bucket.amount.coerceAtLeast(0.0) else 0.0
-                        val h = ((safeAmt / maxVal) * size.height).toFloat().coerceIn(4f, size.height)
-                        drawRoundRect(
-                            color = barColor,
-                            topLeft = Offset(left, size.height - h),
-                            size = Size(barW, h),
-                            cornerRadius = CornerRadius(6f, 6f)
-                        )
+                        if (safeAmt > 0.0) {
+                            val h = ((safeAmt / maxVal) * size.height).toFloat().coerceIn(8f, size.height)
+                            val isPeak = safeAmt >= maxVal - 0.01
+                            drawRoundRect(
+                                brush = Brush.verticalGradient(
+                                    colors = if (isPeak) listOf(peakColor, peakColor.copy(alpha = 0.78f))
+                                    else listOf(barColor, barColor.copy(alpha = 0.52f))
+                                ),
+                                topLeft = Offset(left, size.height - h),
+                                size = Size(barW, h),
+                                cornerRadius = corner
+                            )
+                        }
                     }
                 }
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     Text(trend.first().label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text("Peak ${fmtMoney(currencySymbol, maxVal)}", style = MaterialTheme.typography.labelSmall.merge(TabularNumberStyle), color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Text(trend.last().label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
@@ -661,10 +1228,33 @@ private fun SalesTrendBarChart(trend: List<TrendBucket>, currencySymbol: String)
 }
 
 @Composable
-private fun CashRow(label: String, value: String, bold: Boolean = false) {
-    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-        Text(label, style = MaterialTheme.typography.bodySmall, fontWeight = if (bold) FontWeight.Bold else FontWeight.Normal)
-        Text(value, style = MaterialTheme.typography.bodySmall.merge(TabularNumberStyle), fontWeight = if (bold) FontWeight.Bold else FontWeight.Medium)
+private fun CashRow(
+    label: String,
+    amount: Double,
+    currencySymbol: String,
+    kind: MoneyKind,
+    showSign: Boolean = false,
+    bold: Boolean = false
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 8.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = label,
+            style = if (bold) MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold) else MaterialTheme.typography.bodySmall,
+            color = if (bold) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        MoneyAmountText(
+            amount = amount,
+            currencySymbol = currencySymbol,
+            kind = kind,
+            showSign = showSign,
+            style = if (bold) MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold) else MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold)
+        )
     }
 }
 
@@ -680,44 +1270,79 @@ private fun AddExpenseDialog(
     var mode by remember { mutableStateOf("CASH") }
     var vendor by remember { mutableStateOf("") }
     var note by remember { mutableStateOf("") }
+    var showExtras by remember { mutableStateOf(false) }
 
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Record Expense") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
-                    expenseCategories.forEach { cat ->
-                        FilterChip(selected = category == cat, onClick = { category = cat }, label = { Text(cat.lowercase().replaceFirstChar { it.uppercase() }) })
-                    }
-                }
-                NexusTextField(value = title, onValueChange = { title = it }, label = "Title", infoText = "Short description of the operating expense shown in P&L reports.", infoExample = "Electricity bill", modifier = Modifier.fillMaxWidth())
-                NexusTextField(
-                    value = amountText,
-                    onValueChange = { amountText = it },
-                    label = "Amount ($currencySymbol)",
-                    infoText = "Total expense amount paid out. Deducted from net profit in financial analytics.",
-                    infoExample = "1850.00",
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                    modifier = Modifier.fillMaxWidth()
+    NexusFormDialog(
+        title = "Record Expense",
+        subtitle = "Track operating cost in P&L reports",
+        icon = expenseCategoryIcon(category),
+        confirmLabel = "Save Expense",
+        confirmEnabled = title.trim().length >= 2 && (amountText.toDoubleOrNull() ?: 0.0) > 0.0,
+        onConfirm = { onSave(category, title, amountText.toDoubleOrNull() ?: 0.0, mode, vendor, note) },
+        onDismiss = onDismiss
+    ) {
+        Text("Category", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
+            expenseCategories.forEach { cat ->
+                CapsuleFilterChip(
+                    label = cat.lowercase().replaceFirstChar { it.uppercase() },
+                    selected = category == cat,
+                    onClick = { category = cat }
                 )
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    listOf("CASH", "UPI", "CARD", "BANK").forEach { m ->
-                        FilterChip(selected = mode == m, onClick = { mode = m }, label = { Text(m) })
-                    }
-                }
-                NexusTextField(value = vendor, onValueChange = { vendor = it }, label = "Vendor (optional)", infoText = "Payee, utility provider, or staff name who received this payment.", infoExample = "City Power Co.", modifier = Modifier.fillMaxWidth())
-                NexusTextField(value = note, onValueChange = { note = it }, label = "Note (optional)", infoText = "Optional bill number or payment reference for bookkeeping.", infoExample = "Bill #OCT-2026", modifier = Modifier.fillMaxWidth())
             }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
-        confirmButton = {
-            Button(
-                onClick = { onSave(category, title, amountText.toDoubleOrNull() ?: 0.0, mode, vendor, note) },
-                enabled = title.trim().length >= 2 && (amountText.toDoubleOrNull() ?: 0.0) > 0.0
-            ) { Text("Save") }
         }
-    )
+        NexusTextField(
+            value = title,
+            onValueChange = { title = it },
+            label = "Title *",
+            infoText = "Short description of the operating expense shown in P&L reports.",
+            infoExample = "Electricity bill",
+            modifier = Modifier.fillMaxWidth()
+        )
+        NexusTextField(
+            value = amountText,
+            onValueChange = { amountText = it },
+            label = "Amount * ($currencySymbol)",
+            infoText = "Total expense amount paid out. Deducted from net profit.",
+            infoExample = "1850.00",
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+            modifier = Modifier.fillMaxWidth()
+        )
+        Text("Payment Mode", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
+            listOf("CASH", "UPI", "CARD", "BANK").forEach { m ->
+                CapsuleFilterChip(
+                    label = m,
+                    selected = mode == m,
+                    onClick = { mode = m }
+                )
+            }
+        }
+        CollapsibleFormSection(
+            icon = Icons.Rounded.Category,
+            title = "Vendor & Note",
+            summary = listOf(vendor, note).filter { it.isNotBlank() }.joinToString(" · ").ifBlank { "Optional payee or bill reference" },
+            expanded = showExtras,
+            onToggle = { showExtras = !showExtras }
+        ) {
+            NexusTextField(
+                value = vendor,
+                onValueChange = { vendor = it },
+                label = "Vendor / Payee",
+                infoText = "Utility provider, shop, or staff name who received this payment.",
+                infoExample = "City Power Co.",
+                modifier = Modifier.fillMaxWidth()
+            )
+            NexusTextField(
+                value = note,
+                onValueChange = { note = it },
+                label = "Note / Bill Ref",
+                infoText = "Optional bill number or payment reference for bookkeeping.",
+                infoExample = "Bill #OCT-2026",
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+    }
 }
 
 @Composable
@@ -731,30 +1356,32 @@ private fun SingleAmountDialog(
 ) {
     var amtText by remember { mutableStateOf("") }
     var notes by remember { mutableStateOf("") }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(title) },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (subtitle != null) Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
-                NexusTextField(
-                    value = amtText,
-                    onValueChange = { amtText = it },
-                    label = label,
-                    infoText = "Cash amount counted or moved for the drawer shift log.",
-                    infoExample = "5000.00",
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                    modifier = Modifier.fillMaxWidth()
-                )
-                NexusTextField(value = notes, onValueChange = { notes = it }, label = "Notes (optional)", infoText = "Optional explanation for any cash-in, cash-out, or drawer variance.", infoExample = "Opening float for morning shift", modifier = Modifier.fillMaxWidth())
-            }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
-        confirmButton = {
-            Button(
-                onClick = { onConfirm(amtText.toDoubleOrNull() ?: 0.0, notes) },
-                enabled = (amtText.toDoubleOrNull() ?: -1.0) >= 0.0
-            ) { Text(confirmLabel) }
-        }
-    )
+    NexusFormDialog(
+        title = title,
+        subtitle = subtitle,
+        icon = Icons.Rounded.PointOfSale,
+        confirmLabel = confirmLabel,
+        confirmEnabled = (amtText.toDoubleOrNull() ?: -1.0) >= 0.0,
+        onConfirm = { onConfirm(amtText.toDoubleOrNull() ?: 0.0, notes) },
+        onDismiss = onDismiss
+    ) {
+        NexusTextField(
+            value = amtText,
+            onValueChange = { amtText = it },
+            label = label,
+            infoText = "Cash amount counted or moved for the drawer shift log.",
+            infoExample = "5000.00",
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+            modifier = Modifier.fillMaxWidth()
+        )
+        NexusTextField(
+            value = notes,
+            onValueChange = { notes = it },
+            label = "Notes",
+            placeholder = "Optional",
+            infoText = "Optional explanation for any cash-in, cash-out, or drawer variance.",
+            infoExample = "Opening float for morning shift",
+            modifier = Modifier.fillMaxWidth()
+        )
+    }
 }

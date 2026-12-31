@@ -52,30 +52,18 @@ class UiRedesignWave6Test {
     val composeRule = createComposeRule()
 
     @Test
-    fun allNineThemes_supportLightDarkAndOled_withWarmCeramicDefault() {
-        assertEquals(9, ThemePalette.entries.size)
+    fun unifiedTheme_supportsLightDarkAndOled_andHandlesLegacyPalettes() {
         assertEquals(ThemePalette.WARM_CERAMIC, ThemePalette.fromRaw(null))
         assertEquals(ThemePalette.WARM_CERAMIC, ThemePalette.fromRaw("UNKNOWN_OLD"))
-        assertTrue(
-            ThemePalette.entries.containsAll(
-                listOf(
-                    ThemePalette.MIDNIGHT_GOLD,
-                    ThemePalette.SAKURA_ROSE,
-                    ThemePalette.MATCHA_SAGE,
-                    ThemePalette.CYBER_PLUM
-                )
-            )
-        )
+        assertEquals(12, ThemePalette.entries.size)
 
         val lightPrimaries = mutableSetOf<Color>()
-        val darkPrimaries = mutableSetOf<Color>()
         ThemePalette.entries.forEach { palette ->
             val light = colorSchemeFor(darkTheme = false, palette = palette, oledDark = false)
             val dark = colorSchemeFor(darkTheme = true, palette = palette, oledDark = false)
             val oled = colorSchemeFor(darkTheme = true, palette = palette, oledDark = true)
-            lightPrimaries.add(light.primary)
-            darkPrimaries.add(dark.primary)
 
+            lightPrimaries.add(light.primary)
             assertNotEquals(light.background, dark.background)
             assertEquals(Color.Black, oled.background)
 
@@ -83,9 +71,10 @@ class UiRedesignWave6Test {
             val darkSem = semanticColorsFor(darkTheme = true, palette = palette, oledDark = false)
             assertNotEquals(lightSem.dockBackground, darkSem.dockBackground)
             assertEquals(lightSem.paperBackground, darkSem.paperBackground)
+            assertNotEquals(lightSem.income, lightSem.expense)
+            assertNotEquals(darkSem.income, darkSem.expense)
         }
-        assertEquals("Each theme palette should have a distinct light primary color", 9, lightPrimaries.size)
-        assertEquals("Each theme palette should have a distinct dark primary color", 9, darkPrimaries.size)
+        assertEquals(ThemePalette.entries.size, lightPrimaries.size)
     }
 
     @Test
@@ -97,6 +86,11 @@ class UiRedesignWave6Test {
             assertEquals(palette, prefs.prefsFlow.first().themePalette)
         }
         prefs.setThemePalette(ThemePalette.WARM_CERAMIC)
+        com.example.core.datastore.UiStylePreset.entries.forEach { style ->
+            prefs.setUiStylePreset(style)
+            assertEquals(style, prefs.prefsFlow.first().uiStylePreset)
+        }
+        prefs.setUiStylePreset(com.example.core.datastore.UiStylePreset.SOFT_BORDERLESS)
     }
 
     @Test

@@ -3,7 +3,6 @@ package com.example.ui.screens
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -189,7 +188,6 @@ fun BusinessSetupScreen(
                 NexusBrandMark(
                     size = 46.dp,
                     cornerRadius = 14.dp,
-                    border = BorderStroke(1.dp, semantics.borderSubtle),
                     shadowElevation = 2.dp
                 )
                 Column(modifier = Modifier.weight(1f)) {
@@ -213,7 +211,6 @@ fun BusinessSetupScreen(
                 shape = RoundedCornerShape(NexusRadius.xl),
                 color = semantics.cardElevated,
                 shadowElevation = NexusElevation.card,
-                border = BorderStroke(1.dp, semantics.borderSubtle),
                 modifier = Modifier
                     .fillMaxWidth()
                     .staggeredEntrance(1, reducedMotion)
@@ -273,7 +270,6 @@ fun BusinessSetupScreen(
                                     onClick = { businessType = cat.code },
                                     shape = RoundedCornerShape(NexusRadius.sm),
                                     color = bgCol,
-                                    border = if (selected) null else BorderStroke(1.dp, semantics.borderSubtle.copy(alpha = 0.8f)),
                                     modifier = Modifier.defaultMinSize(minWidth = 76.dp, minHeight = 58.dp)
                                 ) {
                                     Column(
@@ -356,7 +352,6 @@ fun BusinessSetupScreen(
                 shape = RoundedCornerShape(NexusRadius.xl),
                 color = semantics.cardElevated,
                 shadowElevation = NexusElevation.card,
-                border = BorderStroke(1.dp, semantics.borderSubtle),
                 modifier = Modifier
                     .fillMaxWidth()
                     .staggeredEntrance(2, reducedMotion)
@@ -444,7 +439,7 @@ fun BusinessSetupScreen(
             Surface(
                 shape = RoundedCornerShape(NexusRadius.xl),
                 color = semantics.cardElevated,
-                border = BorderStroke(1.dp, semantics.borderSubtle),
+                shadowElevation = 1.dp,
                 modifier = Modifier
                     .fillMaxWidth()
                     .staggeredEntrance(3, reducedMotion)
@@ -590,7 +585,6 @@ fun BusinessSetupScreen(
                 Surface(
                     shape = RoundedCornerShape(NexusRadius.sm),
                     color = MaterialTheme.colorScheme.errorContainer,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.35f)),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Row(
@@ -668,7 +662,6 @@ private fun SetupOptionPill(
         onClick = onClick,
         shape = RoundedCornerShape(NexusRadius.pill),
         color = if (selected) MaterialTheme.colorScheme.primary else semantics.inputResting,
-        border = if (selected) null else BorderStroke(1.dp, semantics.borderSubtle.copy(alpha = 0.8f)),
         modifier = Modifier.defaultMinSize(minHeight = 48.dp)
     ) {
         Box(

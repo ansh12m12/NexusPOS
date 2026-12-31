@@ -10,7 +10,6 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -51,7 +50,6 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -90,6 +88,7 @@ import com.example.core.auth.onGoogleSignInClicked
 import com.example.ui.components.AsyncBrandedArtwork
 import com.example.ui.components.MotionSpec
 import com.example.ui.components.NexusBrandMark
+import com.example.ui.components.WelcomePopUpBook
 import com.example.ui.components.rememberReducedMotion
 import com.example.ui.components.staggeredEntrance
 import com.example.ui.theme.LocalNexusSemanticColors
@@ -169,7 +168,6 @@ fun SplashScreen() {
             NexusBrandMark(
                 size = 96.dp,
                 cornerRadius = 26.dp,
-                border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.35f)),
                 shadowElevation = 10.dp
             )
             Spacer(Modifier.height(22.dp))
@@ -234,6 +232,7 @@ fun OnboardingScreen(onComplete: () -> Unit) {
         )
     }
     var pageIndex by remember { mutableIntStateOf(0) }
+    var isBookOpen by remember { mutableStateOf(false) }
 
     Box(modifier = Modifier.fillMaxSize()) {
         CeramicAmbientBackdrop()
@@ -285,14 +284,21 @@ fun OnboardingScreen(onComplete: () -> Unit) {
                     }
                 }
 
-                // Editorial center card
+                // Editorial center stage featuring interactive pop-up welcome book before sign-up
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     modifier = Modifier
                         .weight(1f)
                         .verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.Center
+                    verticalArrangement = Arrangement.spacedBy(18.dp, Alignment.CenterVertically)
                 ) {
+                    WelcomePopUpBook(
+                        isOpen = isBookOpen,
+                        sceneIndex = pageIndex,
+                        brandTitle = stringResource(R.string.app_name),
+                        onToggleOpen = { isBookOpen = it }
+                    )
+
                     AnimatedContent(
                         targetState = pages[pageIndex],
                         transitionSpec = {
@@ -303,85 +309,46 @@ fun OnboardingScreen(onComplete: () -> Unit) {
                     ) { page ->
                         Column(
                             horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(20.dp)
+                            modifier = Modifier.padding(horizontal = 8.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
                             Surface(
-                                shape = RoundedCornerShape(28.dp),
-                                color = semantics.cardElevated,
-                                shadowElevation = 10.dp,
-                                border = BorderStroke(1.dp, semantics.borderSubtle),
-                                modifier = Modifier.fillMaxWidth()
+                                shape = RoundedCornerShape(50),
+                                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f)
                             ) {
-                                Box {
-                                    AsyncBrandedArtwork(
-                                        drawableRes = page.artworkRes,
-                                        contentDescription = stringResource(page.titleRes),
-                                        aspectRatio = 16f / 10f,
-                                        modifier = Modifier.fillMaxWidth()
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = page.icon,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(14.dp)
                                     )
-                                    Box(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .height(72.dp)
-                                            .align(Alignment.BottomCenter)
-                                            .background(
-                                                Brush.verticalGradient(
-                                                    listOf(
-                                                        Color.Transparent,
-                                                        Color.Black.copy(alpha = 0.42f)
-                                                    )
-                                                )
-                                            )
+                                    Text(
+                                        text = page.badge,
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontWeight = FontWeight.Bold,
+                                            letterSpacing = 0.8.sp
+                                        ),
+                                        color = MaterialTheme.colorScheme.onPrimaryContainer
                                     )
-                                    Surface(
-                                        shape = RoundedCornerShape(50),
-                                        color = semantics.cardElevated.copy(alpha = 0.94f),
-                                        modifier = Modifier
-                                            .align(Alignment.BottomStart)
-                                            .padding(14.dp)
-                                    ) {
-                                        Row(
-                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                        ) {
-                                            Icon(
-                                                imageVector = page.icon,
-                                                contentDescription = null,
-                                                tint = MaterialTheme.colorScheme.primary,
-                                                modifier = Modifier.size(14.dp)
-                                            )
-                                            Text(
-                                                text = page.badge,
-                                                style = MaterialTheme.typography.labelSmall.copy(
-                                                    fontWeight = FontWeight.Bold,
-                                                    letterSpacing = 0.8.sp
-                                                ),
-                                                color = MaterialTheme.colorScheme.onSurface
-                                            )
-                                        }
-                                    }
                                 }
                             }
-
-                            Column(
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                modifier = Modifier.padding(horizontal = 8.dp),
-                                verticalArrangement = Arrangement.spacedBy(10.dp)
-                            ) {
-                                Text(
-                                    text = stringResource(page.titleRes),
-                                    style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold),
-                                    color = MaterialTheme.colorScheme.onBackground,
-                                    textAlign = TextAlign.Center
-                                )
-                                Text(
-                                    text = stringResource(page.bodyRes),
-                                    style = MaterialTheme.typography.bodyLarge,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    textAlign = TextAlign.Center
-                                )
-                            }
+                            Text(
+                                text = stringResource(page.titleRes),
+                                style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold),
+                                color = MaterialTheme.colorScheme.onBackground,
+                                textAlign = TextAlign.Center
+                            )
+                            Text(
+                                text = stringResource(page.bodyRes),
+                                style = MaterialTheme.typography.bodyLarge,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                textAlign = TextAlign.Center
+                            )
                         }
                     }
                 }
@@ -414,6 +381,7 @@ fun OnboardingScreen(onComplete: () -> Unit) {
                     }
                     Button(
                         onClick = {
+                            isBookOpen = true
                             if (pageIndex < pages.lastIndex) pageIndex++ else onComplete()
                         },
                         shape = RoundedCornerShape(18.dp),
@@ -423,8 +391,11 @@ fun OnboardingScreen(onComplete: () -> Unit) {
                             .testTag("onboarding_next_button")
                     ) {
                         Text(
-                            text = if (pageIndex < pages.lastIndex) stringResource(R.string.onboarding_next)
-                            else stringResource(R.string.onboarding_start),
+                            text = when {
+                                pageIndex == 0 && !isBookOpen -> "Open & Explore"
+                                pageIndex < pages.lastIndex -> stringResource(R.string.onboarding_next)
+                                else -> stringResource(R.string.onboarding_start)
+                            },
                             style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold)
                         )
                         Spacer(Modifier.width(8.dp))
@@ -617,7 +588,6 @@ private fun AuthBrandPanel(
         NexusBrandMark(
             size = if (showCapabilities) 60.dp else 56.dp,
             cornerRadius = 16.dp,
-            border = BorderStroke(1.dp, semantics.borderSubtle),
             shadowElevation = 4.dp
         )
         Column(
@@ -720,7 +690,6 @@ private fun AuthSignInCard(
         shape = RoundedCornerShape(com.example.ui.theme.NexusRadius.xl),
         color = semantics.cardElevated,
         shadowElevation = com.example.ui.theme.NexusElevation.raised,
-        border = BorderStroke(1.dp, semantics.borderSubtle),
         modifier = modifier
     ) {
         Column(
@@ -745,11 +714,9 @@ private fun AuthSignInCard(
                 val isMismatch = diag?.isConfigMismatch == true
                 val containerColor = if (isMismatch) semantics.warningContainer else MaterialTheme.colorScheme.errorContainer
                 val contentColor = if (isMismatch) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onErrorContainer
-                val borderColor = if (isMismatch) semantics.warning.copy(alpha = 0.45f) else MaterialTheme.colorScheme.error.copy(alpha = 0.35f)
                 Surface(
                     shape = RoundedCornerShape(com.example.ui.theme.NexusRadius.sm),
                     color = containerColor,
-                    border = BorderStroke(1.dp, borderColor),
                     modifier = Modifier
                         .fillMaxWidth()
                         .offset { IntOffset(errorShakeX.roundToInt(), 0) }
@@ -786,7 +753,7 @@ private fun AuthSignInCard(
                             Surface(
                                 shape = RoundedCornerShape(10.dp),
                                 color = MaterialTheme.colorScheme.surface.copy(alpha = 0.85f),
-                                border = BorderStroke(1.dp, semantics.borderSubtle),
+                                shadowElevation = 1.dp,
                                 modifier = Modifier.fillMaxWidth()
                             ) {
                                 Column(
@@ -828,7 +795,6 @@ private fun AuthSignInCard(
                 enabled = !isLoading,
                 shape = RoundedCornerShape(com.example.ui.theme.NexusRadius.sm),
                 color = MaterialTheme.colorScheme.surface,
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.7f)),
                 shadowElevation = 1.dp,
                 modifier = Modifier
                     .fillMaxWidth()
@@ -892,7 +858,6 @@ private fun AuthSignInCard(
                 enabled = !isLoading,
                 shape = RoundedCornerShape(com.example.ui.theme.NexusRadius.sm),
                 color = semantics.inputResting,
-                border = BorderStroke(1.dp, semantics.borderSubtle),
                 modifier = Modifier
                     .fillMaxWidth()
                     .defaultMinSize(minHeight = 60.dp)

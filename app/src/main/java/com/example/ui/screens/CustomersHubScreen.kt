@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -64,12 +65,19 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
 import com.example.core.automation.CreditSmsDispatcher
@@ -88,19 +96,19 @@ import com.example.core.security.EmployeeRole
 import com.example.core.security.Permission
 import com.example.core.security.RbacPolicy
 import com.example.ui.components.AccessRestrictedCard
-import com.example.ui.components.AnimatedTabularNumber
 import com.example.ui.components.BrandedEmptyState
+import com.example.ui.components.CapsuleFilterChip
 import com.example.ui.components.CeramicComboboxSearch
-import com.example.ui.components.KpiMetricCard
-import com.example.ui.components.NexusInitialAvatar
-import com.example.ui.components.NexusSearchField
+import com.example.ui.components.InsetRowDivider
+import com.example.ui.components.InsetSectionHeader
+import com.example.ui.components.MoneyAmountText
+import com.example.ui.components.MoneyKind
 import com.example.ui.components.NexusTabTitle
-import com.example.ui.components.SectionHeader
-import com.example.ui.components.SwipeActionRow
 import com.example.ui.components.rememberReducedMotion
 import com.example.ui.components.staggeredEntrance
 import com.example.ui.theme.LocalNexusSemanticColors
-import com.example.ui.theme.MonoTabularStyle
+import com.example.ui.theme.NexusElevation
+import com.example.ui.theme.NexusRadius
 import com.example.ui.theme.TabularNumberStyle
 import com.example.ui.viewmodel.CustomerViewModel
 import kotlinx.coroutines.CancellationException
@@ -337,7 +345,7 @@ fun CustomersHubScreen(
         contentAlignment = Alignment.TopCenter
     ) {
         Column(modifier = Modifier.fillMaxSize().widthIn(max = 960.dp)) {
-            // Header + bold tabular Hero Receivable counter matching reference Khata design
+            // Header + borderless royal-cobalt hero summary card
             val semantics = LocalNexusSemanticColors.current
             val reducedMotion = rememberReducedMotion()
             val owingCount = remember(customers, balances) {
@@ -346,9 +354,9 @@ fun CustomersHubScreen(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 12.dp)
+                    .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 10.dp)
                     .staggeredEntrance(0, reducedMotion),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+                verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 NexusTabTitle(
                     title = "Khata",
@@ -369,61 +377,25 @@ fun CustomersHubScreen(
                         }
                     }
                 )
-                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(
-                        text = "To collect from $owingCount customer${if (owingCount == 1) "" else "s"}",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    AnimatedTabularNumber(
-                        targetValue = totalReceivables,
-                        formatter = { amt -> NexusFormatters.formatMoneyGroupedWhole(currencySymbol, amt) },
-                        style = MaterialTheme.typography.displayLarge.copy(fontWeight = FontWeight.Bold),
-                        color = if (totalReceivables > 0.01) semantics.warning else semantics.success
-                    )
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(top = 4.dp)
-                            .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        OutlinedButton(
-                            onClick = { showBatchRequest = true },
-                            modifier = Modifier.testTag("customers_batch_remind_button")
-                        ) {
-                            Icon(Icons.Rounded.Campaign, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text("Batch Remind", maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        }
-                        OutlinedButton(
-                            onClick = { showBatchSms = true },
-                            modifier = Modifier.testTag("customers_batch_sms_button")
-                        ) {
-                            Icon(Icons.Rounded.Sms, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text("Credit SMS", maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        }
-                        if (canOverride) {
-                            OutlinedButton(
-                                onClick = { showBatchOverdue = true },
-                                modifier = Modifier.testTag("customers_overdue_fees_button")
-                            ) {
-                                Icon(Icons.Rounded.Gavel, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Spacer(Modifier.width(6.dp))
-                                Text("Overdue Fees", maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            }
-                        }
-                    }
-                }
+                KhataHeroSummaryCard(
+                    totalReceivables = totalReceivables,
+                    owingCount = owingCount,
+                    currentAmount = overallAgeing.days0To30,
+                    agingMidAmount = overallAgeing.days31To60 + overallAgeing.days61To90,
+                    overdueAmount = overallAgeing.days90Plus,
+                    currencySymbol = currencySymbol,
+                    canOverride = canOverride,
+                    onBatchRemind = { showBatchRequest = true },
+                    onCreditSms = { showBatchSms = true },
+                    onOverdueFees = { showBatchOverdue = true }
+                )
             }
 
             val overdueTabCount = ageingMap.values.count { it.overdueAmount > 0.01 }
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(MaterialTheme.colorScheme.surface)
-                    .padding(horizontal = 16.dp, vertical = 8.dp)
+                    .padding(horizontal = 16.dp, vertical = 4.dp)
             ) {
                 com.example.ui.components.NexusGliderTabs(
                     items = customerTabTitles.mapIndexed { idx, title ->
@@ -442,11 +414,12 @@ fun CustomersHubScreen(
                 0 -> {
                     LazyColumn(
                         modifier = Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 92.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 92.dp),
+                        verticalArrangement = Arrangement.spacedBy(0.dp)
                     ) {
                         item {
-                            CeramicComboboxSearch(
+                            Box(modifier = Modifier.padding(bottom = 8.dp)) {
+                                CeramicComboboxSearch(
                                 query = searchQuery,
                                 onQueryChange = { searchQuery = it },
                                 placeholder = "Search name, code, or mobile",
@@ -470,30 +443,31 @@ fun CustomersHubScreen(
                                 },
                                 searchTestTag = "customers_search_input"
                             )
+                            }
                         }
                         item {
                             val activeFilterCount = (if (filterMode != "ALL") 1 else 0)
                             Row(
-                                modifier = Modifier.fillMaxWidth(),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState()),
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
                                 com.example.ui.components.MorphingFilterTriggerButton(
                                     activeCount = activeFilterCount,
                                     onClick = { showFilterSheet = true }
                                 )
-                                if (filterMode != "ALL") {
-                                    FilterChip(
-                                        selected = true,
-                                        onClick = { filterMode = "ALL"; activePresetId = null },
-                                        label = { Text("$filterMode ×") }
+                                listOf("ALL" to "All", "DUE" to "With Due", "OVERDUE" to "Overdue", "VIP" to "VIP", "WHOLESALE" to "Wholesale").forEach { (key, label) ->
+                                    CapsuleFilterChip(
+                                        label = label,
+                                        selected = filterMode == key,
+                                        onClick = {
+                                            filterMode = key
+                                            activePresetId = null
+                                        }
                                     )
                                 }
-                                Text(
-                                    text = "${filteredCustomers.size} shown",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
                             }
                         }
                         if (prefs != null) {
@@ -558,19 +532,27 @@ fun CustomersHubScreen(
                                 )
                             }
                         } else {
-                            items(filteredCustomers, key = { it.id }, contentType = { "customer" }) { cust ->
+                            item {
+                                InsetSectionHeader(
+                                    title = "Customer Accounts (${filteredCustomers.size})"
+                                )
+                            }
+                            itemsIndexed(
+                                filteredCustomers,
+                                key = { _, it -> it.id },
+                                contentType = { _, _ -> "customer" }
+                            ) { idx, cust ->
                                 val bal = balances[cust.id] ?: 0.0
                                 val overdue = ageingMap[cust.id]?.overdueAmount ?: 0.0
-                                SwipeActionRow(
-                                    startIcon = Icons.Rounded.Payments,
-                                    startLabel = "Credit",
-                                    onSwipeStartToEnd = { manualEntryTarget = cust to false },
-                                    endIcon = Icons.Rounded.ReceiptLong,
-                                    endLabel = "Chat",
-                                    endContainerColor = MaterialTheme.colorScheme.secondaryContainer,
-                                    endContentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                                    onSwipeEndToStart = { profileCustomer = cust }
-                                ) {
+                                val isFirst = idx == 0
+                                val isLast = idx == filteredCustomers.lastIndex
+                                val rowShape = RoundedCornerShape(
+                                    topStart = if (isFirst) NexusRadius.lg else 0.dp,
+                                    topEnd = if (isFirst) NexusRadius.lg else 0.dp,
+                                    bottomStart = if (isLast) NexusRadius.lg else 0.dp,
+                                    bottomEnd = if (isLast) NexusRadius.lg else 0.dp
+                                )
+                                Column(modifier = Modifier.fillMaxWidth()) {
                                     CustomerCard(
                                         customer = cust,
                                         balance = bal,
@@ -580,8 +562,19 @@ fun CustomersHubScreen(
                                         onOpenLedger = { profileCustomer = cust },
                                         onCollectClick = { manualEntryTarget = cust to false },
                                         onCreditSaleClick = { manualEntryTarget = cust to true },
-                                        onRequestClick = { requestTarget = cust }
+                                        onRequestClick = { requestTarget = cust },
+                                        shape = rowShape,
+                                        shadowElevation = if (isFirst || isLast) NexusElevation.card else 0.dp
                                     )
+                                    if (!isLast) {
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .background(MaterialTheme.colorScheme.surface)
+                                        ) {
+                                            InsetRowDivider(startIndent = 70.dp, endIndent = 14.dp)
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -600,105 +593,144 @@ fun CustomersHubScreen(
 
                     LazyColumn(
                         modifier = Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 92.dp),
+                        verticalArrangement = Arrangement.spacedBy(14.dp)
                     ) {
                         item {
                             Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
-                                KpiMetricCard(
+                                KhataAgeingKpiTile(
                                     title = stringResource(R.string.ageing_total_receivable),
                                     value = NexusFormatters.formatMoney(currencySymbol, totalReceivables),
                                     subtitle = stringResource(R.string.ageing_active_accounts, dueCustomers.size),
                                     icon = Icons.Rounded.AccountBalanceWallet,
                                     accentColor = MaterialTheme.colorScheme.primary,
-                                    containerColor = MaterialTheme.colorScheme.primaryContainer,
+                                    showAccentBar = false,
                                     modifier = Modifier.weight(1f)
                                 )
-                                KpiMetricCard(
+                                KhataAgeingKpiTile(
                                     title = stringResource(R.string.ageing_overdue_due),
                                     value = NexusFormatters.formatMoney(currencySymbol, overallAgeing.overdueTotal),
                                     subtitle = stringResource(R.string.ageing_past_due_subtitle),
                                     icon = Icons.Rounded.WarningAmber,
-                                    accentColor = MaterialTheme.colorScheme.error,
-                                    containerColor = MaterialTheme.colorScheme.errorContainer,
+                                    accentColor = semantics.expense,
+                                    showAccentBar = overallAgeing.overdueTotal > 0.01,
                                     modifier = Modifier.weight(1f)
                                 )
                             }
                         }
                         item {
-                            SectionHeader(stringResource(R.string.ageing_buckets_header))
-                        }
-                        item {
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                                AgeingBucketTile("0–30d", overallAgeing.days0To30, currencySymbol, Modifier.weight(1f))
-                                AgeingBucketTile("31–60d", overallAgeing.days31To60, currencySymbol, Modifier.weight(1f))
-                                AgeingBucketTile("61–90d", overallAgeing.days61To90, currencySymbol, Modifier.weight(1f))
-                                AgeingBucketTile("90+d", overallAgeing.days90Plus, currencySymbol, Modifier.weight(1f))
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                InsetSectionHeader(stringResource(R.string.ageing_buckets_header))
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                                    AgeingBucketTile("0–30d", overallAgeing.days0To30, currencySymbol, Modifier.weight(1f), MaterialTheme.colorScheme.primary)
+                                    AgeingBucketTile("31–60d", overallAgeing.days31To60, currencySymbol, Modifier.weight(1f), semantics.neutral)
+                                    AgeingBucketTile("61–90d", overallAgeing.days61To90, currencySymbol, Modifier.weight(1f), semantics.warning)
+                                    AgeingBucketTile("90+d", overallAgeing.days90Plus, currencySymbol, Modifier.weight(1f), semantics.expense)
+                                }
                             }
                         }
                         item {
-                            SectionHeader(stringResource(R.string.ageing_outstanding_header))
+                            InsetSectionHeader(stringResource(R.string.ageing_outstanding_header))
                         }
                         if (dueCustomers.isEmpty()) {
                             item {
                                 EmptyHintCard(stringResource(R.string.ageing_settled_empty))
                             }
                         } else {
-                            items(dueCustomers, key = { "age_${it.first.id}" }, contentType = { "aging_customer" }) { (cust, sum) ->
-                                Surface(
-                                    onClick = { profileCustomer = cust },
-                                    shape = MaterialTheme.shapes.medium,
-                                    color = MaterialTheme.colorScheme.surface,
-                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .testTag("ageing_row_${cust.id}")
-                                ) {
-                                    Row(
-                                        modifier = Modifier.padding(14.dp),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalAlignment = Alignment.CenterVertically
+                            itemsIndexed(
+                                dueCustomers,
+                                key = { _, pair -> "age_${pair.first.id}" },
+                                contentType = { _, _ -> "aging_customer" }
+                            ) { idx, (cust, sum) ->
+                                val isFirst = idx == 0
+                                val isLast = idx == dueCustomers.lastIndex
+                                val rowShape = RoundedCornerShape(
+                                    topStart = if (isFirst) NexusRadius.lg else 0.dp,
+                                    topEnd = if (isFirst) NexusRadius.lg else 0.dp,
+                                    bottomStart = if (isLast) NexusRadius.lg else 0.dp,
+                                    bottomEnd = if (isLast) NexusRadius.lg else 0.dp
+                                )
+                                val isOverdue = sum.overdueAmount > 0.01
+                                Column(modifier = Modifier.fillMaxWidth()) {
+                                    Surface(
+                                        onClick = { profileCustomer = cust },
+                                        shape = rowShape,
+                                        color = MaterialTheme.colorScheme.surface,
+                                        shadowElevation = if (isFirst || isLast) NexusElevation.card else 0.dp,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .testTag("ageing_row_${cust.id}")
                                     ) {
-                                        Column(modifier = Modifier.weight(1f)) {
-                                            Text(cust.name, style = MaterialTheme.typography.titleMedium)
-                                            Text(
-                                                "Oldest open: ${sum.oldestOpenAgeDays}d · Overdue: ${NexusFormatters.formatMoney(currencySymbol, sum.overdueAmount)}",
-                                                style = MaterialTheme.typography.bodySmall,
-                                                color = if (sum.overdueAmount > 0.01) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
-                                            )
-                                        }
-                                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                                            Text(
-                                                NexusFormatters.formatMoney(currencySymbol, sum.balance),
-                                                style = MaterialTheme.typography.titleSmall.merge(TabularNumberStyle),
-                                                fontWeight = FontWeight.Bold
-                                            )
-                                            if (cust.phone.isNotBlank()) {
-                                                IconButton(
-                                                    onClick = {
-                                                        runCatching {
-                                                            context.startActivity(
-                                                                Intent(Intent.ACTION_DIAL, Uri.parse("tel:${cust.phone.trim()}"))
-                                                            )
-                                                        }.onFailure {
-                                                            onShowMessage("No dialer app available on this device.")
-                                                        }
-                                                    },
-                                                    modifier = Modifier.testTag("ageing_call_${cust.id}")
-                                                ) {
-                                                    Icon(
-                                                        Icons.Rounded.Call,
-                                                        contentDescription = "Call ${cust.name}",
-                                                        tint = MaterialTheme.colorScheme.primary
+                                        Row(modifier = Modifier.height(IntrinsicSize.Min)) {
+                                            if (isOverdue) {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .width(3.5.dp)
+                                                        .fillMaxHeight()
+                                                        .padding(vertical = 10.dp)
+                                                        .clip(CircleShape)
+                                                        .background(semantics.expense)
+                                                )
+                                            }
+                                            Row(
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                                                horizontalArrangement = Arrangement.SpaceBetween,
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                                    Text(cust.name, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                                    Text(
+                                                        "Oldest open: ${sum.oldestOpenAgeDays}d · Overdue: ${NexusFormatters.formatMoney(currencySymbol, sum.overdueAmount)}",
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = if (isOverdue) semantics.expense else MaterialTheme.colorScheme.onSurfaceVariant
                                                     )
                                                 }
+                                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                                                    MoneyAmountText(
+                                                        amount = sum.balance,
+                                                        currencySymbol = currencySymbol,
+                                                        kind = if (isOverdue) MoneyKind.EXPENSE else MoneyKind.WARNING,
+                                                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)
+                                                    )
+                                                    if (cust.phone.isNotBlank()) {
+                                                        IconButton(
+                                                            onClick = {
+                                                                runCatching {
+                                                                    context.startActivity(
+                                                                        Intent(Intent.ACTION_DIAL, Uri.parse("tel:${cust.phone.trim()}"))
+                                                                    )
+                                                                }.onFailure {
+                                                                    onShowMessage("No dialer app available on this device.")
+                                                                }
+                                                            },
+                                                            modifier = Modifier.testTag("ageing_call_${cust.id}")
+                                                        ) {
+                                                            Icon(
+                                                                Icons.Rounded.Call,
+                                                                contentDescription = "Call ${cust.name}",
+                                                                tint = MaterialTheme.colorScheme.primary
+                                                            )
+                                                        }
+                                                    }
+                                                    IconButton(
+                                                        onClick = { launchShareReminder(cust, sum.balance) },
+                                                        modifier = Modifier.testTag("ageing_share_${cust.id}")
+                                                    ) {
+                                                        Icon(Icons.Rounded.Share, contentDescription = "Share reminder", tint = MaterialTheme.colorScheme.primary)
+                                                    }
+                                                }
                                             }
-                                            IconButton(
-                                                onClick = { launchShareReminder(cust, sum.balance) },
-                                                modifier = Modifier.testTag("ageing_share_${cust.id}")
-                                            ) {
-                                                Icon(Icons.Rounded.Share, contentDescription = "Share reminder", tint = MaterialTheme.colorScheme.primary)
-                                            }
+                                        }
+                                    }
+                                    if (!isLast) {
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .background(MaterialTheme.colorScheme.surface)
+                                        ) {
+                                            InsetRowDivider(startIndent = 14.dp, endIndent = 14.dp)
                                         }
                                     }
                                 }
@@ -710,75 +742,105 @@ fun CustomersHubScreen(
                 2 -> {
                     LazyColumn(
                         modifier = Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(16.dp),
+                        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 92.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         item {
+                            // Borderless left-accented info banner
                             Surface(
-                                shape = MaterialTheme.shapes.small,
-                                color = MaterialTheme.colorScheme.surfaceVariant,
+                                shape = RoundedCornerShape(NexusRadius.md),
+                                color = semantics.tonalSurface,
                                 modifier = Modifier.fillMaxWidth()
                             ) {
-                                Row(modifier = Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    Icon(Icons.Rounded.NotificationsActive, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
-                                    Text(
-                                        "Auto SMS tracks real SENDING / SENT / DELIVERED / FAILED statuses from Android. WhatsApp & Share record SHARED honestly.",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                Row(modifier = Modifier.height(IntrinsicSize.Min)) {
+                                    Box(
+                                        modifier = Modifier
+                                            .width(4.dp)
+                                            .fillMaxHeight()
+                                            .background(MaterialTheme.colorScheme.primary)
                                     )
+                                    Row(
+                                        modifier = Modifier.padding(12.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Icon(Icons.Rounded.NotificationsActive, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
+                                        Text(
+                                            "Auto SMS tracks real SENDING / SENT / DELIVERED / FAILED statuses from Android. WhatsApp & Share record SHARED honestly.",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
                                 }
                             }
                         }
                         if (reminders.isEmpty()) {
                             item {
-                                EmptyHintCard("No payment reminders yet. Tap 'Request' on any customer or use 'Batch Remind'.")
+                                EmptyHintCard("No payment reminders yet. Tap 'Remind' on any customer or use 'Batch Remind'.")
                             }
                         } else {
                             items(reminders, key = { it.id }, contentType = { "credit_reminder" }) { rem ->
                                 val statusColor = when (rem.status) {
-                                    "SENT", "DELIVERED", "SHARED" -> MaterialTheme.colorScheme.primaryContainer
-                                    "FAILED" -> MaterialTheme.colorScheme.errorContainer
-                                    else -> MaterialTheme.colorScheme.tertiaryContainer
+                                    "SENT", "DELIVERED", "SHARED" -> semantics.incomeContainer
+                                    "FAILED" -> semantics.expenseContainer
+                                    else -> semantics.warningContainer
                                 }
                                 val statusTextColor = when (rem.status) {
-                                    "SENT", "DELIVERED", "SHARED" -> MaterialTheme.colorScheme.onPrimaryContainer
-                                    "FAILED" -> MaterialTheme.colorScheme.onErrorContainer
-                                    else -> MaterialTheme.colorScheme.onTertiaryContainer
+                                    "SENT", "DELIVERED", "SHARED" -> semantics.income
+                                    "FAILED" -> semantics.expense
+                                    else -> semantics.warning
                                 }
                                 Surface(
-                                    shape = MaterialTheme.shapes.medium,
+                                    shape = RoundedCornerShape(NexusRadius.lg),
                                     color = MaterialTheme.colorScheme.surface,
-                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                                    shadowElevation = NexusElevation.card,
                                     modifier = Modifier.fillMaxWidth()
                                 ) {
-                                    Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                                            Text(rem.customerName, style = MaterialTheme.typography.titleSmall)
+                                            Text(rem.customerName, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold), modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
                                             Surface(
-                                                shape = RoundedCornerShape(50),
+                                                shape = RoundedCornerShape(NexusRadius.pill),
                                                 color = statusColor
                                             ) {
                                                 Text(
-                                                    "${rem.channel.replace("_INTENT", "").replace("_", " ")} · ${rem.status}",
-                                                    style = MaterialTheme.typography.labelSmall,
+                                                    "● ${rem.channel.replace("_INTENT", "").replace("_", " ")} · ${rem.status}",
+                                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
                                                     color = statusTextColor,
-                                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
                                                 )
                                             }
                                         }
-                                        Text(rem.message, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        Surface(
+                                            shape = RoundedCornerShape(NexusRadius.sm),
+                                            color = semantics.tonalSurface,
+                                            modifier = Modifier.fillMaxWidth()
+                                        ) {
+                                            Text(
+                                                rem.message,
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)
+                                            )
+                                        }
                                         if (rem.errorDetail.isNotBlank()) {
-                                            Text(rem.errorDetail, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error)
+                                            Text(rem.errorDetail, style = MaterialTheme.typography.labelSmall, color = semantics.expense)
                                         }
                                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                                             Text(NexusFormatters.formatDateTimeShort(rem.createdAtMs), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                            Row {
+                                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                                 if (rem.status != "DISMISSED") {
-                                                    TextButton(onClick = { vm.updateReminderStatus(rem.id, "DISMISSED") }) { Text("Dismiss") }
-                                                    Button(onClick = {
-                                                        val cust = customers.firstOrNull { it.id == rem.customerId }
-                                                        if (cust != null) launchShareReminder(cust, rem.amountDue, rem.id)
-                                                    }) { Text("Share") }
+                                                    TextButton(
+                                                        onClick = { vm.updateReminderStatus(rem.id, "DISMISSED") },
+                                                        shape = RoundedCornerShape(NexusRadius.md)
+                                                    ) { Text("Dismiss") }
+                                                    Button(
+                                                        onClick = {
+                                                            val cust = customers.firstOrNull { it.id == rem.customerId }
+                                                            if (cust != null) launchShareReminder(cust, rem.amountDue, rem.id)
+                                                        },
+                                                        shape = RoundedCornerShape(NexusRadius.md)
+                                                    ) { Text("Share") }
                                                 }
                                             }
                                         }

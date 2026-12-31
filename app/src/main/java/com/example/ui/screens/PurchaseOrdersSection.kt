@@ -1,12 +1,18 @@
 package com.example.ui.screens
 
-import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -27,14 +33,10 @@ import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.rounded.ShoppingCart
 import androidx.compose.material.icons.rounded.Undo
 import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.InputChip
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -47,7 +49,10 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
@@ -60,24 +65,28 @@ import com.example.core.database.SupplierEntity
 import com.example.core.domain.DocStatus
 import com.example.core.domain.UomConversionHelper
 import com.example.core.domain.UomLookupIndex
+import com.example.core.util.NexusFormatters
 import com.example.ui.components.AmendedFromHint
 import com.example.ui.components.CancelDocumentReasonDialog
+import com.example.ui.components.CapsuleFilterChip
 import com.example.ui.components.DocStatusBadge
 import com.example.ui.components.DuplicateWarningBadge
 import com.example.ui.components.FoldingActionCard
 import com.example.ui.components.FormInfoPill
 import com.example.ui.components.FormSectionCard
 import com.example.ui.components.FullPageFormScaffold
+import com.example.ui.components.InsetRowDivider
+import com.example.ui.components.MoneyAmountText
+import com.example.ui.components.MoneyKind
 import com.example.ui.components.MorphingFilterTriggerButton
 import com.example.ui.components.NexusDestructiveButton
 import com.example.ui.components.NexusPrimaryButton
 import com.example.ui.components.NexusTextField
 import com.example.ui.components.UnsavedChangesDialog
+import com.example.ui.theme.LocalNexusSemanticColors
+import com.example.ui.theme.NexusRadius
 import com.example.ui.theme.TabularNumberStyle
 import kotlinx.coroutines.launch
-import com.example.core.util.NexusFormatters
-import java.util.Date
-import java.util.Locale
 
 @Composable
 fun PurchaseOrdersSection(
@@ -101,6 +110,7 @@ fun PurchaseOrdersSection(
     onAmendPo: (PurchaseOrderEntity) -> Unit = {},
     onOpenTimeline: ((PurchaseOrderEntity) -> Unit)? = null
 ) {
+    val semantics = LocalNexusSemanticColors.current
     val scope = rememberCoroutineScope()
     var showCreate by remember { mutableStateOf(false) }
     var editingPo by remember { mutableStateOf<PurchaseOrderEntity?>(null) }
@@ -148,9 +158,10 @@ fun PurchaseOrdersSection(
                 Button(
                     onClick = { showCreate = true },
                     enabled = suppliers.isNotEmpty() && products.isNotEmpty(),
-                    modifier = Modifier.testTag("new_po_button")
+                    shape = RoundedCornerShape(NexusRadius.md),
+                    modifier = Modifier.heightIn(min = 48.dp).testTag("new_po_button")
                 ) {
-                    Icon(Icons.Rounded.Add, contentDescription = null)
+                    Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(4.dp))
                     Text("New PO")
                 }
@@ -177,6 +188,12 @@ fun PurchaseOrdersSection(
                 val isOpen = (po.status == "ORDERED" || po.status == "PARTIAL") && docState == DocStatus.SUBMITTED
                 val isCancelled = docState == DocStatus.CANCELLED || po.status == "CANCELLED"
                 val isExpanded = expandedPoId == po.id
+                val statusStripColor = when {
+                    isCancelled -> semantics.expense
+                    isDraft -> semantics.warning
+                    po.status == "RECEIVED" -> semantics.income
+                    else -> MaterialTheme.colorScheme.primary
+                }
                 FoldingActionCard(
                     expanded = isExpanded,
                     onToggleExpanded = {
@@ -185,32 +202,57 @@ fun PurchaseOrdersSection(
                     modifier = Modifier.testTag("po_fold_card_${po.poNumber.lowercase()}"),
                     headerContent = {
                         Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
+                            modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
+                            Box(
+                                modifier = Modifier
+                                    .width(3.5.dp)
+                                    .fillMaxHeight()
+                                    .clip(RoundedCornerShape(4.dp))
+                                    .background(statusStripColor)
+                            )
                             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                Text(po.poNumber, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                                Text(po.poNumber, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                                 Text(
                                     "${po.supplierName} · ${NexusFormatters.formatDateTimeShort(po.createdAtMs)}",
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
-                                Text(
-                                    text = "Total: ${com.example.core.util.NexusFormatters.formatMoney(currencySymbol, po.totalAmount)}",
-                                    style = MaterialTheme.typography.titleSmall.merge(TabularNumberStyle),
-                                    fontWeight = FontWeight.Bold
-                                )
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Text(
+                                        text = "Total",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    MoneyAmountText(
+                                        amount = po.totalAmount,
+                                        currencySymbol = currencySymbol,
+                                        kind = if (isCancelled) MoneyKind.DEFAULT else MoneyKind.EXPENSE,
+                                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)
+                                    )
+                                }
                                 AmendedFromHint(po.amendedFrom)
                             }
                             Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                 DocStatusBadge(docstatus = po.docstatus)
                                 if (docState == DocStatus.SUBMITTED && po.status != "ORDERED") {
-                                    Text(
-                                        text = po.status,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
+                                    val pillBg = if (po.status == "RECEIVED") semantics.incomeContainer else semantics.tonalSurface
+                                    val pillFg = if (po.status == "RECEIVED") semantics.income else MaterialTheme.colorScheme.onSurfaceVariant
+                                    Surface(shape = RoundedCornerShape(NexusRadius.pill), color = pillBg) {
+                                        Text(
+                                            text = "● ${po.status}",
+                                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                            color = pillFg,
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -235,12 +277,18 @@ fun PurchaseOrdersSection(
                                 if (canEdit && isDraft) {
                                     Button(
                                         onClick = { onSubmitPo(po) },
+                                        shape = RoundedCornerShape(NexusRadius.md),
                                         modifier = Modifier.heightIn(min = 48.dp).testTag("submit_po_${po.poNumber.lowercase()}")
                                     ) {
                                         Text("Submit PO")
                                     }
                                     if (suppliers.isNotEmpty() && products.isNotEmpty()) {
-                                        OutlinedButton(
+                                        PoTonalPillAction(
+                                            label = "Edit",
+                                            icon = Icons.Rounded.Edit,
+                                            bg = semantics.tonalSurface,
+                                            fg = MaterialTheme.colorScheme.onSurface,
+                                            testTag = "edit_po_${po.poNumber.lowercase()}",
                                             onClick = {
                                                 scope.launch {
                                                     val rawItems = onLoadPoItems(po.id)
@@ -258,18 +306,14 @@ fun PurchaseOrdersSection(
                                                     }
                                                     editingPo = po
                                                 }
-                                            },
-                                            modifier = Modifier.heightIn(min = 48.dp).testTag("edit_po_${po.poNumber.lowercase()}")
-                                        ) {
-                                            Icon(Icons.Rounded.Edit, contentDescription = null, modifier = Modifier.size(18.dp))
-                                            Spacer(Modifier.width(4.dp))
-                                            Text("Edit")
-                                        }
+                                            }
+                                        )
                                     }
                                 }
                                 if (canEdit && isOpen) {
                                     Button(
                                         onClick = { onReceivePo(po) },
+                                        shape = RoundedCornerShape(NexusRadius.md),
                                         modifier = Modifier.heightIn(min = 48.dp)
                                     ) {
                                         Icon(Icons.Rounded.Inventory, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -277,32 +321,35 @@ fun PurchaseOrdersSection(
                                         Text("Receive GRN")
                                     }
                                     if (isOrdered) {
-                                        OutlinedButton(
-                                            onClick = { cancelTarget = po },
-                                            colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
-                                            modifier = Modifier.heightIn(min = 48.dp).testTag("cancel_po_${po.poNumber.lowercase()}")
-                                        ) {
-                                            Icon(Icons.Rounded.Cancel, contentDescription = null, modifier = Modifier.size(18.dp))
-                                            Spacer(Modifier.width(4.dp))
-                                            Text("Cancel")
-                                        }
+                                        PoTonalPillAction(
+                                            label = "Cancel",
+                                            icon = Icons.Rounded.Cancel,
+                                            bg = semantics.expenseContainer,
+                                            fg = semantics.expense,
+                                            testTag = "cancel_po_${po.poNumber.lowercase()}",
+                                            onClick = { cancelTarget = po }
+                                        )
                                     }
                                 }
                                 if (canEdit && isCancelled) {
-                                    OutlinedButton(
-                                        onClick = { onAmendPo(po) },
-                                        modifier = Modifier.heightIn(min = 48.dp).testTag("amend_po_${po.poNumber.lowercase()}")
-                                    ) {
-                                        Text("Amend to Draft")
-                                    }
+                                    PoTonalPillAction(
+                                        label = "Amend to Draft",
+                                        icon = Icons.Rounded.Edit,
+                                        bg = MaterialTheme.colorScheme.primaryContainer,
+                                        fg = MaterialTheme.colorScheme.onPrimaryContainer,
+                                        testTag = "amend_po_${po.poNumber.lowercase()}",
+                                        onClick = { onAmendPo(po) }
+                                    )
                                 }
                                 if (onOpenTimeline != null) {
-                                    TextButton(
-                                        onClick = { onOpenTimeline(po) },
-                                        modifier = Modifier.heightIn(min = 48.dp).testTag("timeline_po_${po.poNumber.lowercase()}")
-                                    ) {
-                                        Text("Notes")
-                                    }
+                                    PoTonalPillAction(
+                                        label = "Notes",
+                                        icon = null,
+                                        bg = semantics.tonalSurface,
+                                        fg = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        testTag = "timeline_po_${po.poNumber.lowercase()}",
+                                        onClick = { onOpenTimeline(po) }
+                                    )
                                 }
                             }
                         }
@@ -376,6 +423,7 @@ fun CreatePoDialog(
     onCreate: (SupplierEntity, List<PoLineDraft>, String) -> Unit,
     onCancelExistingPo: (() -> Unit)? = null
 ) {
+    val semantics = LocalNexusSemanticColors.current
     val initialSupplier = remember(existingPo, suppliers) {
         if (existingPo != null) suppliers.firstOrNull { it.id == existingPo.supplierId } ?: suppliers.first()
         else suppliers.first()
@@ -555,10 +603,10 @@ fun CreatePoDialog(
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 suppliers.forEach { sup ->
-                    FilterChip(
+                    CapsuleFilterChip(
+                        label = sup.name,
                         selected = selectedSup.id == sup.id,
-                        onClick = { selectedSup = sup },
-                        label = { Text(sup.name) }
+                        onClick = { selectedSup = sup }
                     )
                 }
             }
@@ -599,10 +647,10 @@ fun CreatePoDialog(
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     filteredProducts.take(30).forEach { p ->
-                        FilterChip(
+                        CapsuleFilterChip(
+                            label = p.name,
                             selected = selectedProd.id == p.id,
-                            onClick = { selectProduct(p) },
-                            label = { Text(p.name) }
+                            onClick = { selectProduct(p) }
                         )
                     }
                 }
@@ -622,20 +670,15 @@ fun CreatePoDialog(
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     uomOptions.forEach { opt ->
-                        FilterChip(
+                        CapsuleFilterChip(
+                            label = if (opt.isBaseUnit) opt.uom
+                                else "${opt.uom} (×${opt.conversionFactor.toInt().takeIf { it.toDouble() == opt.conversionFactor } ?: opt.conversionFactor})",
                             selected = selectedUom.equals(opt.uom, true),
                             onClick = {
                                 selectedUom = opt.uom
                                 selectedFactor = opt.conversionFactor
                                 costText = opt.defaultPurchasePrice.toString()
-                            },
-                            label = {
-                                Text(
-                                    if (opt.isBaseUnit) opt.uom
-                                    else "${opt.uom} (×${opt.conversionFactor.toInt().takeIf { it.toDouble() == opt.conversionFactor } ?: opt.conversionFactor})"
-                                )
-                            },
-                            modifier = Modifier.heightIn(min = 48.dp)
+                            }
                         )
                     }
                 }
@@ -704,33 +747,42 @@ fun CreatePoDialog(
         ) {
             lastRemoved?.let { (removedIdx, removedLine) ->
                 Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = MaterialTheme.colorScheme.secondaryContainer,
+                    shape = RoundedCornerShape(NexusRadius.md),
+                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 12.dp, vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Text(
-                            "Removed '${removedLine.productName}'",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSecondaryContainer,
-                            modifier = Modifier.weight(1f)
+                    Row(modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min)) {
+                        Box(
+                            modifier = Modifier
+                                .width(3.5.dp)
+                                .fillMaxHeight()
+                                .background(MaterialTheme.colorScheme.primary)
                         )
-                        TextButton(
-                            onClick = {
-                                val insertAt = removedIdx.coerceIn(0, lines.size)
-                                lines.add(insertAt, removedLine)
-                                lastRemoved = null
-                            }
+                        Row(
+                            modifier = Modifier
+                                .weight(1f)
+                                .padding(horizontal = 12.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Icon(Icons.Rounded.Undo, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.width(4.dp))
-                            Text("Undo")
+                            Text(
+                                "Removed '${removedLine.productName}'",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                modifier = Modifier.weight(1f)
+                            )
+                            TextButton(
+                                onClick = {
+                                    val insertAt = removedIdx.coerceIn(0, lines.size)
+                                    lines.add(insertAt, removedLine)
+                                    lastRemoved = null
+                                },
+                                modifier = Modifier.heightIn(min = 48.dp)
+                            ) {
+                                Icon(Icons.Rounded.Undo, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text("Undo")
+                            }
                         }
                     }
                 }
@@ -749,7 +801,7 @@ fun CreatePoDialog(
                     Surface(
                         shape = RoundedCornerShape(12.dp),
                         color = MaterialTheme.colorScheme.surfaceContainerLow,
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f)),
+                        shadowElevation = 1.dp,
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Column(
@@ -855,7 +907,7 @@ fun CreatePoDialog(
                             }
 
                             if (isExpanded) {
-                                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                                InsetRowDivider(startIndent = 0.dp, endIndent = 0.dp)
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                                     NexusTextField(
                                         value = editQtyText,
@@ -936,5 +988,41 @@ fun CreatePoDialog(
                 onDismiss()
             }
         )
+    }
+}
+
+@Composable
+private fun PoTonalPillAction(
+    label: String,
+    icon: androidx.compose.ui.graphics.vector.ImageVector?,
+    bg: Color,
+    fg: Color,
+    testTag: String,
+    onClick: () -> Unit
+) {
+    Surface(
+        shape = RoundedCornerShape(NexusRadius.pill),
+        color = bg,
+        modifier = Modifier
+            .defaultMinSize(minHeight = 48.dp)
+            .clip(RoundedCornerShape(NexusRadius.pill))
+            .clickable(role = Role.Button, onClick = onClick)
+            .testTag(testTag)
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp)
+        ) {
+            if (icon != null) {
+                Icon(icon, contentDescription = null, tint = fg, modifier = Modifier.size(16.dp))
+            }
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                color = fg,
+                maxLines = 1
+            )
+        }
     }
 }

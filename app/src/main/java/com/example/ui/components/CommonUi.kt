@@ -1,11 +1,13 @@
 package com.example.ui.components
 
-import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -77,14 +79,22 @@ fun SyncStatusPill(
         color = container
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(5.dp)
         ) {
-            Icon(icon, contentDescription = label, tint = tint, modifier = Modifier.size(15.dp))
+            if (!isLocalOnly && isOnline) {
+                CookbookPulseDot(
+                    color = tint,
+                    dotSize = 6.dp,
+                    animate = true
+                )
+            } else {
+                Icon(icon, contentDescription = label, tint = tint, modifier = Modifier.size(15.dp))
+            }
             Text(
                 text = label,
-                style = MaterialTheme.typography.labelSmall,
+                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
                 color = tint,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
@@ -106,14 +116,14 @@ fun KpiMetricCard(
     modifier: Modifier = Modifier,
     onClick: (() -> Unit)? = null
 ) {
-    val surfaceShape = RoundedCornerShape(14.dp)
+    val surfaceShape = RoundedCornerShape(16.dp)
     if (onClick != null) {
         Surface(
             onClick = onClick,
             modifier = modifier,
             shape = surfaceShape,
             color = MaterialTheme.colorScheme.surface,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+            shadowElevation = 1.dp
         ) {
             KpiMetricCardContent(title, value, subtitle, icon, accentColor, containerColor)
         }
@@ -122,7 +132,7 @@ fun KpiMetricCard(
             modifier = modifier,
             shape = surfaceShape,
             color = MaterialTheme.colorScheme.surface,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+            shadowElevation = 1.dp
         ) {
             KpiMetricCardContent(title, value, subtitle, icon, accentColor, containerColor)
         }
@@ -216,34 +226,49 @@ fun AccessRestrictedCard(
     description: String = "Ask a Store Manager or Owner to access this module.",
     modifier: Modifier = Modifier
 ) {
+    val semantics = LocalNexusSemanticColors.current
     Surface(
         modifier = modifier.fillMaxWidth(),
-        shape = MaterialTheme.shapes.medium,
-        color = MaterialTheme.colorScheme.surfaceVariant,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
+        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.surface,
+        shadowElevation = 1.dp
     ) {
         Row(
-            modifier = Modifier.padding(20.dp),
-            verticalAlignment = Alignment.CenterVertically
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(IntrinsicSize.Min)
         ) {
-            Surface(
-                shape = RoundedCornerShape(12.dp),
-                color = MaterialTheme.colorScheme.tertiaryContainer,
-                modifier = Modifier.size(44.dp)
+            Box(
+                modifier = Modifier
+                    .width(4.dp)
+                    .fillMaxHeight()
+                    .background(semantics.warning)
+            )
+            Row(
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(18.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        imageVector = Icons.Rounded.Lock,
-                        contentDescription = title,
-                        tint = MaterialTheme.colorScheme.tertiary
-                    )
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = semantics.warningContainer,
+                    modifier = Modifier.size(44.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Rounded.Lock,
+                            contentDescription = title,
+                            tint = semantics.warning
+                        )
+                    }
                 }
-            }
-            Spacer(Modifier.width(16.dp))
-            Column {
-                Text(title, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
-                Spacer(Modifier.height(4.dp))
-                Text(description, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Spacer(Modifier.width(14.dp))
+                Column {
+                    Text(title, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold), color = MaterialTheme.colorScheme.onSurface)
+                    Spacer(Modifier.height(3.dp))
+                    Text(description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
             }
         }
     }

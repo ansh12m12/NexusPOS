@@ -54,55 +54,44 @@ class ThemeAndNavigationOverhaulTest {
     )
 
     @Test
-    fun dualPalettesProvideDistinctPrimariesAndPreservedGreenSuccess() {
-        val indigoLight = colorSchemeFor(darkTheme = false, palette = ThemePalette.INDIGO_SLATE)
-        val emeraldLight = colorSchemeFor(darkTheme = false, palette = ThemePalette.EMERALD_COMMERCE)
-        val indigoDark = colorSchemeFor(darkTheme = true, palette = ThemePalette.INDIGO_SLATE)
-        val emeraldDark = colorSchemeFor(darkTheme = true, palette = ThemePalette.EMERALD_COMMERCE)
+    fun unifiedThemeProvidesDistinctIncomeExpenseNeutralMoneyColors() {
+        val light = colorSchemeFor(darkTheme = false)
+        val dark = colorSchemeFor(darkTheme = true)
+        val lightSem = semanticColorsFor(darkTheme = false)
+        val darkSem = semanticColorsFor(darkTheme = true)
 
-        assertNotEquals(indigoLight.primary, emeraldLight.primary)
-        assertNotEquals(indigoDark.primary, emeraldDark.primary)
-
-        // Semantic success stays distinct green (not indigo) in Indigo Slate palette
-        val indigoLightSem = semanticColorsFor(darkTheme = false, palette = ThemePalette.INDIGO_SLATE)
-        assertNotEquals(indigoLight.primary, indigoLightSem.success)
+        assertNotEquals(light.background, dark.background)
+        assertNotEquals(lightSem.income, lightSem.expense)
+        assertNotEquals(lightSem.income, lightSem.neutral)
+        assertNotEquals(darkSem.income, darkSem.expense)
+        assertNotEquals(darkSem.income, darkSem.neutral)
+        assertNotEquals(light.primary, lightSem.income)
     }
 
     @Test
-    fun darkPalettesHaveVisiblyDistinctTintedBackgrounds() {
-        val darkBackgrounds = ThemePalette.entries.map { palette ->
-            val bg = colorSchemeFor(darkTheme = true, palette = palette, oledDark = false).background
-            assertTrue(
-                "${palette.name} dark background luminance (${bg.luminance()}) should be clearly above near-black",
-                bg.luminance() > 0.01f
-            )
-            bg
-        }
-        assertEquals(
-            "Every dark palette should have its own distinct tinted background",
-            ThemePalette.entries.size,
-            darkBackgrounds.toSet().size
+    fun darkThemeHasLayeredNonNearBlackBackground() {
+        val normalDark = colorSchemeFor(darkTheme = true, oledDark = false)
+        assertTrue(
+            "Dark background luminance (${normalDark.background.luminance()}) should be clearly above near-black",
+            normalDark.background.luminance() > 0.006f
         )
+        assertNotEquals(normalDark.background, normalDark.surface)
     }
 
     @Test
-    fun settingsScreenRendersAndSwitchesThemePaletteAndAppearance() {
+    fun settingsScreenRendersAndSwitchesAppearanceMode() {
         var selectedMode = ThemeMode.SYSTEM
-        var selectedPalette = ThemePalette.INDIGO_SLATE
 
         composeRule.setContent {
             RetailCoreTheme(
-                darkTheme = selectedMode == ThemeMode.DARK,
-                palette = selectedPalette
+                darkTheme = selectedMode == ThemeMode.DARK
             ) {
                 SettingsScreen(
                     org = org,
                     employee = owner,
                     themeMode = selectedMode,
-                    themePalette = selectedPalette,
                     language = AppLanguage.ENGLISH,
                     onThemeChange = { selectedMode = it },
-                    onPaletteChange = { selectedPalette = it },
                     onSave = { _, _, _, _, _, _, _, _ -> },
                     onBack = {}
                 )
@@ -120,9 +109,9 @@ class ThemeAndNavigationOverhaulTest {
         composeRule.onNodeWithTag("settings_theme_mode_dark").performScrollTo().performClick()
         assertEquals(ThemeMode.DARK, selectedMode)
 
+        composeRule.onNodeWithTag("theme_swatch_warm_ceramic").performScrollTo()
+        composeRule.onNodeWithTag("settings_style_soft_borderless").performScrollTo()
         composeRule.onNodeWithTag("settings_oled_black_switch").performScrollTo()
-        composeRule.onNodeWithTag("theme_swatch_emerald_commerce").performScrollTo().performClick()
-        assertEquals(ThemePalette.EMERALD_COMMERCE, selectedPalette)
 
         composeRule.onNodeWithTag("settings_tab_admin").performClick()
         composeRule.onNodeWithTag("settings_link_staff").performScrollTo()

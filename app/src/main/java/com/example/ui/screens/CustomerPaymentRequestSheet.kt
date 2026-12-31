@@ -11,14 +11,19 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Chat
@@ -53,6 +58,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
@@ -69,8 +75,13 @@ import com.example.core.data.CustomerAgeingSummary
 import com.example.core.database.CreditReminderEntity
 import com.example.core.database.CustomerEntity
 import com.example.core.security.LoyaltyQrEngine
+import com.example.ui.components.CapsuleFilterChip
 import com.example.ui.components.FormSectionCard
 import com.example.ui.components.FullPageFormScaffold
+import com.example.ui.components.InsetRowDivider
+import com.example.ui.components.InsetSectionCard
+import com.example.ui.components.MoneyAmountText
+import com.example.ui.components.MoneyKind
 import com.example.ui.components.NexusInitialAvatar
 import com.example.ui.components.NexusPrimaryButton
 import com.example.ui.components.NexusSegmentedControl
@@ -78,6 +89,8 @@ import com.example.ui.components.NexusStatusTag
 import com.example.ui.components.NexusTagTone
 import com.example.ui.components.NexusTextField
 import com.example.ui.theme.LocalNexusSemanticColors
+import com.example.ui.theme.NexusElevation
+import com.example.ui.theme.NexusRadius
 import com.example.ui.theme.TabularNumberStyle
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -283,60 +296,83 @@ fun CustomerPaymentRequestSheet(
             }
         }
     ) {
-        // Recipient Header
+        // Recipient Header with slim polarity accent strip (borderless)
+        val recipientAccent = if (overdueDays > 0) semantics.expense else semantics.warning
         Surface(
-            shape = RoundedCornerShape(16.dp),
+            shape = RoundedCornerShape(NexusRadius.lg),
             color = MaterialTheme.colorScheme.surface,
-            border = BorderStroke(1.dp, semantics.borderSubtle),
+            shadowElevation = NexusElevation.card,
             modifier = Modifier.fillMaxWidth()
         ) {
-            Row(
-                modifier = Modifier.padding(14.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                NexusInitialAvatar(name = customer.name, photoPath = customer.photoPath, size = 48.dp)
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(customer.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                    Text(
-                        customer.phone.ifBlank { "No phone number — add mobile for Auto SMS" },
-                        style = MaterialTheme.typography.bodySmall,
-                        color = if (customer.phone.isBlank()) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-                Column(horizontalAlignment = Alignment.End) {
-                    Text(
-                        "$currencySymbol${fmtReq(amountDue)}",
-                        style = MaterialTheme.typography.titleMedium.merge(TabularNumberStyle),
-                        fontWeight = FontWeight.Bold,
-                        color = if (overdueDays > 0) MaterialTheme.colorScheme.error else semantics.warning
-                    )
-                    NexusStatusTag(
-                        label = dueLabel,
-                        tone = if (overdueDays > 0) NexusTagTone.ERROR else NexusTagTone.WARNING
-                    )
+            Row(modifier = Modifier.height(IntrinsicSize.Min)) {
+                Box(
+                    modifier = Modifier
+                        .width(4.dp)
+                        .fillMaxHeight()
+                        .padding(vertical = 12.dp)
+                        .clip(CircleShape)
+                        .background(recipientAccent)
+                )
+                Row(
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    NexusInitialAvatar(name = customer.name, photoPath = customer.photoPath, size = 46.dp)
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(customer.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(
+                            customer.phone.ifBlank { "No phone number — add mobile for Auto SMS" },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (customer.phone.isBlank()) semantics.expense else MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        MoneyAmountText(
+                            amount = amountDue,
+                            currencySymbol = currencySymbol,
+                            kind = if (overdueDays > 0) MoneyKind.EXPENSE else MoneyKind.WARNING,
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
+                        )
+                        NexusStatusTag(
+                            label = dueLabel,
+                            tone = if (overdueDays > 0) NexusTagTone.ERROR else NexusTagTone.WARNING
+                        )
+                    }
                 }
             }
         }
 
-        // Cooldown Warning
+        // Cooldown Warning (left-accented tonal strip)
         recentReminder?.let { prev ->
-
             Surface(
-                shape = RoundedCornerShape(12.dp),
-                color = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.65f),
+                shape = RoundedCornerShape(NexusRadius.md),
+                color = semantics.warningContainer,
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Row(
-                    modifier = Modifier.padding(12.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(Icons.Rounded.WarningAmber, contentDescription = null, tint = semantics.warning, modifier = Modifier.size(18.dp))
-                    Text(
-                        "Already reminded (${prev.status}) on ${NexusFormatters.formatDateTimeShort(prev.createdAtMs)}. Cooldown: ${settings.reminderCooldownHours}h.",
-                        style = MaterialTheme.typography.bodySmall
+                Row(modifier = Modifier.height(IntrinsicSize.Min)) {
+                    Box(
+                        modifier = Modifier
+                            .width(4.dp)
+                            .fillMaxHeight()
+                            .background(semantics.warning)
                     )
+                    Row(
+                        modifier = Modifier.padding(12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(Icons.Rounded.WarningAmber, contentDescription = null, tint = semantics.warning, modifier = Modifier.size(18.dp))
+                        Text(
+                            "Already reminded (${prev.status}) on ${NexusFormatters.formatDateTimeShort(prev.createdAtMs)}. Cooldown: ${settings.reminderCooldownHours}h.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
                 }
             }
         }
@@ -397,9 +433,9 @@ fun CustomerPaymentRequestSheet(
                 ) {
                     if (qrBitmap != null) {
                         Surface(
-                            shape = RoundedCornerShape(12.dp),
+                            shape = RoundedCornerShape(NexusRadius.md),
                             color = Color.White,
-                            border = BorderStroke(1.dp, semantics.borderSubtle)
+                            shadowElevation = 2.dp
                         ) {
                             Image(
                                 bitmap = qrBitmap.asImageBitmap(),
@@ -668,9 +704,9 @@ fun BatchPaymentRequestSheet(
             title = "Filter & Tone",
             subtitle = "Cooldown skips customers already reminded in the last ${settings.reminderCooldownHours}h"
         ) {
-            Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 BatchFilter.entries.forEach { f ->
-                    FilterChip(selected = filter == f, onClick = { filter = f; waQueueIndex = -1 }, label = { Text(f.label) })
+                    CapsuleFilterChip(label = f.label, selected = filter == f, onClick = { filter = f; waQueueIndex = -1 })
                 }
             }
             NexusSegmentedControl(
@@ -681,10 +717,16 @@ fun BatchPaymentRequestSheet(
             )
             if (candidates.isNotEmpty()) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(onClick = { candidates.forEach { if (it.phone.filter(Char::isDigit).length >= 6) selectedMap[it.id] = true } }) {
+                    OutlinedButton(
+                        onClick = { candidates.forEach { if (it.phone.filter(Char::isDigit).length >= 6) selectedMap[it.id] = true } },
+                        shape = RoundedCornerShape(NexusRadius.md)
+                    ) {
                         Text("Select Valid")
                     }
-                    OutlinedButton(onClick = { candidates.forEach { selectedMap[it.id] = false } }) {
+                    TextButton(
+                        onClick = { candidates.forEach { selectedMap[it.id] = false } },
+                        shape = RoundedCornerShape(NexusRadius.md)
+                    ) {
                         Text("Clear")
                     }
                 }
@@ -692,12 +734,7 @@ fun BatchPaymentRequestSheet(
         }
 
         if (candidates.isEmpty()) {
-            Surface(
-                shape = RoundedCornerShape(16.dp),
-                color = MaterialTheme.colorScheme.surface,
-                border = BorderStroke(1.dp, semantics.borderSubtle),
-                modifier = Modifier.fillMaxWidth()
-            ) {
+            InsetSectionCard {
                 Text(
                     "No customers match this filter right now.",
                     style = MaterialTheme.typography.bodyMedium,
@@ -706,20 +743,17 @@ fun BatchPaymentRequestSheet(
                 )
             }
         } else {
-            candidates.forEach { cust ->
-                val due = balances[cust.id] ?: 0.0
-                val hasPhone = cust.phone.filter(Char::isDigit).length >= 6
-                val state = itemStates[cust.id]
-                Surface(
-                    shape = RoundedCornerShape(14.dp),
-                    color = MaterialTheme.colorScheme.surface,
-                    border = BorderStroke(1.dp, semantics.borderSubtle),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
+            InsetSectionCard {
+                candidates.forEachIndexed { idx, cust ->
+                    val due = balances[cust.id] ?: 0.0
+                    val hasPhone = cust.phone.filter(Char::isDigit).length >= 6
+                    val state = itemStates[cust.id]
                     Row(
-                        modifier = Modifier.padding(12.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 10.dp, vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Checkbox(
                             checked = selectedMap[cust.id] == true,
@@ -728,21 +762,22 @@ fun BatchPaymentRequestSheet(
                         )
                         NexusInitialAvatar(name = cust.name, photoPath = cust.photoPath, size = 38.dp)
                         Column(modifier = Modifier.weight(1f)) {
-                            Text(cust.name, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(cust.name, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold), maxLines = 1, overflow = TextOverflow.Ellipsis)
                             Text(
                                 if (hasPhone) cust.phone else "No valid phone",
                                 style = MaterialTheme.typography.bodySmall,
-                                color = if (hasPhone) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.error
+                                color = if (hasPhone) MaterialTheme.colorScheme.onSurfaceVariant else semantics.expense
                             )
                             if (state != null && state.error.isNotBlank()) {
-                                Text(state.error, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error)
+                                Text(state.error, style = MaterialTheme.typography.labelSmall, color = semantics.expense)
                             }
                         }
                         Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Text(
-                                "$currencySymbol${fmtReq(due)}",
-                                style = MaterialTheme.typography.titleSmall.merge(TabularNumberStyle),
-                                fontWeight = FontWeight.Bold
+                            MoneyAmountText(
+                                amount = due,
+                                currencySymbol = currencySymbol,
+                                kind = MoneyKind.WARNING,
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)
                             )
                             if (state != null && state.status != "IDLE") {
                                 val tagTone = when (state.status) {
@@ -754,6 +789,9 @@ fun BatchPaymentRequestSheet(
                                 NexusStatusTag(state.status, tagTone)
                             }
                         }
+                    }
+                    if (idx < candidates.lastIndex) {
+                        InsetRowDivider(startIndent = 64.dp, endIndent = 14.dp)
                     }
                 }
             }
@@ -825,11 +863,19 @@ fun PaymentReceiptShareDialog(
                     style = MaterialTheme.typography.bodyMedium
                 )
                 Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
+                    shape = RoundedCornerShape(NexusRadius.md),
+                    color = semantics.tonalSurface,
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Text(message, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(12.dp))
+                    Row(modifier = Modifier.height(IntrinsicSize.Min)) {
+                        Box(
+                            modifier = Modifier
+                                .width(3.dp)
+                                .fillMaxHeight()
+                                .background(semantics.income)
+                        )
+                        Text(message, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(12.dp))
+                    }
                 }
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (settings.smsPaymentReceiptEnabled) {

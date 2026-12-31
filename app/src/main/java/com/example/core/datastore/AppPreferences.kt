@@ -36,11 +36,26 @@ enum class ThemePalette(val label: String, val tagline: String) {
     MIDNIGHT_GOLD("Gilded", "Luxury salon & jewelry"),
     SAKURA_ROSE("Rose", "Beauty, florist & gifts"),
     MATCHA_SAGE("Matcha", "Organic tea & wellness"),
-    CYBER_PLUM("Plum", "Boutique, studio & bar");
+    CYBER_PLUM("Plum", "Boutique, studio & bar"),
+    OBSIDIAN_LAB("Obsidian", "Graphite & electric ice"),
+    WARM_PAPER("Paper", "Warm linen & ink"),
+    NORDIC_MIST("Nordic", "Crisp fjord & sage");
 
     companion object {
         fun fromRaw(raw: String?): ThemePalette =
             entries.firstOrNull { it.name == raw } ?: WARM_CERAMIC
+    }
+}
+
+enum class UiStylePreset(val label: String, val tagline: String) {
+    SOFT_BORDERLESS("Soft", "Rounded & gentle lift"),
+    AIRY_ELEVATED("Airy", "Plush corners & depth"),
+    CRISP_TONAL("Crisp", "Sharp & flat layers"),
+    PAPER_CRAFT("Paper", "Warm ledger feel");
+
+    companion object {
+        fun fromRaw(raw: String?): UiStylePreset =
+            entries.firstOrNull { it.name == raw } ?: SOFT_BORDERLESS
     }
 }
 
@@ -60,6 +75,7 @@ data class UserPrefs(
     val localOnlyMode: Boolean = false,
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
     val themePalette: ThemePalette = ThemePalette.WARM_CERAMIC,
+    val uiStylePreset: UiStylePreset = UiStylePreset.SOFT_BORDERLESS,
     val language: AppLanguage = AppLanguage.ENGLISH,
     val hiddenDashboardWidgets: Set<String> = emptySet(),
     val activeOrgId: String = "",
@@ -78,6 +94,7 @@ class AppPreferences(private val context: Context) {
         val LOCAL_ONLY_MODE = booleanPreferencesKey("local_only_mode")
         val THEME_MODE = stringPreferencesKey("theme_mode")
         val THEME_PALETTE = stringPreferencesKey("theme_palette")
+        val UI_STYLE_PRESET = stringPreferencesKey("ui_style_preset")
         val LANGUAGE = stringPreferencesKey("language_code")
         val HIDDEN_WIDGETS = stringSetPreferencesKey("hidden_dashboard_widgets")
         val ACTIVE_ORG_ID = stringPreferencesKey("active_org_id")
@@ -104,6 +121,7 @@ class AppPreferences(private val context: Context) {
             localOnlyMode = p[Keys.LOCAL_ONLY_MODE] ?: false,
             themeMode = ThemeMode.fromRaw(p[Keys.THEME_MODE]),
             themePalette = ThemePalette.fromRaw(p[Keys.THEME_PALETTE]),
+            uiStylePreset = UiStylePreset.fromRaw(p[Keys.UI_STYLE_PRESET]),
             language = AppLanguage.fromCode(p[Keys.LANGUAGE]),
             hiddenDashboardWidgets = p[Keys.HIDDEN_WIDGETS] ?: emptySet(),
             activeOrgId = p[Keys.ACTIVE_ORG_ID] ?: "",
@@ -131,6 +149,10 @@ class AppPreferences(private val context: Context) {
 
     suspend fun setThemePalette(palette: ThemePalette) {
         context.dataStore.edit { it[Keys.THEME_PALETTE] = palette.name }
+    }
+
+    suspend fun setUiStylePreset(style: UiStylePreset) {
+        context.dataStore.edit { it[Keys.UI_STYLE_PRESET] = style.name }
     }
 
     suspend fun setLanguage(language: AppLanguage) {

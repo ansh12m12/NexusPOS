@@ -3,14 +3,16 @@ package com.example.ui.screens
 import android.graphics.Bitmap
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -21,15 +23,13 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Block
+import androidx.compose.material.icons.rounded.CardGiftcard
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import com.example.ui.components.NexusTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -41,9 +41,14 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -54,6 +59,15 @@ import com.example.core.database.LoyaltyCardEntity
 import com.example.core.database.OrganisationEntity
 import com.example.core.domain.ValidationGuards
 import com.example.core.security.LoyaltyQrEngine
+import com.example.ui.components.CapsuleFilterChip
+import com.example.ui.components.NexusFormDialog
+import com.example.ui.components.NexusTextField
+import com.example.ui.theme.EbkPrimaryDeepDark
+import com.example.ui.theme.EbkPrimaryDeepLight
+import com.example.ui.theme.EbkPrimaryLight
+import com.example.ui.theme.adaptiveHeroGradient
+import com.example.ui.theme.LocalNexusSemanticColors
+import com.example.ui.theme.NexusRadius
 import com.example.ui.theme.TabularNumberStyle
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -115,10 +129,16 @@ fun LoyaltyQrCardDialog(
         }
     }
 
+    val semantics = LocalNexusSemanticColors.current
+    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    val heroGradient = adaptiveHeroGradient(MaterialTheme.colorScheme.primary, isDark)
+    val heroAccentInk = heroGradient.first()
+
     Dialog(onDismissRequest = onDismiss) {
         Surface(
-            shape = MaterialTheme.shapes.large,
+            shape = RoundedCornerShape(NexusRadius.xl),
             color = MaterialTheme.colorScheme.surface,
+            shadowElevation = if (isDark) 2.dp else 6.dp,
             modifier = Modifier.fillMaxWidth()
         ) {
             Column(
@@ -128,122 +148,213 @@ fun LoyaltyQrCardDialog(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                Text("Membership QR Card", style = MaterialTheme.typography.titleLarge)
+                Text(
+                    "Membership QR Card",
+                    style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold)
+                )
 
                 Surface(
-                    shape = MaterialTheme.shapes.medium,
-                    color = MaterialTheme.colorScheme.primaryContainer,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.25f)),
+                    shape = RoundedCornerShape(NexusRadius.lg),
+                    color = Color.Transparent,
+                    shadowElevation = if (isDark) 2.dp else 4.dp,
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Column(
-                        modifier = Modifier.padding(16.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(Brush.linearGradient(heroGradient))
                     ) {
-                        Text(org.businessName, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onPrimaryContainer)
-                        Text(customer.name, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Surface(shape = RoundedCornerShape(50), color = MaterialTheme.colorScheme.primary) {
-                                Text(
-                                    text = "${tierInfo.tier.label} · ${tierInfo.multiplier}x",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onPrimary,
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.TopEnd)
+                                .size(136.dp)
+                                .background(
+                                    Brush.radialGradient(
+                                        colors = listOf(Color.White.copy(alpha = 0.14f), Color.Transparent),
+                                        center = Offset(260f, -10f),
+                                        radius = 250f
+                                    )
                                 )
-                            }
-                            Surface(shape = RoundedCornerShape(50), color = MaterialTheme.colorScheme.surface) {
-                                Text(
-                                    text = "$pointsBalance pts",
-                                    style = MaterialTheme.typography.labelSmall.merge(TabularNumberStyle),
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-                                )
-                            }
-                        }
-                        if (activeCard != null && qrBitmap != null) {
-                            Spacer(Modifier.size(6.dp))
-                            Surface(shape = RoundedCornerShape(12.dp), color = Color.White) {
-                                Image(
-                                    bitmap = qrBitmap.asImageBitmap(),
-                                    contentDescription = "Loyalty QR card ${activeCard.cardNumber}",
-                                    modifier = Modifier.size(200.dp).padding(10.dp)
-                                )
-                            }
-                            Text(activeCard.cardNumber, style = MaterialTheme.typography.labelMedium)
-                            Text("Signed opaque token · zero personal data in QR", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        } else {
+                        )
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(18.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
                             Text(
-                                text = "No active QR card issued for this customer yet.",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(vertical = 18.dp)
+                                org.businessName.uppercase(),
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                color = Color.White.copy(alpha = 0.8f)
                             )
+                            Text(
+                                customer.name,
+                                style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
+                                color = Color.White
+                            )
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Surface(
+                                    shape = RoundedCornerShape(NexusRadius.pill),
+                                    color = Color.White.copy(alpha = 0.2f)
+                                ) {
+                                    Text(
+                                        text = "● ${tierInfo.tier.label} · ${tierInfo.multiplier}x",
+                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                        color = Color.White,
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                                    )
+                                }
+                                Surface(
+                                    shape = RoundedCornerShape(NexusRadius.pill),
+                                    color = Color.White
+                                ) {
+                                    Text(
+                                        text = "$pointsBalance pts",
+                                        style = MaterialTheme.typography.labelSmall.merge(TabularNumberStyle).copy(fontWeight = FontWeight.Bold),
+                                        color = heroAccentInk,
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                                    )
+                                }
+                            }
+                            if (activeCard != null && qrBitmap != null) {
+                                Spacer(Modifier.size(4.dp))
+                                Surface(
+                                    shape = RoundedCornerShape(NexusRadius.md),
+                                    color = Color.White,
+                                    shadowElevation = 3.dp
+                                ) {
+                                    Image(
+                                        bitmap = qrBitmap.asImageBitmap(),
+                                        contentDescription = "Loyalty QR card ${activeCard.cardNumber}",
+                                        modifier = Modifier.size(196.dp).padding(10.dp)
+                                    )
+                                }
+                                Text(
+                                    activeCard.cardNumber,
+                                    style = MaterialTheme.typography.labelMedium.merge(TabularNumberStyle).copy(fontWeight = FontWeight.SemiBold),
+                                    color = Color.White
+                                )
+                                Text(
+                                    "Signed opaque token · zero personal data in QR",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = Color.White.copy(alpha = 0.72f)
+                                )
+                            } else {
+                                Text(
+                                    text = "No active QR card issued for this customer yet.",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = Color.White.copy(alpha = 0.86f),
+                                    modifier = Modifier.padding(vertical = 18.dp)
+                                )
+                            }
                         }
                     }
                 }
 
                 if (activeCard != null) {
-                    OutlinedButton(
-                        onClick = { savePngLauncher.launch("${activeCard.cardNumber}.png") },
-                        modifier = Modifier.fillMaxWidth()
+                    Surface(
+                        shape = RoundedCornerShape(NexusRadius.md),
+                        color = semantics.tonalSurface,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .defaultMinSize(minHeight = 48.dp)
+                            .clip(RoundedCornerShape(NexusRadius.md))
+                            .clickable(role = Role.Button) {
+                                savePngLauncher.launch("${activeCard.cardNumber}.png")
+                            }
                     ) {
-                        Icon(Icons.Rounded.Download, contentDescription = null)
-                        Spacer(Modifier.width(6.dp))
-                        Text("Save Printable Card PNG")
+                        Row(
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                            horizontalArrangement = Arrangement.Center,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                Icons.Rounded.Download,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                "Save Printable Card PNG",
+                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                        }
                     }
                 }
 
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                     Button(
                         onClick = { onIssueOrReissue(if (activeCard == null) "First issue" else "Reissued") },
-                        modifier = Modifier.weight(1f)
+                        shape = RoundedCornerShape(NexusRadius.md),
+                        modifier = Modifier.weight(1f).defaultMinSize(minHeight = 48.dp)
                     ) {
-                        Icon(Icons.Rounded.Refresh, contentDescription = null)
+                        Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(6.dp))
                         Text(if (activeCard == null) "Issue Card" else "Reissue")
                     }
                     if (activeCard != null && canManageCards) {
-                        OutlinedButton(
-                            onClick = { showRevokePrompt = true },
-                            modifier = Modifier.weight(1f)
+                        Surface(
+                            shape = RoundedCornerShape(NexusRadius.md),
+                            color = semantics.expenseContainer,
+                            modifier = Modifier
+                                .weight(1f)
+                                .defaultMinSize(minHeight = 48.dp)
+                                .clip(RoundedCornerShape(NexusRadius.md))
+                                .clickable(role = Role.Button) { showRevokePrompt = true }
                         ) {
-                            Icon(Icons.Rounded.Block, contentDescription = null, tint = MaterialTheme.colorScheme.error)
-                            Spacer(Modifier.width(6.dp))
-                            Text("Revoke", color = MaterialTheme.colorScheme.error)
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 12.dp),
+                                horizontalArrangement = Arrangement.Center,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(Icons.Rounded.Block, contentDescription = null, tint = semantics.expense, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text(
+                                    "Revoke",
+                                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                                    color = semantics.expense
+                                )
+                            }
                         }
                     }
                 }
-                TextButton(onClick = onDismiss) { Text("Close") }
+                TextButton(
+                    onClick = onDismiss,
+                    modifier = Modifier.defaultMinSize(minHeight = 48.dp)
+                ) { Text("Close") }
             }
         }
     }
 
     if (showRevokePrompt && activeCard != null) {
-        AlertDialog(
-            onDismissRequest = { showRevokePrompt = false },
-            title = { Text("Revoke ${activeCard.cardNumber}?") },
-            text = {
-                NexusTextField(
-                    value = revokeReason,
-                    onValueChange = { revokeReason = it },
-                    label = "Reason",
-                    infoTitle = "Revoke Card Reason",
-                    infoText = "Mandatory reason logged permanently before invalidating this member's QR token.",
-                    infoExample = "Lost card",
-                    modifier = Modifier.fillMaxWidth()
-                )
+        NexusFormDialog(
+            title = "Revoke Card?",
+            subtitle = activeCard.cardNumber,
+            icon = Icons.Rounded.Block,
+            iconContainerColor = MaterialTheme.colorScheme.errorContainer,
+            iconContentColor = MaterialTheme.colorScheme.error,
+            confirmLabel = "Revoke",
+            destructive = true,
+            confirmEnabled = revokeReason.trim().length >= 3,
+            onConfirm = {
+                onRevoke(activeCard.id, revokeReason)
+                showRevokePrompt = false
             },
-            dismissButton = { TextButton(onClick = { showRevokePrompt = false }) { Text("Cancel") } },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        onRevoke(activeCard.id, revokeReason)
-                        showRevokePrompt = false
-                    },
-                    enabled = revokeReason.trim().length >= 3
-                ) { Text("Revoke") }
-            }
-        )
+            onDismiss = { showRevokePrompt = false }
+        ) {
+            NexusTextField(
+                value = revokeReason,
+                onValueChange = { revokeReason = it },
+                label = "Reason *",
+                infoTitle = "Revoke Card Reason",
+                infoText = "Mandatory reason logged permanently before invalidating this QR token.",
+                infoExample = "Lost card",
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
     }
 }
 
@@ -259,44 +370,39 @@ fun LoyaltyAdjustPointsDialog(
     var reason by remember { mutableStateOf("") }
     val amount = ptsText.toIntOrNull() ?: 0
 
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Adjust Points · ${customer.name}") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("Current balance: $currentBalance pts", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilterChip(selected = addMode, onClick = { addMode = true }, label = { Text("+ Add Bonus") })
-                    FilterChip(selected = !addMode, onClick = { addMode = false }, label = { Text("- Deduct") })
-                }
-                NexusTextField(
-                    value = ptsText,
-                    onValueChange = { ptsText = it.filter { ch -> ch.isDigit() } },
-                    label = "Points",
-                    infoText = "Number of loyalty points to credit or deduct from this customer's immutable points ledger.",
-                    infoExample = "50",
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    modifier = Modifier.fillMaxWidth()
-                )
-                NexusTextField(
-                    value = reason,
-                    onValueChange = { reason = it },
-                    label = "Reason (required for audit log)",
-                    infoTitle = "Adjustment Reason",
-                    infoText = "Recorded permanently with your staff name and timestamp.",
-                    infoExample = "Birthday bonus points",
-                    modifier = Modifier.fillMaxWidth()
-                )
-            }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
-        confirmButton = {
-            Button(
-                onClick = { onConfirm(if (addMode) amount else -amount, reason) },
-                enabled = amount > 0 && reason.trim().length >= 3
-            ) { Text("Apply") }
+    NexusFormDialog(
+        title = "Adjust Points",
+        subtitle = "${customer.name} · $currentBalance pts balance",
+        icon = Icons.Rounded.CardGiftcard,
+        confirmLabel = "Apply",
+        confirmEnabled = amount > 0 && reason.trim().length >= 3,
+        onConfirm = { onConfirm(if (addMode) amount else -amount, reason) },
+        onDismiss = onDismiss
+    ) {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            CapsuleFilterChip(label = "+ Add Bonus", selected = addMode, onClick = { addMode = true })
+            CapsuleFilterChip(label = "− Deduct", selected = !addMode, onClick = { addMode = false })
         }
-    )
+        NexusTextField(
+            value = ptsText,
+            onValueChange = { ptsText = it.filter { ch -> ch.isDigit() } },
+            label = "Points *",
+            infoText = "Number of loyalty points to credit or deduct from this customer's ledger.",
+            infoExample = "50",
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+            modifier = Modifier.fillMaxWidth()
+        )
+        NexusTextField(
+            value = reason,
+            onValueChange = { reason = it },
+            label = "Reason *",
+            placeholder = "Saved in audit log",
+            infoTitle = "Adjustment Reason",
+            infoText = "Recorded permanently with your staff name and timestamp.",
+            infoExample = "Birthday bonus points",
+            modifier = Modifier.fillMaxWidth()
+        )
+    }
 }
 
 @Composable
@@ -310,46 +416,58 @@ fun RewardEditorDialog(
     var type by remember { mutableStateOf("DISCOUNT_FIXED") }
     var valueText by remember { mutableStateOf("50") }
 
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("New Loyalty Reward") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                NexusTextField(value = title, onValueChange = { title = it }, label = "Reward Title", infoText = "Customer-facing reward name displayed on loyalty cards and checkout.", infoExample = "₹50 Off Voucher", modifier = Modifier.fillMaxWidth())
-                NexusTextField(value = desc, onValueChange = { desc = it }, label = "Description", infoText = "Short terms or eligibility note for redeeming this reward.", infoExample = "Valid on bills above ₹500", modifier = Modifier.fillMaxWidth())
-                NexusTextField(
-                    value = costText,
-                    onValueChange = { costText = it.filter { ch -> ch.isDigit() } },
-                    label = "Points Cost",
-                    infoText = "Points deducted from the member balance when claiming this reward.",
-                    infoExample = "100",
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    modifier = Modifier.fillMaxWidth()
-                )
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
-                    listOf("DISCOUNT_FIXED" to "Fixed Disc", "DISCOUNT_PERCENT" to "% Disc", "FREE_ITEM" to "Free Item").forEach { (id, label) ->
-                        FilterChip(selected = type == id, onClick = { type = id }, label = { Text(label) })
-                    }
-                }
-                NexusTextField(
-                    value = valueText,
-                    onValueChange = { valueText = it },
-                    label = "Value",
-                    infoText = "Flat currency discount or percentage off matching the reward type selected above.",
-                    infoExample = if (type == "DISCOUNT_PERCENT") "10" else "50",
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                    modifier = Modifier.fillMaxWidth()
-                )
-            }
+    NexusFormDialog(
+        title = "New Reward",
+        subtitle = "Set points cost and discount value",
+        icon = Icons.Rounded.CardGiftcard,
+        confirmLabel = "Save Reward",
+        confirmEnabled = title.trim().length >= 2 && (costText.toIntOrNull() ?: 0) > 0,
+        onConfirm = {
+            onSave(title, desc, costText.toIntOrNull() ?: 0, type, valueText.toDoubleOrNull() ?: 0.0)
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
-        confirmButton = {
-            Button(
-                onClick = {
-                    onSave(title, desc, costText.toIntOrNull() ?: 0, type, valueText.toDoubleOrNull() ?: 0.0)
-                },
-                enabled = title.trim().length >= 2 && (costText.toIntOrNull() ?: 0) > 0
-            ) { Text("Save Reward") }
+        onDismiss = onDismiss
+    ) {
+        NexusTextField(
+            value = title,
+            onValueChange = { title = it },
+            label = "Reward Title *",
+            infoText = "Customer-facing reward name displayed on loyalty cards and checkout.",
+            infoExample = "₹50 Off Voucher",
+            modifier = Modifier.fillMaxWidth()
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
+            listOf("DISCOUNT_FIXED" to "Fixed Disc", "DISCOUNT_PERCENT" to "% Disc", "FREE_ITEM" to "Free Item").forEach { (id, label) ->
+                CapsuleFilterChip(label = label, selected = type == id, onClick = { type = id })
+            }
         }
-    )
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+            NexusTextField(
+                value = costText,
+                onValueChange = { costText = it.filter { ch -> ch.isDigit() } },
+                label = "Points *",
+                infoText = "Points deducted when claiming this reward.",
+                infoExample = "100",
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                modifier = Modifier.weight(1f)
+            )
+            NexusTextField(
+                value = valueText,
+                onValueChange = { valueText = it },
+                label = if (type == "DISCOUNT_PERCENT") "Percent (%)" else "Value",
+                infoText = "Flat currency discount or percentage off matching the reward type.",
+                infoExample = if (type == "DISCOUNT_PERCENT") "10" else "50",
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                modifier = Modifier.weight(1f)
+            )
+        }
+        NexusTextField(
+            value = desc,
+            onValueChange = { desc = it },
+            label = "Terms / Note",
+            placeholder = "Optional",
+            infoText = "Optional short terms or eligibility note.",
+            infoExample = "Valid on bills above ₹500",
+            modifier = Modifier.fillMaxWidth()
+        )
+    }
 }

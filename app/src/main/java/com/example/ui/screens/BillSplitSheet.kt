@@ -9,12 +9,14 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -31,6 +33,7 @@ import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -78,9 +81,11 @@ import com.example.ui.components.NexusSegmentedControl
 import com.example.ui.components.NexusStatusTag
 import com.example.ui.components.NexusTagTone
 import com.example.ui.components.NexusTextField
+import com.example.ui.components.SplitMeterBar
 import com.example.ui.components.confirmTick
 import com.example.ui.components.tapLight
 import com.example.ui.theme.LocalNexusSemanticColors
+import com.example.ui.theme.NexusRadius
 import com.example.ui.theme.TabularNumberStyle
 import java.util.Locale
 import kotlin.math.abs
@@ -188,43 +193,51 @@ fun BillSplitSheet(
         bottomBar = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Surface(
-                    shape = RoundedCornerShape(12.dp),
+                    shape = RoundedCornerShape(NexusRadius.md),
                     color = when {
-                        creditWithoutCustomer -> MaterialTheme.colorScheme.errorContainer
-                        balanced -> semantics.successContainer
+                        creditWithoutCustomer -> semantics.expenseContainer
+                        balanced -> semantics.incomeContainer
                         else -> semantics.warningContainer
                     },
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Row(
+                    Column(
                         modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        Text(
-                            text = when {
-                                creditWithoutCustomer -> "Attach customer for Credit"
-                                balanced -> "All shares matched"
-                                diff > 0.0 -> "Remaining to assign"
-                                else -> "Over-allocated by"
-                            },
-                            style = MaterialTheme.typography.labelLarge,
-                            fontWeight = FontWeight.SemiBold,
-                            color = when {
-                                creditWithoutCustomer -> MaterialTheme.colorScheme.onErrorContainer
-                                balanced -> semantics.success
-                                else -> semantics.warning
-                            }
-                        )
-                        Text(
-                            text = if (balanced) fmtMoney(currencySymbol, allocatedTotal) else fmtMoney(currencySymbol, abs(diff)),
-                            style = MaterialTheme.typography.titleMedium.merge(TabularNumberStyle),
-                            fontWeight = FontWeight.Bold,
-                            color = when {
-                                creditWithoutCustomer -> MaterialTheme.colorScheme.onErrorContainer
-                                balanced -> semantics.success
-                                else -> semantics.warning
-                            }
+                        val statusColor = when {
+                            creditWithoutCustomer -> semantics.expense
+                            balanced -> semantics.income
+                            else -> semantics.warning
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = when {
+                                    creditWithoutCustomer -> "Attach customer for Credit"
+                                    balanced -> "All shares matched"
+                                    diff > 0.0 -> "Remaining to assign"
+                                    else -> "Over-allocated by"
+                                },
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.SemiBold,
+                                color = statusColor
+                            )
+                            Text(
+                                text = if (balanced) fmtMoney(currencySymbol, allocatedTotal) else fmtMoney(currencySymbol, abs(diff)),
+                                style = MaterialTheme.typography.titleMedium.merge(TabularNumberStyle),
+                                fontWeight = FontWeight.Bold,
+                                color = statusColor
+                            )
+                        }
+                        SplitMeterBar(
+                            incomeValue = allocatedTotal.coerceAtMost(totalAmount),
+                            expenseValue = (diff).coerceAtLeast(0.0),
+                            neutralValue = if (diff < 0.0) abs(diff) else 0.0,
+                            height = 5.dp
                         )
                     }
                 }
@@ -397,10 +410,7 @@ fun BillSplitSheet(
                 Surface(
                     shape = RoundedCornerShape(14.dp),
                     color = MaterialTheme.colorScheme.surface,
-                    border = BorderStroke(
-                        width = if (share.paid) 1.5.dp else 1.dp,
-                        color = if (share.paid) semantics.success.copy(alpha = 0.6f) else semantics.borderSubtle
-                    ),
+                    shadowElevation = 1.dp,
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(
@@ -461,7 +471,8 @@ fun BillSplitSheet(
                                         haptic.tapLight()
                                         guestMethods[share.guestIndex] = method
                                     },
-                                    label = { Text(method) }
+                                    label = { Text(method) },
+                                    shape = CircleShape
                                 )
                             }
                         }
@@ -479,11 +490,13 @@ fun BillSplitSheet(
                                 leadingIcon = {
                                     Icon(Icons.Rounded.CheckCircle, contentDescription = null, modifier = Modifier.size(16.dp))
                                 },
-                                label = { Text(if (share.paid) "Collected" else "Mark Collected") }
+                                label = { Text(if (share.paid) "Collected" else "Mark Collected") },
+                                shape = CircleShape
                             )
                             if (automationSettings.hasValidUpi && share.amount > 0.0) {
                                 OutlinedButton(
                                     onClick = { qrPreviewGuest = share },
+                                    shape = CircleShape,
                                     modifier = Modifier.height(48.dp)
                                 ) {
                                     Icon(Icons.Rounded.QrCode2, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -556,8 +569,7 @@ fun LiveUpiQrCard(
         if (qrBitmap != null) {
             Surface(
                 shape = RoundedCornerShape(16.dp),
-                color = Color.White,
-                border = BorderStroke(1.dp, LocalNexusSemanticColors.current.borderSubtle)
+                color = Color.White
             ) {
                 Box(modifier = Modifier.padding(12.dp), contentAlignment = Alignment.Center) {
                     Image(
@@ -642,52 +654,103 @@ fun LiveUpiQrCard(
 @Composable
 fun HoldBillNoteDialog(
     defaultLabel: String,
-    onHold: (String) -> Unit,
+    defaultNote: String = "",
+    itemCount: Int = 0,
+    cartTotal: Double = 0.0,
+    customerName: String = "Walk-in Customer",
+    currencySymbol: String = "₹",
+    onHold: (label: String, note: String) -> Unit,
     onDismiss: () -> Unit
 ) {
+    val style = com.example.ui.theme.LocalNexusStyleTokens.current
     var label by remember(defaultLabel) { mutableStateOf(defaultLabel) }
-    val presets = listOf("Counter Hold", "Adding More", "Call Back", "Table Wait")
+    var note by remember(defaultNote) { mutableStateOf(defaultNote) }
+    val presets = listOf("Counter Hold", "Adding More", "Table Wait", "Call Back", "Price Check", "Wallet Forgot")
 
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        icon = { Icon(Icons.Rounded.PauseCircleOutline, contentDescription = null) },
-        title = { Text("Hold Current Bill") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text(
-                    "Save this cart so you can serve the next customer and resume later.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                NexusTextField(
-                    value = label,
-                    onValueChange = { label = it },
-                    label = "Hold label / customer note",
-                    infoText = "Short tag so you can spot this bill quickly inside Held Bills.",
-                    infoExample = "Blue shirt customer",
-                    inputTestTag = "hold_bill_label_input",
-                    modifier = Modifier.fillMaxWidth()
-                )
+    com.example.ui.components.NexusFormDialog(
+        title = "Hold Current Bill",
+        subtitle = "Park this cart and serve the next customer.",
+        icon = Icons.Rounded.PauseCircleOutline,
+        confirmLabel = "Hold Bill",
+        confirmTestTag = "hold_bill_confirm_button",
+        onDismiss = onDismiss,
+        onConfirm = { onHold(label.trim(), note.trim()) }
+    ) {
+        if (itemCount > 0) {
+            Surface(
+                shape = RoundedCornerShape(style.cornerMd),
+                color = MaterialTheme.colorScheme.surfaceContainer,
+                modifier = Modifier.fillMaxWidth()
+            ) {
                 Row(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    modifier = Modifier.horizontalScroll(rememberScrollState())
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    presets.forEach { preset ->
-                        FilterChip(
-                            selected = label == preset,
-                            onClick = { label = preset },
-                            label = { Text(preset) }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = customerName,
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = "$itemCount ${if (itemCount == 1) "item" else "items"} ready to park",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
+                    Text(
+                        text = com.example.core.util.NexusFormatters.formatMoney(currencySymbol, cartTotal),
+                        style = TabularNumberStyle.merge(MaterialTheme.typography.titleSmall).copy(fontWeight = FontWeight.Bold),
+                        color = MaterialTheme.colorScheme.primary
+                    )
                 }
             }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
-        confirmButton = {
-            Button(
-                onClick = { onHold(label.trim()) },
-                modifier = Modifier.testTag("hold_bill_confirm_button")
-            ) { Text("Hold Bill") }
         }
-    )
+        NexusTextField(
+            value = label,
+            onValueChange = { label = it },
+            label = "Hold label",
+            placeholder = "e.g. Blue shirt customer",
+            infoText = "Short tag so you can spot this bill quickly inside Held Bills.",
+            infoExample = "Table 4 · Adding milk",
+            inputTestTag = "hold_bill_label_input",
+            modifier = Modifier.fillMaxWidth()
+        )
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            modifier = Modifier.horizontalScroll(rememberScrollState())
+        ) {
+            presets.forEach { preset ->
+                val selected = label == preset
+                FilterChip(
+                    selected = selected,
+                    onClick = { label = preset },
+                    label = { Text(preset, style = MaterialTheme.typography.labelMedium) },
+                    shape = RoundedCornerShape(NexusRadius.pill),
+                    colors = FilterChipDefaults.filterChipColors(
+                        containerColor = MaterialTheme.colorScheme.surfaceContainer,
+                        selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                        selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer
+                    ),
+                    border = null,
+                    modifier = Modifier.defaultMinSize(minHeight = 48.dp)
+                )
+            }
+        }
+        NexusTextField(
+            value = note,
+            onValueChange = { note = it },
+            label = "Note (optional)",
+            placeholder = "Extra reminder for later...",
+            singleLine = false,
+            minLines = 2,
+            inputTestTag = "hold_bill_note_input",
+            modifier = Modifier.fillMaxWidth()
+        )
+    }
 }
+

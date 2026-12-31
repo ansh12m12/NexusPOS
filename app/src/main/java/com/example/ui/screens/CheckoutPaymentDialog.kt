@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -57,7 +58,10 @@ import com.example.ui.components.FormSectionCard
 import com.example.ui.components.FullPageFormScaffold
 import com.example.ui.components.NexusPrimaryButton
 import com.example.ui.components.NexusTextField
+import com.example.ui.components.SplitMeterBar
 import com.example.ui.components.UnsavedChangesDialog
+import com.example.ui.theme.LocalNexusSemanticColors
+import com.example.ui.theme.NexusRadius
 import com.example.ui.theme.TabularNumberStyle
 
 @Composable
@@ -82,6 +86,7 @@ fun CheckoutPaymentDialog(
     onConfirm: (docType: String, payments: List<PaymentTenderInput>, allowCreditOverride: Boolean, redeemPointsCount: Int, extraNote: String) -> Unit,
     onDismiss: () -> Unit
 ) {
+    val semantics = LocalNexusSemanticColors.current
     val initialCash = remember(grandTotal) { NexusFormatters.formatDecimal2(grandTotal) }
     var docType by remember { mutableStateOf("INVOICE") }
     var redeemPointsText by remember { mutableStateOf("") }
@@ -142,44 +147,54 @@ fun CheckoutPaymentDialog(
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 if (isInvoice) {
                     val statusBg = when {
-                        balanceRemaining > 0.01 -> MaterialTheme.colorScheme.errorContainer
+                        balanceRemaining > 0.01 -> semantics.expenseContainer
                         balanceRemaining < -0.01 -> MaterialTheme.colorScheme.primaryContainer
-                        else -> MaterialTheme.colorScheme.secondaryContainer
+                        else -> semantics.incomeContainer
                     }
                     val statusFg = when {
-                        balanceRemaining > 0.01 -> MaterialTheme.colorScheme.onErrorContainer
+                        balanceRemaining > 0.01 -> semantics.expense
                         balanceRemaining < -0.01 -> MaterialTheme.colorScheme.onPrimaryContainer
-                        else -> MaterialTheme.colorScheme.onSecondaryContainer
+                        else -> semantics.income
                     }
                     Surface(
-                        shape = RoundedCornerShape(12.dp),
+                        shape = RoundedCornerShape(NexusRadius.md),
                         color = statusBg,
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Row(
+                        Column(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(horizontal = 14.dp, vertical = 10.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            Text(
-                                text = stringResource(
-                                    when {
-                                        balanceRemaining > 0.01 -> R.string.checkout_remaining_due
-                                        balanceRemaining < -0.01 -> R.string.checkout_cash_change
-                                        else -> R.string.checkout_exact_matched
-                                    }
-                                ),
-                                style = MaterialTheme.typography.labelLarge,
-                                fontWeight = FontWeight.SemiBold,
-                                color = statusFg
-                            )
-                            Text(
-                                text = fmtMoney(currencySymbol, kotlin.math.abs(balanceRemaining)),
-                                style = MaterialTheme.typography.titleMedium.merge(TabularNumberStyle),
-                                fontWeight = FontWeight.Bold,
-                                color = statusFg
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = stringResource(
+                                        when {
+                                            balanceRemaining > 0.01 -> R.string.checkout_remaining_due
+                                            balanceRemaining < -0.01 -> R.string.checkout_cash_change
+                                            else -> R.string.checkout_exact_matched
+                                        }
+                                    ),
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = statusFg
+                                )
+                                Text(
+                                    text = fmtMoney(currencySymbol, kotlin.math.abs(balanceRemaining)),
+                                    style = MaterialTheme.typography.titleMedium.merge(TabularNumberStyle),
+                                    fontWeight = FontWeight.Bold,
+                                    color = statusFg
+                                )
+                            }
+                            SplitMeterBar(
+                                incomeValue = totalEntered.coerceAtMost(effectiveTotal),
+                                expenseValue = balanceRemaining.coerceAtLeast(0.0),
+                                height = 5.dp
                             )
                         }
                     }
@@ -272,7 +287,8 @@ fun CheckoutPaymentDialog(
                         FilterChip(
                             selected = docType == id,
                             onClick = { docType = id },
-                            label = { Text(label) }
+                            label = { Text(label) },
+                            shape = CircleShape
                         )
                     }
                 }
@@ -389,6 +405,7 @@ fun CheckoutPaymentDialog(
                                     showUpiQr = true
                                 }
                             },
+                            shape = CircleShape,
                             modifier = Modifier.height(48.dp).testTag("quick_tender_${m.lowercase()}")
                         ) { Text("All $m") }
                     }
@@ -404,7 +421,8 @@ fun CheckoutPaymentDialog(
                             amounts.keys.forEach { amounts[it] = "" }
                             amounts["CASH"] = NexusFormatters.formatDecimal2(effectiveTotal)
                         },
-                        label = { Text("Exact Cash") }
+                        label = { Text("Exact Cash") },
+                        shape = CircleShape
                     )
                     suggestedCash.forEach { noteAmt ->
                         FilterChip(
@@ -418,7 +436,8 @@ fun CheckoutPaymentDialog(
                                 Text(
                                     "$currencySymbol${if (noteAmt % 1.0 == 0.0) noteAmt.toLong() else NexusFormatters.formatDecimal0(noteAmt)}"
                                 )
-                            }
+                            },
+                            shape = CircleShape
                         )
                     }
                 }

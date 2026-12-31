@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -41,11 +42,13 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import com.example.core.data.WeightUnitHelper
+import com.example.ui.components.CategoryIconBadge
 import com.example.ui.components.NexusTextField
+import com.example.ui.components.TonalSummaryCard
 import com.example.ui.theme.LocalNexusSemanticColors
 import com.example.ui.theme.MonoTabularStyle
+import com.example.ui.theme.NexusRadius
 import com.example.ui.theme.TabularNumberStyle
-import java.util.Locale
 
 private val quickAmountPresets = listOf(20.0, 50.0, 100.0, 200.0, 500.0)
 
@@ -86,9 +89,9 @@ fun WeightEntryDialog(
 
     Dialog(onDismissRequest = onDismiss) {
         Surface(
-            shape = RoundedCornerShape(24.dp),
+            shape = RoundedCornerShape(NexusRadius.xl),
             color = MaterialTheme.colorScheme.surface,
-            border = BorderStroke(1.dp, semantics.borderSubtle),
+            shadowElevation = 1.dp,
             modifier = Modifier
                 .fillMaxWidth()
                 .testTag("weight_entry_dialog")
@@ -104,18 +107,14 @@ fun WeightEntryDialog(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Surface(
-                        shape = RoundedCornerShape(12.dp),
-                        color = MaterialTheme.colorScheme.primaryContainer,
-                        modifier = Modifier.size(40.dp)
-                    ) {
-                        Icon(
-                            Icons.Rounded.Scale,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                            modifier = Modifier.padding(9.dp)
-                        )
-                    }
+                    CategoryIconBadge(
+                        icon = Icons.Rounded.Scale,
+                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                        containerColor = MaterialTheme.colorScheme.primaryContainer,
+                        size = 40.dp,
+                        iconSize = 21.dp,
+                        cornerRadius = 12.dp
+                    )
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = title,
@@ -135,12 +134,11 @@ fun WeightEntryDialog(
                     }
                 }
 
-                // Live big total readout card
-                Surface(
-                    shape = RoundedCornerShape(16.dp),
-                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
-                    border = BorderStroke(1.dp, semantics.borderSubtle),
-                    modifier = Modifier.fillMaxWidth()
+                // Live big total readout tonal summary card (Monekin style)
+                TonalSummaryCard(
+                    containerColor = MaterialTheme.colorScheme.primaryContainer,
+                    borderColor = semantics.borderSubtle.copy(alpha = 0.65f),
+                    cornerRadius = NexusRadius.lg
                 ) {
                     Row(
                         modifier = Modifier
@@ -153,20 +151,20 @@ fun WeightEntryDialog(
                             Text(
                                 text = "Selected Weight",
                                 style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.78f)
                             )
                             Text(
                                 text = if (resolvedQty > 0.0) WeightUnitHelper.friendlyWeightDisplay(resolvedQty, unit) else "0 $unitShort",
                                 style = MaterialTheme.typography.titleLarge.merge(MonoTabularStyle),
                                 fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onSurface
+                                color = MaterialTheme.colorScheme.onPrimaryContainer
                             )
                         }
                         Column(horizontalAlignment = Alignment.End) {
                             Text(
                                 text = "Line Total",
                                 style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.78f)
                             )
                             Text(
                                 text = fmtMoney(currencySymbol, resolvedTotal),
@@ -184,12 +182,14 @@ fun WeightEntryDialog(
                         selected = !byAmountMode,
                         onClick = { byAmountMode = false },
                         label = { Text("By Weight ($unitShort)") },
+                        shape = CircleShape,
                         modifier = Modifier.testTag("weight_mode_qty_chip")
                     )
                     FilterChip(
                         selected = byAmountMode,
                         onClick = { byAmountMode = true },
                         label = { Text("By Amount ($currencySymbol)") },
+                        shape = CircleShape,
                         modifier = Modifier.testTag("weight_mode_amount_chip")
                     )
                 }
@@ -207,6 +207,7 @@ fun WeightEntryDialog(
                                 selected = active,
                                 onClick = { weightInput = WeightUnitHelper.formatQty(preset.qtyInProductUnit) },
                                 label = { Text(preset.label) },
+                                shape = CircleShape,
                                 modifier = Modifier.testTag("weight_preset_${preset.label.lowercase()}")
                             )
                         }
@@ -234,6 +235,7 @@ fun WeightEntryDialog(
                                 selected = active,
                                 onClick = { amountInput = amt.toInt().toString() },
                                 label = { Text("$currencySymbol${amt.toInt()}") },
+                                shape = CircleShape,
                                 modifier = Modifier.testTag("weight_amount_${amt.toInt()}")
                             )
                         }
@@ -252,8 +254,8 @@ fun WeightEntryDialog(
 
                 if (availableStock <= 0.0 || availableStock - resolvedQty < 0.0) {
                     Surface(
-                        shape = RoundedCornerShape(10.dp),
-                        color = semantics.warning.copy(alpha = 0.14f),
+                        shape = RoundedCornerShape(NexusRadius.md),
+                        color = semantics.warningContainer,
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Row(
@@ -270,7 +272,7 @@ fun WeightEntryDialog(
                             Text(
                                 text = "Stock will go negative — sale is allowed & flagged for Stock reconciliation.",
                                 style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurface
+                                color = semantics.onWarningContainer
                             )
                         }
                     }
@@ -279,7 +281,7 @@ fun WeightEntryDialog(
                 Button(
                     onClick = { if (resolvedQty > 0.0) onAddQty(resolvedQty) },
                     enabled = resolvedQty > 0.0,
-                    shape = RoundedCornerShape(14.dp),
+                    shape = CircleShape,
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(50.dp)

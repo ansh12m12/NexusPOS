@@ -187,4 +187,10 @@ interface HeldBillDao {
 
     @Query("DELETE FROM held_bills WHERE id = :id")
     suspend fun deleteById(id: String)
+
+    @Query("UPDATE held_bills SET label = :label, notes = :notes WHERE id = :id")
+    suspend fun updateMeta(id: String, label: String, notes: String)
+
+    @Query("DELETE FROM held_bills WHERE org_id = :orgId")
+    suspend fun deleteAllForOrg(orgId: String)
 }

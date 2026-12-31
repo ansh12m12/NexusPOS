@@ -5,9 +5,7 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -133,7 +131,6 @@ fun PinLockScreen(
             NexusBrandMark(
                 size = 52.dp,
                 cornerRadius = 15.dp,
-                border = BorderStroke(1.dp, semantics.borderSubtle),
                 shadowElevation = 3.dp,
                 modifier = Modifier.staggeredEntrance(0, reducedMotion)
             )
@@ -168,10 +165,6 @@ fun PinLockScreen(
                         .take(2)
                         .joinToString("") { it.first().uppercaseChar().toString() }
                         .ifBlank { "S" }
-                    val borderColor by animateColorAsState(
-                        if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
-                        label = "staff_border"
-                    )
                     Surface(
                         onClick = {
                             haptic.tapLight()
@@ -179,10 +172,10 @@ fun PinLockScreen(
                             pin = ""
                             onClearError()
                         },
-                        shape = MaterialTheme.shapes.large,
-                        color = if (isSelected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f)
+                        shape = RoundedCornerShape(NexusRadius.lg),
+                        color = if (isSelected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f)
                         else MaterialTheme.colorScheme.surface,
-                        border = BorderStroke(if (isSelected) 1.5.dp else 1.dp, borderColor)
+                        shadowElevation = if (isSelected) 0.dp else 1.dp
                     ) {
                         Column(
                             modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
@@ -232,7 +225,7 @@ fun PinLockScreen(
                         targetValue = when {
                             pinError != null -> MaterialTheme.colorScheme.error
                             filled -> MaterialTheme.colorScheme.primary
-                            else -> MaterialTheme.colorScheme.outline
+                            else -> MaterialTheme.colorScheme.surfaceContainerHighest
                         },
                         label = "pin_dot_color"
                     )
@@ -240,12 +233,7 @@ fun PinLockScreen(
                         modifier = Modifier
                             .size(dotSize)
                             .clip(CircleShape)
-                            .background(if (filled) dotColor else MaterialTheme.colorScheme.surface)
-                            .border(
-                                width = if (filled) 0.dp else 1.5.dp,
-                                color = dotColor,
-                                shape = CircleShape
-                            )
+                            .background(dotColor)
                     )
                 }
             }
@@ -307,8 +295,7 @@ fun PinLockScreen(
                                 shape = CircleShape,
                                 color = if (key == "CLR" || key == "DEL") semantics.inputResting
                                 else semantics.cardElevated,
-                                shadowElevation = if (key == "CLR" || key == "DEL") 0.dp else 1.dp,
-                                border = BorderStroke(1.dp, semantics.borderSubtle),
+                                shadowElevation = if (key == "CLR" || key == "DEL") 0.dp else 2.dp,
                                 modifier = Modifier
                                     .size(72.dp)
                                     .scale(scale)

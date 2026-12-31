@@ -15,9 +15,11 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Forum
+import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.ReceiptLong
 import androidx.compose.material.icons.rounded.Replay
 import androidx.compose.material.icons.rounded.Undo
@@ -26,7 +28,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.InputChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -43,15 +44,53 @@ import androidx.compose.ui.unit.dp
 import com.example.core.database.CashierSalesSummary
 import com.example.core.database.SaleEntity
 import com.example.core.domain.DocStatus
+import com.example.core.util.NexusFormatters
 import com.example.ui.components.AmendedFromHint
+import com.example.ui.components.DateGroupHeader
 import com.example.ui.components.DocStatusBadge
 import com.example.ui.components.FoldingActionCard
+import com.example.ui.components.InsetRowDivider
+import com.example.ui.components.InsetRowItem
+import com.example.ui.components.InsetSectionCard
+import com.example.ui.components.InsetSectionHeader
+import com.example.ui.components.MoneyAmountText
+import com.example.ui.components.MoneyKind
 import com.example.ui.components.MorphingFilterTriggerButton
 import com.example.ui.theme.LocalNexusSemanticColors
 import com.example.ui.theme.TabularNumberStyle
-import com.example.core.util.NexusFormatters
+import java.text.SimpleDateFormat
+import java.util.Calendar
 import java.util.Date
 import java.util.Locale
+
+private fun saleDayKey(cal: Calendar): Int =
+    cal.get(Calendar.YEAR) * 1000 + cal.get(Calendar.DAY_OF_YEAR)
+
+private fun groupSalesByDate(sales: List<SaleEntity>): List<Pair<String, List<SaleEntity>>> {
+    val now = Calendar.getInstance()
+    val todayKey = saleDayKey(now)
+    val yesterdayCal = (now.clone() as Calendar).apply { add(Calendar.DAY_OF_YEAR, -1) }
+    val yesterdayKey = saleDayKey(yesterdayCal)
+    val dateFormat = SimpleDateFormat("EEE, d MMM", Locale.getDefault())
+
+    return sales
+        .groupBy { s ->
+            val cal = Calendar.getInstance().apply { timeInMillis = s.createdAtMs }
+            when (saleDayKey(cal)) {
+                todayKey -> "Today"
+                yesterdayKey -> "Yesterday"
+                else -> dateFormat.format(Date(s.createdAtMs))
+            }
+        }
+        .entries
+        .map { it.key to it.value }
+}
+
+private fun saleMoneyKind(doc: SaleEntity): MoneyKind = when (DocStatus.fromCode(doc.docstatus)) {
+    DocStatus.CANCELLED -> MoneyKind.EXPENSE
+    DocStatus.DRAFT -> MoneyKind.NEUTRAL
+    DocStatus.SUBMITTED -> if (doc.status == "PARTIAL_RETURN") MoneyKind.WARNING else MoneyKind.INCOME
+}
 
 @Composable
 internal fun PosDocFilterStrip(
@@ -85,6 +124,7 @@ internal fun PosDocFilterStrip(
             InputChip(
                 selected = true,
                 onClick = onClearFilter,
+                shape = CircleShape,
                 label = {
                     Text(
                         activePresetName ?: label,
@@ -103,7 +143,7 @@ internal fun PosDocFilterStrip(
         Spacer(Modifier.weight(1f))
         Text(
             text = "$matchingCount of $totalCount",
-            style = MaterialTheme.typography.labelMedium,
+            style = MaterialTheme.typography.labelMedium.merge(TabularNumberStyle),
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
     }
@@ -147,73 +187,103 @@ internal fun OrdersAndQuotesList(
         return
     }
     var expandedDocId by remember { mutableStateOf<String?>(null) }
+    val grouped = remember(docs) { groupSalesByDate(docs) }
+
     LazyColumn(
         modifier = modifier.fillMaxWidth(),
-        contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 96.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        items(docs, key = { it.id }, contentType = { "quote_order_doc" }) { doc ->
-            val docState = DocStatus.fromCode(doc.docstatus)
-            val isExpanded = expandedDocId == doc.id
-            FoldingActionCard(
-                expanded = isExpanded,
-                onToggleExpanded = {
-                    expandedDocId = if (isExpanded) null else doc.id
-                },
-                modifier = Modifier.testTag("quote_fold_card_${doc.invoiceNo}"),
-                headerContent = {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Text("${doc.invoiceNo} · ${doc.docType.replace("_", " ")}", style = MaterialTheme.typography.titleSmall)
-                            Text("${doc.customerName} · ${NexusFormatters.formatDateTimeShort(doc.createdAtMs)}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            AmendedFromHint(doc.amendedFrom)
+        grouped.forEach { (dateLabel, dayDocs) ->
+            val dayTotal = dayDocs
+                .filter { DocStatus.fromCode(it.docstatus) != DocStatus.CANCELLED }
+                .sumOf { it.grandTotal }
+            item(key = "quote_date_$dateLabel", contentType = "date_header") {
+                DateGroupHeader(
+                    dateLabel = dateLabel,
+                    summaryText = "${dayDocs.size} · ${fmtMoney(currencySymbol, dayTotal)}",
+                    summaryKind = MoneyKind.NEUTRAL,
+                    modifier = Modifier.padding(top = 4.dp)
+                )
+            }
+            items(dayDocs, key = { it.id }, contentType = { "quote_order_doc" }) { doc ->
+                val docState = DocStatus.fromCode(doc.docstatus)
+                val isExpanded = expandedDocId == doc.id
+                val kind = saleMoneyKind(doc)
+                FoldingActionCard(
+                    expanded = isExpanded,
+                    onToggleExpanded = {
+                        expandedDocId = if (isExpanded) null else doc.id
+                    },
+                    modifier = Modifier.testTag("quote_fold_card_${doc.invoiceNo}"),
+                    headerContent = {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text(
+                                    "${doc.invoiceNo} · ${doc.docType.replace("_", " ")}",
+                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Text(
+                                    "${doc.customerName} · ${NexusFormatters.formatDateTimeShort(doc.createdAtMs)}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                AmendedFromHint(doc.amendedFrom)
+                            }
+                            Spacer(Modifier.width(8.dp))
+                            Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                MoneyAmountText(
+                                    amount = doc.grandTotal,
+                                    currencySymbol = currencySymbol,
+                                    kind = kind,
+                                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
+                                )
+                                DocStatusBadge(docstatus = doc.docstatus)
+                            }
                         }
-                        Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Text(fmtMoney(currencySymbol, doc.grandTotal), style = MaterialTheme.typography.titleMedium.merge(TabularNumberStyle), fontWeight = FontWeight.Bold)
-                            DocStatusBadge(docstatus = doc.docstatus)
+                    },
+                    expandedContent = {
+                        Row(
+                            modifier = Modifier.horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            TextButton(onClick = { onView(doc) }) { Text("View / PDF") }
+                            if (onOpenTimeline != null) {
+                                TextButton(
+                                    onClick = { onOpenTimeline(doc) },
+                                    modifier = Modifier.testTag("quote_notes_${doc.invoiceNo}")
+                                ) {
+                                    Icon(Icons.Rounded.Forum, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(4.dp))
+                                    Text("Notes")
+                                }
+                            }
+                            if (doc.docType == "SALES_ORDER" && doc.status == "OPEN" && docState != DocStatus.CANCELLED) {
+                                TextButton(onClick = { onMarkDelivered(doc) }) { Text("Mark Delivered") }
+                            }
+                            if (doc.status != "CONVERTED" && docState != DocStatus.CANCELLED) {
+                                Button(onClick = { onConvert(doc) }, shape = CircleShape) { Text("Convert to Invoice") }
+                            }
+                            if (canCancel && docState == DocStatus.SUBMITTED && doc.status != "CONVERTED") {
+                                TextButton(onClick = { onCancelDoc(doc) }) {
+                                    Text("Cancel", color = MaterialTheme.colorScheme.error)
+                                }
+                            }
+                            if (docState == DocStatus.CANCELLED) {
+                                OutlinedButton(onClick = { onAmendDoc(doc) }, shape = CircleShape) {
+                                    Text("Amend")
+                                }
+                            }
                         }
                     }
-                },
-                expandedContent = {
-                    Row(
-                        modifier = Modifier.horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        TextButton(onClick = { onView(doc) }) { Text("View / PDF") }
-                        if (onOpenTimeline != null) {
-                            TextButton(
-                                onClick = { onOpenTimeline(doc) },
-                                modifier = Modifier.testTag("quote_notes_${doc.invoiceNo}")
-                            ) {
-                                Icon(Icons.Rounded.Forum, contentDescription = null, modifier = Modifier.size(16.dp))
-                                Spacer(Modifier.width(4.dp))
-                                Text("Notes")
-                            }
-                        }
-                        if (doc.docType == "SALES_ORDER" && doc.status == "OPEN" && docState != DocStatus.CANCELLED) {
-                            TextButton(onClick = { onMarkDelivered(doc) }) { Text("Mark Delivered") }
-                        }
-                        if (doc.status != "CONVERTED" && docState != DocStatus.CANCELLED) {
-                            Button(onClick = { onConvert(doc) }) { Text("Convert to Invoice") }
-                        }
-                        if (canCancel && docState == DocStatus.SUBMITTED && doc.status != "CONVERTED") {
-                            TextButton(onClick = { onCancelDoc(doc) }) {
-                                Text("Cancel", color = MaterialTheme.colorScheme.error)
-                            }
-                        }
-                        if (docState == DocStatus.CANCELLED) {
-                            OutlinedButton(onClick = { onAmendDoc(doc) }) {
-                                Text("Amend")
-                            }
-                        }
-                    }
-                }
-            )
+                )
+            }
         }
     }
 }
@@ -233,25 +303,38 @@ internal fun InvoicesHistoryList(
     onResetFilter: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
+    val semantics = LocalNexusSemanticColors.current
     var expandedInvId by remember { mutableStateOf<String?>(null) }
+    val grouped = remember(invoices) { groupSalesByDate(invoices) }
+
     LazyColumn(
         modifier = modifier.fillMaxWidth(),
-        contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 96.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         if (cashierSummaries.isNotEmpty()) {
-            item(key = "cashier_summary_header") {
-                Surface(
-                    shape = MaterialTheme.shapes.medium,
-                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text("Today by Cashier", style = MaterialTheme.typography.titleSmall)
-                        cashierSummaries.forEach { cs ->
-                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                Text("${cs.cashierName} (${cs.billCount} bills)", style = MaterialTheme.typography.bodySmall)
-                                Text(fmtMoney(currencySymbol, cs.totalSales), style = MaterialTheme.typography.bodySmall.merge(TabularNumberStyle), fontWeight = FontWeight.SemiBold)
+            item(key = "cashier_summary_header", contentType = "cashier_summary") {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    InsetSectionHeader("Today by Cashier")
+                    InsetSectionCard {
+                        cashierSummaries.forEachIndexed { idx, cs ->
+                            InsetRowItem(
+                                title = cs.cashierName,
+                                subtitle = if (cs.billCount == 1) "1 bill" else "${cs.billCount} bills",
+                                leadingIcon = Icons.Rounded.Person,
+                                leadingTint = semantics.income,
+                                leadingContainer = semantics.incomeContainer,
+                                trailingContent = {
+                                    MoneyAmountText(
+                                        amount = cs.totalSales,
+                                        currencySymbol = currencySymbol,
+                                        kind = MoneyKind.INCOME,
+                                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)
+                                    )
+                                }
+                            )
+                            if (idx < cashierSummaries.lastIndex) {
+                                InsetRowDivider(startIndent = 58.dp)
                             }
                         }
                     }
@@ -282,87 +365,119 @@ internal fun InvoicesHistoryList(
                 }
             }
         } else {
-            items(invoices, key = { it.id }, contentType = { "invoice_row" }) { inv ->
-                val docState = DocStatus.fromCode(inv.docstatus)
-                val isExpanded = expandedInvId == inv.id
-                FoldingActionCard(
-                    expanded = isExpanded,
-                    onToggleExpanded = {
-                        expandedInvId = if (isExpanded) null else inv.id
-                    },
-                    modifier = Modifier.testTag("invoice_fold_card_${inv.invoiceNo}"),
-                    headerContent = {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                Text(inv.invoiceNo, style = MaterialTheme.typography.titleSmall)
-                                Text("${inv.customerName} · ${inv.cashierName} · ${NexusFormatters.formatDateTimeShort(inv.createdAtMs)}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                Text(inv.paymentSummary, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                if (inv.appliedPricingRuleSummary.isNotBlank()) {
-                                    Text(
-                                        "Promo: ${inv.appliedPricingRuleSummary}",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = LocalNexusSemanticColors.current.success,
-                                        fontWeight = FontWeight.Medium
-                                    )
-                                }
-                                AmendedFromHint(inv.amendedFrom)
-                            }
-                            Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                Text(fmtMoney(currencySymbol, inv.grandTotal), style = MaterialTheme.typography.titleMedium.merge(TabularNumberStyle), fontWeight = FontWeight.Bold)
-                                DocStatusBadge(docstatus = inv.docstatus)
-                            }
-                        }
-                    },
-                    expandedContent = {
-                        Row(
-                            modifier = Modifier.horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            TextButton(onClick = { onViewReceipt(inv) }) {
-                                Icon(Icons.Rounded.ReceiptLong, contentDescription = null, modifier = Modifier.size(16.dp))
-                                Spacer(Modifier.width(4.dp))
-                                Text("Receipt")
-                            }
-                            TextButton(
-                                onClick = { onRepeatInvoice(inv) },
-                                modifier = Modifier.testTag("invoice_repeat_${inv.invoiceNo}")
+            grouped.forEach { (dateLabel, dayInvoices) ->
+                val dayIncome = dayInvoices
+                    .filter { DocStatus.fromCode(it.docstatus) != DocStatus.CANCELLED }
+                    .sumOf { it.grandTotal }
+                item(key = "inv_date_$dateLabel", contentType = "date_header") {
+                    DateGroupHeader(
+                        dateLabel = dateLabel,
+                        summaryText = "${dayInvoices.size} · ${fmtMoney(currencySymbol, dayIncome)}",
+                        summaryKind = MoneyKind.INCOME,
+                        modifier = Modifier.padding(top = 4.dp)
+                    )
+                }
+                items(dayInvoices, key = { it.id }, contentType = { "invoice_row" }) { inv ->
+                    val docState = DocStatus.fromCode(inv.docstatus)
+                    val isExpanded = expandedInvId == inv.id
+                    val kind = saleMoneyKind(inv)
+                    FoldingActionCard(
+                        expanded = isExpanded,
+                        onToggleExpanded = {
+                            expandedInvId = if (isExpanded) null else inv.id
+                        },
+                        modifier = Modifier.testTag("invoice_fold_card_${inv.invoiceNo}"),
+                        headerContent = {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Icon(Icons.Rounded.Replay, contentDescription = null, modifier = Modifier.size(16.dp))
-                                Spacer(Modifier.width(4.dp))
-                                Text("Repeat")
+                                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    Text(
+                                        inv.invoiceNo,
+                                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                    Text(
+                                        "${inv.customerName} · ${inv.cashierName} · ${NexusFormatters.formatDateTimeShort(inv.createdAtMs)}",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    Text(
+                                        inv.paymentSummary,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    if (inv.appliedPricingRuleSummary.isNotBlank()) {
+                                        Text(
+                                            "Promo: ${inv.appliedPricingRuleSummary}",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = semantics.income,
+                                            fontWeight = FontWeight.Medium
+                                        )
+                                    }
+                                    AmendedFromHint(inv.amendedFrom)
+                                }
+                                Spacer(Modifier.width(8.dp))
+                                Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    MoneyAmountText(
+                                        amount = inv.grandTotal,
+                                        currencySymbol = currencySymbol,
+                                        kind = kind,
+                                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
+                                    )
+                                    DocStatusBadge(docstatus = inv.docstatus)
+                                }
                             }
-                            if (onOpenTimeline != null) {
+                        },
+                        expandedContent = {
+                            Row(
+                                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                TextButton(onClick = { onViewReceipt(inv) }) {
+                                    Icon(Icons.Rounded.ReceiptLong, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(4.dp))
+                                    Text("Receipt")
+                                }
                                 TextButton(
-                                    onClick = { onOpenTimeline(inv) },
-                                    modifier = Modifier.testTag("invoice_notes_${inv.invoiceNo}")
+                                    onClick = { onRepeatInvoice(inv) },
+                                    modifier = Modifier.testTag("invoice_repeat_${inv.invoiceNo}")
                                 ) {
-                                    Icon(Icons.Rounded.Forum, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Icon(Icons.Rounded.Replay, contentDescription = null, modifier = Modifier.size(16.dp))
                                     Spacer(Modifier.width(4.dp))
-                                    Text("Notes")
+                                    Text("Repeat")
                                 }
-                            }
-                            if (canReturn && docState == DocStatus.SUBMITTED && (inv.status == "COMPLETED" || inv.status == "PARTIAL_RETURN")) {
-                                TextButton(onClick = { onOpenReturn(inv) }) {
-                                    Icon(Icons.Rounded.Undo, contentDescription = null, tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(16.dp))
-                                    Spacer(Modifier.width(4.dp))
-                                    Text("Return", color = MaterialTheme.colorScheme.error)
+                                if (onOpenTimeline != null) {
+                                    TextButton(
+                                        onClick = { onOpenTimeline(inv) },
+                                        modifier = Modifier.testTag("invoice_notes_${inv.invoiceNo}")
+                                    ) {
+                                        Icon(Icons.Rounded.Forum, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        Spacer(Modifier.width(4.dp))
+                                        Text("Notes")
+                                    }
                                 }
-                                TextButton(onClick = { onCancelDoc(inv) }) {
-                                    Text("Cancel", color = MaterialTheme.colorScheme.error)
+                                if (canReturn && docState == DocStatus.SUBMITTED && (inv.status == "COMPLETED" || inv.status == "PARTIAL_RETURN")) {
+                                    TextButton(onClick = { onOpenReturn(inv) }) {
+                                        Icon(Icons.Rounded.Undo, contentDescription = null, tint = semantics.expense, modifier = Modifier.size(16.dp))
+                                        Spacer(Modifier.width(4.dp))
+                                        Text("Return", color = semantics.expense)
+                                    }
+                                    TextButton(onClick = { onCancelDoc(inv) }) {
+                                        Text("Cancel", color = semantics.expense)
+                                    }
                                 }
-                            }
-                            if (docState == DocStatus.CANCELLED) {
-                                OutlinedButton(onClick = { onAmendDoc(inv) }) {
-                                    Text("Amend")
+                                if (docState == DocStatus.CANCELLED) {
+                                    OutlinedButton(onClick = { onAmendDoc(inv) }, shape = CircleShape) {
+                                        Text("Amend")
+                                    }
                                 }
                             }
                         }
-                    }
-                )
+                    )
+                }
             }
         }
     }

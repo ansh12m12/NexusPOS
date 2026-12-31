@@ -1,7 +1,6 @@
 package com.example.ui.screens
 
 import androidx.compose.animation.animateContentSize
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -40,11 +39,9 @@ import androidx.compose.material.icons.rounded.People
 import androidx.compose.material.icons.rounded.PointOfSale
 import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.Restaurant
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -62,8 +59,12 @@ import androidx.compose.ui.unit.sp
 import com.example.core.config.DockFunctionId
 import com.example.core.config.FeatureFlags
 import com.example.ui.components.FormSectionCard
+import com.example.ui.components.InsetRowDivider
+import com.example.ui.components.InsetSectionCard
+import com.example.ui.components.InsetSectionHeader
 import com.example.ui.theme.LocalNexusSemanticColors
 import com.example.ui.theme.MonoTabularStyle
+import com.example.ui.theme.NexusRadius
 
 internal fun DockFunctionId.selectedIcon(): ImageVector = when (this) {
     DockFunctionId.HOME -> Icons.Rounded.Dashboard
@@ -120,7 +121,6 @@ fun DockCustomizationCard(
             Surface(
                 color = semantics.dockBackground,
                 shape = RoundedCornerShape(26.dp),
-                border = BorderStroke(1.dp, semantics.borderSubtle),
                 shadowElevation = 4.dp,
                 modifier = Modifier
                     .fillMaxWidth()
@@ -140,7 +140,6 @@ fun DockCustomizationCard(
                             color = if (isFirst) semantics.dockActivePill else Color.Transparent,
                             shape = RoundedCornerShape(20.dp),
                             shadowElevation = if (isFirst) 2.dp else 0.dp,
-                            border = if (isFirst) BorderStroke(0.75.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)) else null,
                             modifier = Modifier
                                 .height(42.dp)
                                 .weight(if (isFirst) 1.5f else 1f)
@@ -221,22 +220,12 @@ fun DockCustomizationCard(
         }
 
         // Ordered Pinned List
-        Surface(
-            shape = MaterialTheme.shapes.large,
-            color = MaterialTheme.colorScheme.surface,
-            border = BorderStroke(1.dp, semantics.borderSubtle),
-            modifier = Modifier.fillMaxWidth()
-        ) {
+        InsetSectionHeader(title = "Pinned Order (Left → Right)")
+        InsetSectionCard {
             Column(
-                modifier = Modifier.padding(14.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
-                Text(
-                    text = "PINNED ORDER (LEFT → RIGHT)",
-                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp)
-                )
                 sanitizedIds.forEachIndexed { index, rawId ->
                     val fn = DockFunctionId.fromId(rawId) ?: return@forEachIndexed
                     val availableNow = fn.isAvailableFor(featureFlags)
@@ -252,29 +241,19 @@ fun DockCustomizationCard(
                         onRemove = { onUpdateDockItems(DockFunctionId.unpin(sanitizedIds, fn.id)) }
                     )
                     if (index < sanitizedIds.lastIndex) {
-                        HorizontalDivider(color = semantics.borderSubtle.copy(alpha = 0.65f))
+                        InsetRowDivider(startIndent = 38.dp, endIndent = 4.dp)
                     }
                 }
             }
         }
 
         // Available unpinned major functions
-        Surface(
-            shape = MaterialTheme.shapes.large,
-            color = MaterialTheme.colorScheme.surface,
-            border = BorderStroke(1.dp, semantics.borderSubtle),
-            modifier = Modifier.fillMaxWidth()
-        ) {
+        InsetSectionHeader(title = "Available to Pin")
+        InsetSectionCard {
             Column(
                 modifier = Modifier.padding(14.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Text(
-                    text = "AVAILABLE TO PIN",
-                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = 4.dp)
-                )
                 if (!canAddMore && availableFunctions.isNotEmpty()) {
                     Text(
                         text = "All ${DockFunctionId.MAX_PINNED} slots are full. Unpin an item above to add another function here.",
@@ -326,20 +305,39 @@ fun DockCustomizationCard(
                                     overflow = TextOverflow.Ellipsis
                                 )
                             }
-                            OutlinedButton(
-                                onClick = { onUpdateDockItems(DockFunctionId.pin(sanitizedIds, fn.id)) },
+                            Surface(
+                                onClick = {
+                                    if (canAddMore) onUpdateDockItems(DockFunctionId.pin(sanitizedIds, fn.id))
+                                },
                                 enabled = canAddMore,
+                                shape = RoundedCornerShape(NexusRadius.md),
+                                color = if (canAddMore) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f)
+                                else MaterialTheme.colorScheme.surfaceContainerHigh,
                                 modifier = Modifier
                                     .heightIn(min = 48.dp)
                                     .testTag("dock_pin_${fn.id}")
                             ) {
-                                Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(16.dp))
-                                Spacer(Modifier.width(4.dp))
-                                Text("Pin")
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 14.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Icon(
+                                        Icons.Rounded.Add,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(16.dp),
+                                        tint = if (canAddMore) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
+                                    )
+                                    Spacer(Modifier.width(4.dp))
+                                    Text(
+                                        "Pin",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = if (canAddMore) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
+                                    )
+                                }
                             }
                         }
                         if (idx < availableFunctions.lastIndex) {
-                            HorizontalDivider(color = semantics.borderSubtle.copy(alpha = 0.65f))
+                            InsetRowDivider(startIndent = 52.dp, endIndent = 4.dp)
                         }
                     }
                 }

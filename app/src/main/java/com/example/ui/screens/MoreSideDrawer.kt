@@ -3,7 +3,6 @@ package com.example.ui.screens
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -15,7 +14,6 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -23,7 +21,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -33,6 +30,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Assessment
 import androidx.compose.material.icons.rounded.CardGiftcard
 import androidx.compose.material.icons.rounded.Dashboard
@@ -42,7 +40,6 @@ import androidx.compose.material.icons.rounded.LocalShipping
 import androidx.compose.material.icons.rounded.PointOfSale
 import androidx.compose.material.icons.rounded.Restaurant
 import androidx.compose.material.icons.rounded.Settings
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -52,26 +49,29 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.example.core.config.DockFunctionId
 import com.example.core.config.FeatureFlags
+import com.example.ui.components.CategoryIconBadge
+import com.example.ui.components.InsetRowDivider
 import com.example.ui.components.rememberReducedMotion
 import com.example.ui.theme.LocalNexusSemanticColors
+import com.example.ui.theme.NexusElevation
+import com.example.ui.theme.NexusRadius
 
 /**
- * Compact floating menu triggered by the "More" tab, styled with a crisp left-edge
- * active indicator bar.
+ * Floating "More" navigation menu blending ezBookkeeping's hairline inset list
+ * structure with Monekin's soft-tinted rounded category icon badges.
  *
  * Dynamically shows EVERY enabled major function from [DockFunctionId] that is NOT
- * currently pinned in the bottom dock (Home, POS, Stock, Khata, Suppliers, Restaurant,
- * Reports, Loyalty), and always keeps Settings at the bottom.
+ * currently pinned in the bottom dock, keeping Settings anchored at the bottom.
  */
 @Composable
 fun MoreSideDrawerOverlay(
@@ -103,11 +103,10 @@ fun MoreSideDrawerOverlay(
     }
 
     Box(modifier = Modifier.fillMaxSize()) {
-        // Subtle scrim so outside taps dismiss smoothly
         AnimatedVisibility(
             visible = visible,
-            enter = fadeIn(tween(if (reducedMotion) 60 else 150)),
-            exit = fadeOut(tween(if (reducedMotion) 50 else 120))
+            enter = fadeIn(tween(if (reducedMotion) 60 else 140)),
+            exit = fadeOut(tween(if (reducedMotion) 50 else 110))
         ) {
             Box(
                 modifier = Modifier
@@ -141,10 +140,10 @@ fun MoreSideDrawerOverlay(
             enter = if (reducedMotion) {
                 fadeIn(tween(80))
             } else {
-                fadeIn(tween(150)) +
-                    slideInVertically(tween(180)) { it / 4 } +
+                fadeIn(tween(140)) +
+                    slideInVertically(tween(170)) { it / 4 } +
                     scaleIn(
-                        animationSpec = tween(180),
+                        animationSpec = tween(170),
                         initialScale = 0.94f,
                         transformOrigin = if (useRailAnchor) TransformOrigin(0f, 1f) else TransformOrigin(1f, 1f)
                     )
@@ -152,22 +151,21 @@ fun MoreSideDrawerOverlay(
             exit = if (reducedMotion) {
                 fadeOut(tween(60))
             } else {
-                fadeOut(tween(120)) +
-                    slideOutVertically(tween(140)) { it / 5 } +
+                fadeOut(tween(110)) +
+                    slideOutVertically(tween(130)) { it / 5 } +
                     scaleOut(
-                        animationSpec = tween(130),
+                        animationSpec = tween(120),
                         targetScale = 0.95f,
                         transformOrigin = if (useRailAnchor) TransformOrigin(0f, 1f) else TransformOrigin(1f, 1f)
                     )
             }
         ) {
             Surface(
-                shape = RoundedCornerShape(12.dp),
-                color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                border = BorderStroke(1.dp, semantics.borderSubtle),
-                shadowElevation = 12.dp,
+                shape = RoundedCornerShape(NexusRadius.xl),
+                color = MaterialTheme.colorScheme.surface,
+                shadowElevation = 14.dp,
                 modifier = Modifier
-                    .width(228.dp)
+                    .width(248.dp)
                     .testTag("more_side_drawer")
             ) {
                 Column(
@@ -175,78 +173,115 @@ fun MoreSideDrawerOverlay(
                         .fillMaxWidth()
                         .heightIn(max = 540.dp)
                         .verticalScroll(rememberScrollState())
-                        .padding(vertical = 8.dp, horizontal = 8.dp),
-                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                        .padding(vertical = 8.dp)
                 ) {
-                    unpinnedFeatures.forEach { fn ->
-                        val (icon, isActive, tag, action) = when (fn) {
+                    Text(
+                        text = "MORE MODULES",
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontWeight = FontWeight.SemiBold,
+                            letterSpacing = 0.7.sp
+                        ),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)
+                    )
+
+                    val modTint = MaterialTheme.colorScheme.primary
+                    val modContainer = MaterialTheme.colorScheme.primaryContainer
+                    unpinnedFeatures.forEachIndexed { idx, fn ->
+                        val entry = when (fn) {
                             DockFunctionId.HOME -> DrawerEntry(
-                                Icons.Rounded.Dashboard,
-                                activeItemKey == "HOME",
-                                "drawer_home_item",
-                                onOpenHome
+                                icon = Icons.Rounded.Dashboard,
+                                isActive = activeItemKey == "HOME",
+                                tint = modTint,
+                                container = modContainer,
+                                testTag = "drawer_home_item",
+                                onClick = onOpenHome
                             )
                             DockFunctionId.POS -> DrawerEntry(
-                                Icons.Rounded.PointOfSale,
-                                activeItemKey == "POS",
-                                "drawer_pos_item",
-                                onOpenPos
+                                icon = Icons.Rounded.PointOfSale,
+                                isActive = activeItemKey == "POS",
+                                tint = modTint,
+                                container = modContainer,
+                                testTag = "drawer_pos_item",
+                                onClick = onOpenPos
                             )
                             DockFunctionId.STOCK -> DrawerEntry(
-                                Icons.Rounded.Inventory2,
-                                activeItemKey == "STOCK",
-                                "drawer_stock_item",
-                                onOpenStock
+                                icon = Icons.Rounded.Inventory2,
+                                isActive = activeItemKey == "STOCK",
+                                tint = modTint,
+                                container = modContainer,
+                                testTag = "drawer_stock_item",
+                                onClick = onOpenStock
                             )
                             DockFunctionId.CUSTOMERS -> DrawerEntry(
-                                Icons.Rounded.Groups,
-                                activeItemKey == "CUSTOMERS",
-                                "drawer_customers_item",
-                                onOpenCustomers
+                                icon = Icons.Rounded.Groups,
+                                isActive = activeItemKey == "CUSTOMERS",
+                                tint = modTint,
+                                container = modContainer,
+                                testTag = "drawer_customers_item",
+                                onClick = onOpenCustomers
                             )
                             DockFunctionId.SUPPLIERS -> DrawerEntry(
-                                Icons.Rounded.LocalShipping,
-                                activeItemKey == "SUPPLIERS",
-                                "drawer_suppliers_item",
-                                onOpenSuppliers
+                                icon = Icons.Rounded.LocalShipping,
+                                isActive = activeItemKey == "SUPPLIERS",
+                                tint = modTint,
+                                container = modContainer,
+                                testTag = "drawer_suppliers_item",
+                                onClick = onOpenSuppliers
                             )
                             DockFunctionId.RESTAURANT -> DrawerEntry(
-                                Icons.Rounded.Restaurant,
-                                activeItemKey == "RESTAURANT",
-                                "drawer_restaurant_item",
-                                onOpenRestaurant
+                                icon = Icons.Rounded.Restaurant,
+                                isActive = activeItemKey == "RESTAURANT",
+                                tint = modTint,
+                                container = modContainer,
+                                testTag = "drawer_restaurant_item",
+                                onClick = onOpenRestaurant
                             )
                             DockFunctionId.REPORTS -> DrawerEntry(
-                                Icons.Rounded.Assessment,
-                                activeItemKey == "FINANCE",
-                                "drawer_finance_item",
-                                onOpenReports
+                                icon = Icons.Rounded.Assessment,
+                                isActive = activeItemKey == "FINANCE",
+                                tint = modTint,
+                                container = modContainer,
+                                testTag = "drawer_finance_item",
+                                onClick = onOpenReports
                             )
                             DockFunctionId.LOYALTY -> DrawerEntry(
-                                Icons.Rounded.CardGiftcard,
-                                activeItemKey == "LOYALTY",
-                                "drawer_loyalty_item",
-                                onOpenLoyalty
+                                icon = Icons.Rounded.CardGiftcard,
+                                isActive = activeItemKey == "LOYALTY",
+                                tint = modTint,
+                                container = modContainer,
+                                testTag = "drawer_loyalty_item",
+                                onClick = onOpenLoyalty
                             )
                         }
-                        ReferenceMenuRow(
-                            icon = icon,
+                        InsetMenuRow(
+                            icon = entry.icon,
                             label = fn.title,
-                            isActive = isActive,
-                            onClick = { onDismiss(); action() },
-                            testTag = tag
+                            isActive = entry.isActive,
+                            iconTint = entry.tint,
+                            iconContainer = entry.container,
+                            onClick = { onDismiss(); entry.onClick() },
+                            testTag = entry.testTag
                         )
+                        if (idx < unpinnedFeatures.lastIndex) {
+                            InsetRowDivider(startIndent = 58.dp, endIndent = 14.dp)
+                        }
                     }
+
                     if (unpinnedFeatures.isNotEmpty()) {
-                        HorizontalDivider(
-                            color = semantics.borderSubtle.copy(alpha = 0.7f),
-                            modifier = Modifier.padding(vertical = 4.dp, horizontal = 6.dp)
+                        InsetRowDivider(
+                            startIndent = 14.dp,
+                            endIndent = 14.dp,
+                            modifier = Modifier.padding(vertical = 4.dp)
                         )
                     }
-                    ReferenceMenuRow(
+
+                    InsetMenuRow(
                         icon = Icons.Rounded.Settings,
                         label = "Settings",
                         isActive = activeItemKey == "SETTINGS",
+                        iconTint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        iconContainer = semantics.tonalSurface,
                         onClick = { onDismiss(); onOpenSettings() },
                         testTag = "drawer_settings_item"
                     )
@@ -259,88 +294,77 @@ fun MoreSideDrawerOverlay(
 private data class DrawerEntry(
     val icon: ImageVector,
     val isActive: Boolean,
+    val tint: Color,
+    val container: Color,
     val testTag: String,
     val onClick: () -> Unit
 )
 
 @Composable
-private fun ReferenceMenuRow(
+private fun InsetMenuRow(
     icon: ImageVector,
     label: String,
     isActive: Boolean,
+    iconTint: Color,
+    iconContainer: Color,
     onClick: () -> Unit,
     testTag: String
 ) {
-    val interactionSource = remember { MutableInteractionSource() }
-    val pressed by interactionSource.collectIsPressedAsState()
-    val highlighted = isActive || pressed
-
     val rowBg by animateColorAsState(
-        targetValue = when {
-            isActive -> MaterialTheme.colorScheme.surfaceVariant
-            pressed -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.72f)
-            else -> MaterialTheme.colorScheme.surfaceContainerHigh
+        targetValue = if (isActive) {
+            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.52f)
+        } else {
+            Color.Transparent
         },
         animationSpec = tween(120),
-        label = "menu_row_bg"
+        label = "drawer_row_bg"
     )
-    val iconColor by animateColorAsState(
-        targetValue = if (highlighted) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-        animationSpec = tween(120),
-        label = "menu_row_icon"
-    )
-    val textColor by animateColorAsState(
-        targetValue = if (highlighted) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.9f),
-        animationSpec = tween(120),
-        label = "menu_row_text"
-    )
-    val indicatorAlpha by animateFloatAsState(
-        targetValue = if (highlighted) 1f else 0f,
-        animationSpec = tween(140),
-        label = "menu_row_indicator"
-    )
+    val badgeTint = if (isActive) MaterialTheme.colorScheme.primary else iconTint
+    val badgeBg = if (isActive) MaterialTheme.colorScheme.primaryContainer else iconContainer
 
-    Row(
+    Surface(
+        onClick = onClick,
+        color = rowBg,
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = 48.dp)
-            .clip(RoundedCornerShape(8.dp))
-            .background(rowBg)
-            .clickable(
-                interactionSource = interactionSource,
-                indication = null,
-                onClick = onClick
-            )
-            .padding(end = 12.dp)
-            .testTag(testTag),
-        verticalAlignment = Alignment.CenterVertically
+            .testTag(testTag)
     ) {
-        // Signature vertical left-edge active indicator bar
-        Box(
+        Row(
             modifier = Modifier
-                .padding(start = 2.dp, end = 10.dp)
-                .width(4.dp)
-                .height(26.dp)
-                .alpha(indicatorAlpha)
-                .clip(RoundedCornerShape(5.dp))
-                .background(MaterialTheme.colorScheme.primary)
-        )
-        Icon(
-            imageVector = icon,
-            contentDescription = null,
-            tint = iconColor,
-            modifier = Modifier.size(19.dp)
-        )
-        Spacer(Modifier.width(10.dp))
-        Text(
-            text = label,
-            style = MaterialTheme.typography.bodyMedium.copy(
-                fontWeight = if (isActive) FontWeight.SemiBold else FontWeight.Medium
-            ),
-            color = textColor,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f)
-        )
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 7.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            CategoryIconBadge(
+                icon = icon,
+                tint = badgeTint,
+                containerColor = badgeBg,
+                size = 32.dp,
+                iconSize = 18.dp,
+                cornerRadius = 9.dp
+            )
+            Spacer(Modifier.width(12.dp))
+            Text(
+                text = label,
+                style = MaterialTheme.typography.bodyMedium.copy(
+                    fontWeight = if (isActive) FontWeight.SemiBold else FontWeight.Medium
+                ),
+                color = if (isActive) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
+            )
+            Icon(
+                imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                contentDescription = null,
+                tint = if (isActive) {
+                    MaterialTheme.colorScheme.primary
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f)
+                },
+                modifier = Modifier.size(16.dp)
+            )
+        }
     }
 }

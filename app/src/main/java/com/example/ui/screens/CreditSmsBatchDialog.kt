@@ -1,12 +1,16 @@
 package com.example.ui.screens
 
-import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -40,7 +44,10 @@ import androidx.compose.ui.unit.dp
 import com.example.core.config.AutomationSettings
 import com.example.core.config.CreditSmsPreset
 import com.example.core.database.CustomerEntity
+import com.example.ui.components.CapsuleFilterChip
+import com.example.ui.components.InsetRowDivider
 import com.example.ui.theme.LocalNexusSemanticColors
+import com.example.ui.theme.NexusRadius
 
 private enum class BatchSmsScope(val label: String) {
     ALL("All"),
@@ -119,34 +126,40 @@ fun CreditSmsBatchDialog(
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
+                val bannerAccent = if (settings.autoCreditSmsEnabled) semantics.income else semantics.warning
                 Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = if (settings.autoCreditSmsEnabled) {
-                        semantics.success.copy(alpha = 0.12f)
-                    } else {
-                        MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.65f)
-                    },
+                    shape = RoundedCornerShape(NexusRadius.md),
+                    color = if (settings.autoCreditSmsEnabled) semantics.incomeContainer else semantics.warningContainer,
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Column(
-                        modifier = Modifier.padding(10.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        Text(
-                            text = if (settings.autoCreditSmsEnabled) {
-                                "Store Auto-SMS is ON · $enabledCount/${allCustomers.size} customers enabled"
-                            } else {
-                                "Store Auto-SMS is currently OFF · $enabledCount/${allCustomers.size} opted in"
-                            },
-                            style = MaterialTheme.typography.labelLarge,
-                            fontWeight = FontWeight.SemiBold
+                    Row(modifier = Modifier.height(IntrinsicSize.Min)) {
+                        Box(
+                            modifier = Modifier
+                                .width(4.dp)
+                                .fillMaxHeight()
+                                .background(bannerAccent)
                         )
-                        if (!settings.autoCreditSmsEnabled) {
-                            TextButton(
-                                onClick = onOpenSettings,
-                                modifier = Modifier.testTag("batch_sms_open_settings_button")
-                            ) {
-                                Text("Enable in Settings")
+                        Column(
+                            modifier = Modifier.padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Text(
+                                text = if (settings.autoCreditSmsEnabled) {
+                                    "● Store Auto-SMS is ON · $enabledCount/${allCustomers.size} customers enabled"
+                                } else {
+                                    "● Store Auto-SMS is OFF · $enabledCount/${allCustomers.size} opted in"
+                                },
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            if (!settings.autoCreditSmsEnabled) {
+                                TextButton(
+                                    onClick = onOpenSettings,
+                                    modifier = Modifier.testTag("batch_sms_open_settings_button")
+                                ) {
+                                    Text("Enable in Settings")
+                                }
                             }
                         }
                     }
@@ -185,12 +198,12 @@ fun CreditSmsBatchDialog(
                     }
                 }
 
-                HorizontalDivider(color = semantics.borderSubtle)
+                InsetRowDivider(startIndent = 0.dp, endIndent = 0.dp)
 
                 Text("1. Apply to customers", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
                 Row(
                     modifier = Modifier.horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     BatchSmsScope.entries.forEach { option ->
                         val count = when (option) {
@@ -198,22 +211,25 @@ fun CreditSmsBatchDialog(
                             BatchSmsScope.WITH_DUE -> allCustomers.count { (balances[it.id] ?: 0.0) > 0.01 }
                             BatchSmsScope.FILTERED -> filteredCustomers.size
                         }
-                        FilterChip(
+                        CapsuleFilterChip(
+                            label = "${option.label} ($count)",
                             selected = scope == option,
                             onClick = { scope = option },
-                            label = { Text("${option.label} ($count)") },
                             modifier = Modifier.testTag("batch_sms_scope_${option.name.lowercase()}")
                         )
                     }
                 }
 
                 Text("2. Auto-SMS toggle", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
                     BatchSmsToggleAction.entries.forEach { action ->
-                        FilterChip(
+                        CapsuleFilterChip(
+                            label = action.label,
                             selected = toggleAction == action,
                             onClick = { toggleAction = action },
-                            label = { Text(action.label) },
                             modifier = Modifier.testTag("batch_sms_toggle_${action.name.lowercase()}")
                         )
                     }
@@ -222,23 +238,23 @@ fun CreditSmsBatchDialog(
                 Text("3. SMS Template Preset", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
                 Row(
                     modifier = Modifier.horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    FilterChip(
+                    CapsuleFilterChip(
+                        label = "Keep Current",
                         selected = chosenPresetId == null,
-                        onClick = { chosenPresetId = null },
-                        label = { Text("Keep Current") }
+                        onClick = { chosenPresetId = null }
                     )
-                    FilterChip(
+                    CapsuleFilterChip(
+                        label = "Store Default",
                         selected = chosenPresetId == "",
-                        onClick = { chosenPresetId = "" },
-                        label = { Text("Store Default") }
+                        onClick = { chosenPresetId = "" }
                     )
                     settings.allCreditSmsPresetOptions().forEach { preset ->
-                        FilterChip(
+                        CapsuleFilterChip(
+                            label = preset.label,
                             selected = chosenPresetId == preset.id,
                             onClick = { chosenPresetId = preset.id },
-                            label = { Text(preset.label) },
                             modifier = Modifier.testTag("batch_sms_preset_${preset.id}")
                         )
                     }
@@ -246,19 +262,26 @@ fun CreditSmsBatchDialog(
 
                 if (chosenPresetId != null) {
                     Surface(
-                        shape = RoundedCornerShape(10.dp),
-                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
-                        border = BorderStroke(1.dp, semantics.borderSubtle),
+                        shape = RoundedCornerShape(NexusRadius.md),
+                        color = semantics.tonalSurface,
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Text(
-                                text = "Preview",
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.primary
+                        Row(modifier = Modifier.height(IntrinsicSize.Min)) {
+                            Box(
+                                modifier = Modifier
+                                    .width(3.dp)
+                                    .fillMaxHeight()
+                                    .background(MaterialTheme.colorScheme.primary)
                             )
-                            Text(previewText, style = MaterialTheme.typography.bodySmall)
+                            Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text(
+                                    text = "Preview",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                                Text(previewText, style = MaterialTheme.typography.bodySmall)
+                            }
                         }
                     }
                 }
@@ -355,7 +378,7 @@ fun CustomerCreditSmsDialog(
                     )
                 }
 
-                HorizontalDivider(color = semantics.borderSubtle)
+                InsetRowDivider(startIndent = 0.dp, endIndent = 0.dp)
 
                 Text(
                     text = "SMS Preset",
@@ -364,38 +387,45 @@ fun CustomerCreditSmsDialog(
                 )
                 Row(
                     modifier = Modifier.horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    FilterChip(
+                    CapsuleFilterChip(
+                        label = "Default (${settings.resolveCreditSmsPresetLabel(settings.defaultCreditSmsPresetId)})",
                         selected = presetId.isBlank(),
                         onClick = { presetId = "" },
-                        label = { Text("Default (${settings.resolveCreditSmsPresetLabel(settings.defaultCreditSmsPresetId)})") },
                         modifier = Modifier.testTag("profile_sms_preset_default")
                     )
                     settings.allCreditSmsPresetOptions().forEach { preset ->
-                        FilterChip(
+                        CapsuleFilterChip(
+                            label = preset.label,
                             selected = presetId.equals(preset.id, ignoreCase = true),
                             onClick = { presetId = preset.id },
-                            label = { Text(preset.label) },
                             modifier = Modifier.testTag("profile_sms_preset_${preset.id}")
                         )
                     }
                 }
 
                 Surface(
-                    shape = RoundedCornerShape(10.dp),
-                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
-                    border = BorderStroke(1.dp, semantics.borderSubtle),
+                    shape = RoundedCornerShape(NexusRadius.md),
+                    color = semantics.tonalSurface,
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text(
-                            text = "Preview (${effectivePreset.label})",
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.primary
+                    Row(modifier = Modifier.height(IntrinsicSize.Min)) {
+                        Box(
+                            modifier = Modifier
+                                .width(3.dp)
+                                .fillMaxHeight()
+                                .background(MaterialTheme.colorScheme.primary)
                         )
-                        Text(previewText, style = MaterialTheme.typography.bodySmall)
+                        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(
+                                text = "Preview (${effectivePreset.label})",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                            Text(previewText, style = MaterialTheme.typography.bodySmall)
+                        }
                     }
                 }
             }

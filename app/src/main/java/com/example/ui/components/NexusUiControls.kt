@@ -1,11 +1,16 @@
 package com.example.ui.components
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.foundation.BorderStroke
+import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -13,6 +18,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -23,6 +29,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -45,7 +52,6 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
@@ -54,18 +60,31 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import com.example.ui.theme.LocalNexusStyleTokens
 import com.example.ui.theme.NexusElevation
 import com.example.ui.theme.NexusRadius
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
@@ -78,6 +97,9 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.ui.theme.LocalNexusSemanticColors
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 val NexusControlShape = RoundedCornerShape(14.dp)
 private val NON_ALNUM_TAG_REGEX = Regex("[^a-z0-9]+")
@@ -206,8 +228,8 @@ fun NexusTextField(
                             Icon(
                                 imageVector = Icons.Outlined.Info,
                                 contentDescription = "Info about $infoTitle",
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(20.dp)
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.56f),
+                                modifier = Modifier.size(18.dp)
                             )
                         }
                     }
@@ -225,13 +247,13 @@ fun NexusTextField(
         visualTransformation = visualTransformation,
         keyboardOptions = keyboardOptions,
         keyboardActions = keyboardActions,
-        shape = NexusControlShape,
+        shape = RoundedCornerShape(LocalNexusStyleTokens.current.cornerMd),
         colors = OutlinedTextFieldDefaults.colors(
             focusedContainerColor = LocalNexusSemanticColors.current.inputFocused,
             unfocusedContainerColor = LocalNexusSemanticColors.current.inputResting,
             disabledContainerColor = LocalNexusSemanticColors.current.inputResting.copy(alpha = 0.5f),
             errorContainerColor = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.28f),
-            focusedBorderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.72f),
+            focusedBorderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.65f),
             unfocusedBorderColor = Color.Transparent,
             errorBorderColor = MaterialTheme.colorScheme.error,
             focusedLabelColor = MaterialTheme.colorScheme.primary,
@@ -258,73 +280,44 @@ fun FieldInfoDialog(
     example: String? = null,
     onDismiss: () -> Unit
 ) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        icon = {
+    NexusFormDialog(
+        title = title,
+        icon = Icons.Rounded.Info,
+        confirmLabel = "Got it",
+        dismissLabel = "Close",
+        onConfirm = onDismiss,
+        onDismiss = onDismiss
+    ) {
+        Text(
+            text = description,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        if (!example.isNullOrBlank()) {
             Surface(
-                shape = CircleShape,
-                color = MaterialTheme.colorScheme.primaryContainer,
-                modifier = Modifier.size(44.dp)
+                shape = RoundedCornerShape(LocalNexusStyleTokens.current.cornerMd),
+                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                modifier = Modifier.fillMaxWidth()
             ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        imageVector = Icons.Rounded.Info,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(22.dp)
+                Row(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = "Example",
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    Text(
+                        text = example,
+                        style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
+                        color = MaterialTheme.colorScheme.onSurface
                     )
                 }
             }
-        },
-        title = {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold)
-            )
-        },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text(
-                    text = description,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                if (!example.isNullOrBlank()) {
-                    Surface(
-                        shape = RoundedCornerShape(10.dp),
-                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f),
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Text(
-                                text = "Example:",
-                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                                color = MaterialTheme.colorScheme.primary
-                            )
-                            Text(
-                                text = example,
-                                style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                        }
-                    }
-                }
-            }
-        },
-        confirmButton = {
-            NexusPrimaryButton(
-                text = "Got it",
-                onClick = onDismiss,
-                height = 48.dp,
-                fullWidth = false
-            )
         }
-    )
+    }
 }
 
 @Composable
@@ -394,22 +387,22 @@ fun NexusPrimaryButton(
             .graphicsLayer { scaleX = scale; scaleY = scale }
     ) {
         if (loading) {
-            CircularProgressIndicator(
-                modifier = Modifier.size(18.dp),
-                strokeWidth = 2.dp,
-                color = MaterialTheme.colorScheme.onPrimary
+            CookbookBouncingDotsLoader(
+                dotColor = MaterialTheme.colorScheme.onPrimary,
+                dotSize = 7.dp
             )
-            Spacer(Modifier.width(10.dp))
-        } else if (leadingIcon != null) {
-            Icon(leadingIcon, contentDescription = null, modifier = Modifier.size(18.dp))
-            Spacer(Modifier.width(8.dp))
+        } else {
+            if (leadingIcon != null) {
+                Icon(leadingIcon, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(8.dp))
+            }
+            Text(
+                text = text,
+                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
         }
-        Text(
-            text = text,
-            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
     }
 }
 
@@ -431,7 +424,7 @@ fun NexusSecondaryButton(
         animationSpec = MotionSpec.snappySpring(),
         label = "secondary_btn_scale"
     )
-    OutlinedButton(
+    Surface(
         onClick = {
             haptic.tapLight()
             onClick()
@@ -439,30 +432,31 @@ fun NexusSecondaryButton(
         enabled = enabled,
         interactionSource = interactionSource,
         shape = NexusControlShape,
-        border = BorderStroke(
-            width = 1.dp,
-            color = if (enabled) MaterialTheme.colorScheme.outline.copy(alpha = 0.65f) else MaterialTheme.colorScheme.outlineVariant
-        ),
-        colors = ButtonDefaults.outlinedButtonColors(
-            containerColor = MaterialTheme.colorScheme.surface
-        ),
-        contentPadding = PaddingValues(horizontal = 18.dp, vertical = 10.dp),
+        color = if (enabled) MaterialTheme.colorScheme.surfaceContainerHigh else MaterialTheme.colorScheme.surfaceContainer,
         modifier = modifier
             .then(if (fullWidth) Modifier.fillMaxWidth() else Modifier)
             .defaultMinSize(minHeight = 48.dp)
             .height(height)
             .graphicsLayer { scaleX = scale; scaleY = scale }
     ) {
-        if (leadingIcon != null) {
-            Icon(leadingIcon, contentDescription = null, modifier = Modifier.size(18.dp))
-            Spacer(Modifier.width(8.dp))
+        Row(
+            modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center
+        ) {
+            val fg = if (enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f)
+            if (leadingIcon != null) {
+                Icon(leadingIcon, contentDescription = null, tint = fg, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(8.dp))
+            }
+            Text(
+                text = text,
+                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Medium),
+                color = fg,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
         }
-        Text(
-            text = text,
-            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Medium),
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
     }
 }
 
@@ -572,11 +566,11 @@ data class NexusNavDestination(
 )
 
 /**
- * Floating warm-ceramic rounded dock inspired by AppDock:
- * - Soft ceramic tray with subtle top specular rim & elevation
- * - Lifted active ceramic pill with expanding inline label for the selected tab
- * - Subtle vertical hairline divider before the final utility tab ("more")
- * - Guaranteed 48.dp+ touch targets, badgeDot support, and haptic feedback
+ * Floating luminous dock:
+ * - Only the active tab expands to show its label beside the icon; inactive tabs are clean icons
+ * - One continuous morphing capsule wraps BOTH the icon and its side-by-side label
+ * - Dark mode keeps full Lumen touch-reactive glow, specular rim, and bottom filament
+ * - Light mode uses a clean, calm tonal capsule with subtle shadow (no harsh white washout)
  */
 @Composable
 fun NexusNavigationBar(
@@ -585,99 +579,333 @@ fun NexusNavigationBar(
     onSelect: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    if (destinations.isEmpty()) return
     val haptic = LocalHapticFeedback.current
     val semantics = LocalNexusSemanticColors.current
+    val style = LocalNexusStyleTokens.current
     val primary = MaterialTheme.colorScheme.primary
+    val primaryContainer = MaterialTheme.colorScheme.primaryContainer
+    val onPrimaryContainer = MaterialTheme.colorScheme.onPrimaryContainer
+    val onSurfaceVariant = MaterialTheme.colorScheme.onSurfaceVariant
     val reducedMotion = rememberReducedMotion()
-    val trayBorder = remember(semantics.borderSubtle) {
-        BorderStroke(1.dp, semantics.borderSubtle.copy(alpha = 0.85f))
+    val scope = rememberCoroutineScope()
+    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+
+    val selectedIdx = destinations.indexOfFirst { it.id == selectedId }.coerceAtLeast(0)
+    val tabCount = destinations.size
+    val activeWeightTarget = 1.95f
+    val inactiveWeightTarget = 1f
+    val totalTargetWeight = (inactiveWeightTarget * (tabCount - 1) + activeWeightTarget).coerceAtLeast(1f)
+
+    fun slotStartFrac(index: Int): Float = (index * inactiveWeightTarget) / totalTargetWeight
+    fun slotEndFrac(index: Int): Float = slotStartFrac(index) + (activeWeightTarget / totalTargetWeight)
+
+    var prevIdx by remember(tabCount) { mutableIntStateOf(selectedIdx) }
+
+    // Pure normalized fractions (0f..1f) — completely decoupled from layout callbacks so
+    // app switching, resume, rotation, keyboard resize, and weight animation NEVER cancel
+    // or jump the capsule pill.
+    val leadingFrac = remember(tabCount) { Animatable(slotStartFrac(selectedIdx)) }
+    val trailingFrac = remember(tabCount) { Animatable(slotEndFrac(selectedIdx)) }
+    val activeGlowFrac = remember(tabCount) {
+        Animatable((slotStartFrac(selectedIdx) + slotEndFrac(selectedIdx)) * 0.5f)
     }
-    val activePillBorder = remember(primary, semantics.borderSubtle) {
-        BorderStroke(0.75.dp, primary.copy(alpha = 0.16f))
+    val touchGlowFrac = remember(tabCount) {
+        Animatable((slotStartFrac(selectedIdx) + slotEndFrac(selectedIdx)) * 0.5f)
     }
+    val touchGlowAlpha = remember { Animatable(0f) }
+    val pressAmount = remember { Animatable(0f) }
+
+    val tabWeights = destinations.mapIndexed { idx, dest ->
+        val isSel = dest.id == selectedId
+        animateFloatAsState(
+            targetValue = if (isSel) activeWeightTarget else inactiveWeightTarget,
+            animationSpec = if (reducedMotion) tween(0) else spring(dampingRatio = 0.78f, stiffness = 360f),
+            label = "dock_weight_$idx"
+        ).value
+    }
+
+    LaunchedEffect(selectedIdx, tabCount, reducedMotion) {
+        val targetStart = slotStartFrac(selectedIdx)
+        val targetEnd = slotEndFrac(selectedIdx)
+        val targetCenter = (targetStart + targetEnd) * 0.5f
+        val movingRight = selectedIdx >= prevIdx
+        val changed = selectedIdx != prevIdx
+        prevIdx = selectedIdx
+
+        if (!changed || reducedMotion) {
+            leadingFrac.snapTo(targetStart)
+            trailingFrac.snapTo(targetEnd)
+            activeGlowFrac.snapTo(targetCenter)
+        } else {
+            val fastSpec = spring<Float>(dampingRatio = 0.74f, stiffness = 500f)
+            val slowSpec = spring<Float>(dampingRatio = 0.82f, stiffness = 280f)
+            launch { leadingFrac.animateTo(targetStart, if (movingRight) slowSpec else fastSpec) }
+            launch { trailingFrac.animateTo(targetEnd, if (movingRight) fastSpec else slowSpec) }
+            launch { activeGlowFrac.animateTo(targetCenter, spring(dampingRatio = 0.80f, stiffness = 320f)) }
+        }
+    }
+
+    val dockShape = RoundedCornerShape(style.dockCorner)
+    val darkTopWash = Color.White.copy(alpha = 0.08f)
+    val dockBodyColor = if (isDark) semantics.dockBackground.copy(alpha = 0.94f) else semantics.dockBackground
+
     Box(
         modifier = modifier
             .fillMaxWidth()
             .windowInsetsPadding(WindowInsets.navigationBars)
-            .padding(horizontal = 12.dp, vertical = 4.dp),
+            .padding(horizontal = 14.dp, vertical = 6.dp),
         contentAlignment = Alignment.Center
     ) {
         Surface(
-            color = semantics.dockBackground,
-            tonalElevation = NexusElevation.card,
-            shadowElevation = 6.dp,
-            shape = RoundedCornerShape(NexusRadius.xl),
-            border = trayBorder,
-            modifier = Modifier.fillMaxWidth()
+            color = Color.Transparent,
+            tonalElevation = NexusElevation.flat,
+            shadowElevation = if (isDark) (style.dockElevation + 4.dp).coerceAtMost(14.dp) else style.dockElevation.coerceAtLeast(3.dp),
+            shape = dockShape,
+            modifier = Modifier
+                .fillMaxWidth()
+                .graphicsLayer {
+                    val p = if (reducedMotion) 0f else pressAmount.value
+                    val s = 1f - p * (if (isDark) 0.014f else 0.008f)
+                    scaleX = s
+                    scaleY = s
+                    if (isDark) {
+                        val activeCenterFrac = activeGlowFrac.value.coerceIn(0f, 1f)
+                        val tiltAnchor = if (touchGlowAlpha.value > 0.02f) touchGlowFrac.value else activeCenterFrac
+                        rotationY = ((tiltAnchor - 0.5f) * 3.6f * p)
+                        rotationX = (-1.6f * p)
+                        cameraDistance = 12f * density
+                    }
+                }
         ) {
-            Box(modifier = Modifier.fillMaxWidth()) {
-                // Soft top specular highlight rim
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 24.dp)
-                        .height(1.dp)
-                        .background(semantics.dockActivePill.copy(alpha = 0.65f))
-                        .align(Alignment.TopCenter)
-                )
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(60.dp)
+                    .clip(dockShape)
+                    .pointerInput(tabCount, reducedMotion) {
+                        if (reducedMotion) return@pointerInput
+                        var wasPressed = false
+                        try {
+                            awaitPointerEventScope {
+                                while (true) {
+                                    val event = awaitPointerEvent(PointerEventPass.Initial)
+                                    val anyPressed = event.changes.any { it.pressed }
+                                    val change = event.changes.firstOrNull()
+                                    if (anyPressed && change != null && size.width > 0) {
+                                        val xFrac = (change.position.x / size.width.toFloat()).coerceIn(0f, 1f)
+                                        val justPressed = !wasPressed
+                                        wasPressed = true
+                                        scope.launch {
+                                            touchGlowFrac.snapTo(xFrac)
+                                            if (justPressed) {
+                                                launch { touchGlowAlpha.animateTo(1f, tween(110)) }
+                                                launch { pressAmount.animateTo(1f, spring(dampingRatio = 0.72f, stiffness = 500f)) }
+                                            }
+                                        }
+                                    } else if (wasPressed) {
+                                        wasPressed = false
+                                        scope.launch {
+                                            launch { touchGlowAlpha.animateTo(0f, tween(240)) }
+                                            launch { pressAmount.animateTo(0f, spring(dampingRatio = 0.68f, stiffness = 360f)) }
+                                        }
+                                    }
+                                }
+                            }
+                        } finally {
+                            // Ensure press tilt / glow never sticks if the user switches apps mid-touch.
+                            withContext(NonCancellable) {
+                                touchGlowAlpha.snapTo(0f)
+                                pressAmount.snapTo(0f)
+                            }
+                        }
+                    }
+                    .drawBehind {
+                        val w = size.width
+                        val h = size.height
+                        val horizPad = 6.dp.toPx()
+                        val innerW = (w - horizPad * 2f).coerceAtLeast(1f)
+                        val baseCorner = style.dockCorner.toPx()
+
+                        // 1. Floating dock background (crisp clean surface in light mode, glass sheen in dark mode)
+                        drawRoundRect(
+                            color = dockBodyColor,
+                            cornerRadius = CornerRadius(baseCorner, baseCorner)
+                        )
+                        if (isDark) {
+                            drawRoundRect(
+                                brush = Brush.verticalGradient(
+                                    colors = listOf(darkTopWash, Color.Transparent),
+                                    startY = 0f,
+                                    endY = h * 0.54f
+                                ),
+                                cornerRadius = CornerRadius(baseCorner, baseCorner)
+                            )
+                        }
+
+                        // Compute capsule bounds analytically from normalized fractions in draw phase
+                        val rawL = minOf(leadingFrac.value, trailingFrac.value) * innerW
+                        val rawR = maxOf(leadingFrac.value, trailingFrac.value) * innerW
+                        val pillL = (horizPad + rawL + 2.dp.toPx()).coerceAtLeast(horizPad)
+                        val pillR = (horizPad + rawR - 2.dp.toPx()).coerceAtMost(w - horizPad)
+                        val pillW = (pillR - pillL).coerceAtLeast(44.dp.toPx())
+                        val pillH = h - 14.dp.toPx()
+                        val pillTop = (h - pillH) / 2f
+                        val pillCx = pillL + pillW / 2f
+
+                        // 2. Dark mode ambient Lumen glow behind active pill (disabled in light mode for crisp clarity)
+                        if (isDark) {
+                            val glowCx = horizPad + activeGlowFrac.value * innerW
+                            val glowRadius = (pillW * 0.85f).coerceAtLeast(52.dp.toPx())
+                            drawCircle(
+                                brush = Brush.radialGradient(
+                                    colors = listOf(
+                                        primary.copy(alpha = 0.28f),
+                                        primaryContainer.copy(alpha = 0.11f),
+                                        Color.Transparent
+                                    ),
+                                    center = Offset(glowCx, h * 0.5f),
+                                    radius = glowRadius
+                                ),
+                                center = Offset(glowCx, h * 0.5f),
+                                radius = glowRadius
+                            )
+                        }
+
+                        // 3. Touch-reactive feedback (luminous beam in dark mode; ultra-subtle tint pulse in light mode)
+                        val tAlpha = touchGlowAlpha.value
+                        if (tAlpha > 0.01f) {
+                            val touchCx = touchGlowFrac.value * w
+                            val beamRadius = if (isDark) 78.dp.toPx() else 50.dp.toPx()
+                            drawCircle(
+                                brush = Brush.radialGradient(
+                                    colors = if (isDark) {
+                                        listOf(
+                                            Color.White.copy(alpha = 0.20f * tAlpha),
+                                            primary.copy(alpha = 0.20f * tAlpha),
+                                            Color.Transparent
+                                        )
+                                    } else {
+                                        listOf(
+                                            primary.copy(alpha = 0.065f * tAlpha),
+                                            Color.Transparent
+                                        )
+                                    },
+                                    center = Offset(touchCx, h * if (isDark) 0.24f else 0.5f),
+                                    radius = beamRadius
+                                ),
+                                center = Offset(touchCx, h * if (isDark) 0.24f else 0.5f),
+                                radius = beamRadius
+                            )
+                        }
+
+                        // 4. Full enclosing active capsule wrapping BOTH icon AND side-by-side label
+                        if (isDark) {
+                            drawRoundRect(
+                                brush = Brush.verticalGradient(
+                                    colors = listOf(
+                                        primary.copy(alpha = 0.28f),
+                                        semantics.dockActivePill.copy(alpha = 0.90f)
+                                    ),
+                                    startY = pillTop,
+                                    endY = pillTop + pillH
+                                ),
+                                topLeft = Offset(pillL, pillTop),
+                                size = Size(pillW, pillH),
+                                cornerRadius = CornerRadius(pillH / 2f, pillH / 2f)
+                            )
+                            // Luminous bottom filament bar in dark mode
+                            val barW = (pillW * 0.36f).coerceIn(18.dp.toPx(), 34.dp.toPx())
+                            val barH = 2.4.dp.toPx()
+                            drawRoundRect(
+                                brush = Brush.horizontalGradient(
+                                    colors = listOf(
+                                        primary.copy(alpha = 0.20f),
+                                        primary,
+                                        primary.copy(alpha = 0.20f)
+                                    ),
+                                    startX = pillCx - barW / 2f,
+                                    endX = pillCx + barW / 2f
+                                ),
+                                topLeft = Offset(pillCx - barW / 2f, h - 4.5.dp.toPx()),
+                                size = Size(barW, barH),
+                                cornerRadius = CornerRadius(barH / 2f, barH / 2f)
+                            )
+                            // Top specular rim catching light above active tab & finger (dark mode only)
+                            val rimCx = if (tAlpha > 0.05f) {
+                                pillCx * (1f - tAlpha) + (touchGlowFrac.value * w) * tAlpha
+                            } else pillCx
+                            drawLine(
+                                brush = Brush.horizontalGradient(
+                                    colors = listOf(
+                                        Color.White.copy(alpha = 0.04f),
+                                        primary.copy(alpha = 0.45f),
+                                        Color.White.copy(alpha = 0.55f),
+                                        primary.copy(alpha = 0.45f),
+                                        Color.White.copy(alpha = 0.04f)
+                                    ),
+                                    startX = rimCx - 92.dp.toPx(),
+                                    endX = rimCx + 92.dp.toPx()
+                                ),
+                                start = Offset(baseCorner * 0.55f, 0.8.dp.toPx()),
+                                end = Offset(w - baseCorner * 0.55f, 0.8.dp.toPx()),
+                                strokeWidth = 1.4.dp.toPx(),
+                                cap = StrokeCap.Round
+                            )
+                        } else {
+                            // Calm, crisp tonal capsule in light mode (no glowing halo or white streak)
+                            drawRoundRect(
+                                color = primaryContainer.copy(alpha = 0.88f),
+                                topLeft = Offset(pillL, pillTop),
+                                size = Size(pillW, pillH),
+                                cornerRadius = CornerRadius(pillH / 2f, pillH / 2f)
+                            )
+                        }
+                    }
+                    .padding(horizontal = 6.dp, vertical = 4.dp)
+            ) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(54.dp)
-                        .padding(horizontal = 5.dp, vertical = 3.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(2.dp)
+                        .fillMaxHeight(),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    destinations.forEachIndexed { index, dest ->
+                    destinations.forEachIndexed { idx, dest ->
                         val isSelected = dest.id == selectedId
-                        val showDividerBefore = destinations.size >= 4 && index == destinations.lastIndex && dest.id == "more"
-                        if (showDividerBefore) {
-                            Box(
-                                modifier = Modifier
-                                    .padding(horizontal = 2.dp)
-                                    .width(1.dp)
-                                    .height(22.dp)
-                                    .background(semantics.borderSubtle.copy(alpha = 0.9f))
-                            )
-                        }
-                        val pillBg by animateColorAsState(
-                            targetValue = if (isSelected) semantics.dockActivePill else Color.Transparent,
-                            animationSpec = tween(if (reducedMotion) 0 else 130),
-                            label = "dock_pill_bg"
-                        )
+                        val activeContentColor = if (isDark) primary else onPrimaryContainer
                         val iconTint by animateColorAsState(
-                            targetValue = if (isSelected) primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                            animationSpec = tween(if (reducedMotion) 0 else 120),
+                            targetValue = if (isSelected) activeContentColor else onSurfaceVariant,
+                            animationSpec = tween(if (reducedMotion) 0 else 150),
                             label = "dock_icon_tint"
                         )
                         val iconScale by animateFloatAsState(
-                            targetValue = if (!reducedMotion && isSelected) 1.06f else 1f,
-                            animationSpec = if (reducedMotion) tween(0) else MotionSpec.snappySpring(),
+                            targetValue = if (!reducedMotion && isSelected) 1.08f else 1f,
+                            animationSpec = if (reducedMotion) tween(0) else spring(dampingRatio = 0.62f, stiffness = 420f),
                             label = "dock_icon_scale"
                         )
-                        Surface(
-                            onClick = {
-                                if (!isSelected) haptic.tapLight()
-                                onSelect(dest.id)
-                            },
-                            color = pillBg,
-                            shape = RoundedCornerShape(18.dp),
-                            border = if (isSelected) activePillBorder else null,
+                        Box(
                             modifier = Modifier
-                                .height(48.dp)
+                                .height(52.dp)
                                 .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-                                .weight(1f)
-                                .semantics {
-                                    selected = isSelected
-                                }
-                                .testTag("nav_tab_${dest.id}")
+                                .weight(tabWeights[idx])
+                                .clip(RoundedCornerShape(style.cornerLg))
+                                .semantics { selected = isSelected }
+                                .clickable(
+                                    interactionSource = remember { MutableInteractionSource() },
+                                    indication = null,
+                                    role = Role.Tab,
+                                    onClick = {
+                                        if (!isSelected) haptic.tapLight()
+                                        onSelect(dest.id)
+                                    }
+                                )
+                                .testTag("nav_tab_${dest.id}"),
+                            contentAlignment = Alignment.Center
                         ) {
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxHeight()
-                                    .padding(horizontal = 2.dp, vertical = 2.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.Center
+                            Row(
+                                modifier = Modifier.padding(horizontal = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.Center
                             ) {
                                 Box(contentAlignment = Alignment.Center) {
                                     Icon(
@@ -697,26 +925,41 @@ fun NexusNavigationBar(
                                                 .align(Alignment.TopEnd)
                                                 .size(8.dp)
                                                 .clip(CircleShape)
-                                                .background(if (isSelected) semantics.dockActivePill else semantics.dockBackground)
+                                                .background(if (isSelected) primaryContainer else dockBodyColor)
                                                 .padding(1.5.dp)
                                                 .clip(CircleShape)
-                                                .background(semantics.warning)
+                                                .background(semantics.expense)
                                         )
                                     }
                                 }
-                                Spacer(Modifier.height(1.dp))
-                                Text(
-                                    text = dest.label,
-                                    style = MaterialTheme.typography.labelSmall.copy(
-                                        fontSize = 10.sp,
-                                        lineHeight = 12.sp,
-                                        fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
-                                        letterSpacing = 0.sp
-                                    ),
-                                    color = if (isSelected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
+                                AnimatedVisibility(
+                                    visible = isSelected,
+                                    enter = if (reducedMotion) fadeIn(tween(0)) else expandHorizontally(
+                                        animationSpec = spring(dampingRatio = 0.80f, stiffness = 380f),
+                                        expandFrom = Alignment.Start
+                                    ) + fadeIn(tween(150)),
+                                    exit = if (reducedMotion) fadeOut(tween(0)) else shrinkHorizontally(
+                                        animationSpec = tween(110),
+                                        shrinkTowards = Alignment.Start
+                                    ) + fadeOut(tween(80))
+                                ) {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Spacer(Modifier.width(6.dp))
+                                        Text(
+                                            text = dest.label,
+                                            style = MaterialTheme.typography.labelMedium.copy(
+                                                fontSize = 12.sp,
+                                                lineHeight = 14.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                letterSpacing = 0.sp
+                                            ),
+                                            color = activeContentColor,
+                                            maxLines = 1,
+                                            softWrap = false,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
                             }
                         }
                     }
@@ -727,7 +970,7 @@ fun NexusNavigationBar(
 }
 
 /**
- * Matching sleek ceramic navigation rail for tablets/foldables (>= 600.dp).
+ * Matching sleek navigation rail for tablets/foldables (>= 600.dp) with M3 capsule active indicator.
  */
 @Composable
 fun NexusNavigationRail(
@@ -793,19 +1036,8 @@ fun NexusNavigationRail(
                             modifier = Modifier
                                 .width(48.dp)
                                 .height(30.dp)
-                                .clip(RoundedCornerShape(NexusRadius.md))
-                                .background(pillColor)
-                                .then(
-                                    if (isSelected) {
-                                        Modifier.border(
-                                            width = 0.75.dp,
-                                            color = primary.copy(alpha = 0.16f),
-                                            shape = RoundedCornerShape(NexusRadius.md)
-                                        )
-                                    } else {
-                                        Modifier
-                                    }
-                                ),
+                                .clip(CircleShape)
+                                .background(pillColor),
                             contentAlignment = Alignment.Center
                         ) {
                             Box(contentAlignment = Alignment.Center) {
@@ -829,25 +1061,25 @@ fun NexusNavigationRail(
                                             .background(if (isSelected) semantics.dockActivePill else semantics.dockBackground)
                                             .padding(1.5.dp)
                                             .clip(CircleShape)
-                                            .background(semantics.warning)
+                                            .background(semantics.expense)
                                     )
                                 }
                             }
                         }
-                        Spacer(Modifier.height(4.dp))
+                        Spacer(Modifier.height(3.dp))
                         Text(
                             text = dest.label,
                             style = MaterialTheme.typography.labelSmall.copy(
                                 fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium
                             ),
-                            color = if (isSelected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+                            color = if (isSelected) primary else MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
             }
-            VerticalDivider(thickness = 1.dp, color = semantics.borderSubtle.copy(alpha = 0.85f))
+            VerticalDivider(thickness = 1.dp, color = semantics.borderSubtle)
         }
     }
 }

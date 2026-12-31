@@ -139,6 +139,12 @@ data class ResumedCart(
     val notes: String
 )
 
+enum class HeldBillResumeMode {
+    REPLACE,
+    SWAP,
+    MERGE
+}
+
 fun round2(value: Double): Double =
     if (!value.isFinite()) 0.0 else (value * 100.0).roundToLong() / 100.0
 
@@ -1258,6 +1264,18 @@ class PosRepository(
 
     suspend fun deleteHeldBill(id: String) {
         db.heldBillDao().deleteById(id)
+    }
+
+    suspend fun updateHeldBillMeta(id: String, label: String, notes: String) {
+        db.heldBillDao().updateMeta(
+            id = id,
+            label = label.trim().ifBlank { "Held Bill" },
+            notes = notes.trim()
+        )
+    }
+
+    suspend fun clearAllHeldBills(orgId: String) {
+        db.heldBillDao().deleteAllForOrg(orgId)
     }
 
     fun decodeHeldBill(bill: HeldBillEntity): ResumedCart = ResumedCart(

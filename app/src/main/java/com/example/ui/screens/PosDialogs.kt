@@ -8,15 +8,15 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
@@ -30,6 +30,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -40,9 +41,15 @@ import com.example.core.database.CustomerEntity
 import com.example.core.domain.PricingEvaluationResult
 import com.example.core.util.NexusFormatters
 import com.example.ui.components.FluidValueSlider
+import com.example.ui.components.InsetRowDivider
+import com.example.ui.components.InsetSectionCard
+import com.example.ui.components.InsetSectionHeader
+import com.example.ui.components.MoneyAmountText
+import com.example.ui.components.MoneyKind
 import com.example.ui.components.NexusInitialAvatar
 import com.example.ui.components.NexusTextField
 import com.example.ui.theme.LocalNexusSemanticColors
+import com.example.ui.theme.NexusRadius
 import com.example.ui.theme.TabularNumberStyle
 
 @Composable
@@ -96,12 +103,14 @@ fun CartLineEditDialog(
                     FilterChip(
                         selected = discType == DiscountType.FIXED,
                         onClick = { discType = DiscountType.FIXED },
-                        label = { Text("Fixed $currencySymbol") }
+                        label = { Text("Fixed $currencySymbol") },
+                        shape = CircleShape
                     )
                     FilterChip(
                         selected = discType == DiscountType.PERCENT,
                         onClick = { discType = DiscountType.PERCENT },
-                        label = { Text("Percent %") }
+                        label = { Text("Percent %") },
+                        shape = CircleShape
                     )
                 }
                 if (discType == DiscountType.PERCENT) {
@@ -137,6 +146,7 @@ fun CartLineEditDialog(
         },
         confirmButton = {
             Button(
+                shape = CircleShape,
                 onClick = {
                     val q = qtyText.toDoubleOrNull()?.takeIf { it.isFinite() } ?: line.qty
                     val p = priceText.toDoubleOrNull()?.takeIf { it.isFinite() } ?: line.unitPrice
@@ -174,12 +184,14 @@ fun InvoiceDiscountDialog(
                     FilterChip(
                         selected = discType == DiscountType.FIXED,
                         onClick = { discType = DiscountType.FIXED },
-                        label = { Text("Fixed $currencySymbol") }
+                        label = { Text("Fixed $currencySymbol") },
+                        shape = CircleShape
                     )
                     FilterChip(
                         selected = discType == DiscountType.PERCENT,
                         onClick = { discType = DiscountType.PERCENT },
-                        label = { Text("Percent %") }
+                        label = { Text("Percent %") },
+                        shape = CircleShape
                     )
                 }
                 if (discType == DiscountType.PERCENT) {
@@ -232,7 +244,10 @@ fun InvoiceDiscountDialog(
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
         confirmButton = {
-            Button(onClick = { onApply(discType, discText.toDoubleOrNull()?.takeIf { it.isFinite() } ?: 0.0, inclusive, noteText) }) {
+            Button(
+                shape = CircleShape,
+                onClick = { onApply(discType, discText.toDoubleOrNull()?.takeIf { it.isFinite() } ?: 0.0, inclusive, noteText) }
+            ) {
                 Text("Apply")
             }
         }
@@ -275,48 +290,56 @@ fun CustomerPickerDialog(
                 )
                 OutlinedButton(
                     onClick = { onSelect(null) },
+                    shape = CircleShape,
                     modifier = Modifier.fillMaxWidth()
                 ) { Text("Walk-in Customer (No Account)") }
-                LazyColumn(modifier = Modifier.heightIn(max = 260.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    items(filtered, key = { it.id }) { c ->
-                        val due = balances[c.id] ?: 0.0
-                        Surface(
-                            onClick = { onSelect(c) },
-                            shape = MaterialTheme.shapes.small,
-                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(12.dp),
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                NexusInitialAvatar(
-                                    name = c.name,
-                                    photoPath = c.photoPath,
-                                    size = 36.dp
-                                )
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = if (c.identityTitle.isNotBlank()) "${c.name} (${c.identityTitle})" else c.name,
-                                        style = MaterialTheme.typography.titleSmall
-                                    )
-                                    val subParts = listOfNotNull(
-                                        c.companyName.takeIf { it.isNotBlank() },
-                                        c.customerCode,
-                                        c.phone.ifBlank { "No phone" }
-                                    )
-                                    Text(
-                                        subParts.joinToString(" · "),
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
+                if (filtered.isNotEmpty()) {
+                    InsetSectionCard {
+                        LazyColumn(modifier = Modifier.heightIn(max = 260.dp)) {
+                            itemsIndexed(filtered, key = { _, c -> c.id }) { idx, c ->
+                                val due = balances[c.id] ?: 0.0
+                                Surface(
+                                    onClick = { onSelect(c) },
+                                    color = Color.Transparent,
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        NexusInitialAvatar(
+                                            name = c.name,
+                                            photoPath = c.photoPath,
+                                            size = 36.dp
+                                        )
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = if (c.identityTitle.isNotBlank()) "${c.name} (${c.identityTitle})" else c.name,
+                                                style = MaterialTheme.typography.titleSmall
+                                            )
+                                            val subParts = listOfNotNull(
+                                                c.companyName.takeIf { it.isNotBlank() },
+                                                c.customerCode,
+                                                c.phone.ifBlank { "No phone" }
+                                            )
+                                            Text(
+                                                subParts.joinToString(" · "),
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                        MoneyAmountText(
+                                            amount = due,
+                                            currencySymbol = currencySymbol,
+                                            kind = if (due > 0.0) MoneyKind.EXPENSE else MoneyKind.INCOME,
+                                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold)
+                                        )
+                                    }
                                 }
-                                Text(
-                                    text = "Due ${fmtMoney(currencySymbol, due)}",
-                                    style = MaterialTheme.typography.labelMedium.merge(TabularNumberStyle),
-                                    color = if (due > 0.0) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
-                                )
+                                if (idx < filtered.lastIndex) {
+                                    InsetRowDivider(startIndent = 58.dp)
+                                }
                             }
                         }
                     }
@@ -349,8 +372,8 @@ fun PromoBreakdownDialog(
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = semantics.success.copy(alpha = 0.14f),
+                    shape = RoundedCornerShape(NexusRadius.md),
+                    color = semantics.incomeContainer,
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Row(
@@ -362,29 +385,24 @@ fun PromoBreakdownDialog(
                             "Total Promo Savings",
                             style = MaterialTheme.typography.labelLarge,
                             fontWeight = FontWeight.SemiBold,
-                            color = semantics.success
+                            color = semantics.income
                         )
                         Text(
                             fmtMoney(currencySymbol, evaluation.totalSavings),
                             style = MaterialTheme.typography.titleMedium.merge(TabularNumberStyle),
                             fontWeight = FontWeight.Bold,
-                            color = semantics.success
+                            color = semantics.income
                         )
                     }
                 }
                 if (evaluation.appliedRules.isNotEmpty()) {
-                    Text(
-                        "Applied (${evaluation.appliedRules.size})",
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.Bold
-                    )
-                    evaluation.appliedRules.forEach { rule ->
-                        Surface(
-                            shape = RoundedCornerShape(10.dp),
-                            border = BorderStroke(1.dp, semantics.success.copy(alpha = 0.35f)),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    InsetSectionHeader("Applied (${evaluation.appliedRules.size})")
+                    InsetSectionCard {
+                        evaluation.appliedRules.forEachIndexed { idx, rule ->
+                            Column(
+                                modifier = Modifier.padding(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(2.dp)
+                            ) {
                                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                                     Text(
                                         rule.title + if (rule.stacked) " (Stacked)" else "",
@@ -396,7 +414,7 @@ fun PromoBreakdownDialog(
                                         "-${fmtMoney(currencySymbol, rule.savingsAmount)}",
                                         style = MaterialTheme.typography.bodySmall.merge(TabularNumberStyle),
                                         fontWeight = FontWeight.Bold,
-                                        color = semantics.success
+                                        color = semantics.income
                                     )
                                 }
                                 Text(
@@ -405,25 +423,25 @@ fun PromoBreakdownDialog(
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
+                            if (idx < evaluation.appliedRules.lastIndex) {
+                                InsetRowDivider(startIndent = 12.dp)
+                            }
                         }
                     }
                 }
                 if (evaluation.skippedRules.isNotEmpty()) {
-                    HorizontalDivider()
-                    Text(
-                        "Skipped (${evaluation.skippedRules.size})",
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.Bold
-                    )
-                    evaluation.skippedRules.forEach { skip ->
-                        Surface(
-                            shape = RoundedCornerShape(10.dp),
-                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    InsetSectionHeader("Skipped (${evaluation.skippedRules.size})")
+                    InsetSectionCard {
+                        evaluation.skippedRules.forEachIndexed { idx, skip ->
+                            Column(
+                                modifier = Modifier.padding(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(2.dp)
+                            ) {
                                 Text(skip.title, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
                                 Text(skip.reason, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            if (idx < evaluation.skippedRules.lastIndex) {
+                                InsetRowDivider(startIndent = 12.dp)
                             }
                         }
                     }

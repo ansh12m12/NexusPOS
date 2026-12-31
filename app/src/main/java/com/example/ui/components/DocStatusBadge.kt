@@ -1,7 +1,7 @@
 package com.example.ui.components
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -23,7 +23,6 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -60,16 +59,15 @@ fun DocStatusBadge(
     Surface(
         shape = RoundedCornerShape(50),
         color = bg,
-        border = BorderStroke(1.dp, fg.copy(alpha = 0.35f)),
         modifier = modifier
     ) {
         Text(
-            text = status.label,
+            text = "● ${status.label}",
             style = MaterialTheme.typography.labelSmall,
             fontWeight = FontWeight.SemiBold,
             color = fg,
             maxLines = 1,
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+            modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp)
         )
     }
 }
@@ -183,28 +181,34 @@ fun NegativeStockConfirmDialog(
                 )
                 shortfalls.forEach { sf ->
                     Surface(
-                        shape = RoundedCornerShape(10.dp),
-                        color = semantics.warning.copy(alpha = 0.12f),
-                        border = BorderStroke(1.dp, semantics.warning.copy(alpha = 0.35f)),
+                        shape = RoundedCornerShape(12.dp),
+                        color = semantics.warningContainer.copy(alpha = 0.65f),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Text(
                             text = sf.toSummaryLine(),
                             style = MaterialTheme.typography.bodySmall,
                             fontWeight = FontWeight.Medium,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier.padding(10.dp)
+                            color = semantics.onWarningContainer,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
                         )
                     }
                 }
             }
         },
         dismissButton = {
-            OutlinedButton(
+            Surface(
                 onClick = onGoBack,
+                shape = RoundedCornerShape(14.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerHigh,
                 modifier = Modifier.heightIn(min = 48.dp).testTag("neg_stock_warn_back_button")
             ) {
-                Text("Go Back")
+                Box(
+                    modifier = Modifier.padding(horizontal = 16.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text("Go Back", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurface)
+                }
             }
         },
         confirmButton = {

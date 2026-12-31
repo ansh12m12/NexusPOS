@@ -3,13 +3,17 @@ package com.example.ui.screens
 import android.Manifest
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -50,10 +54,13 @@ import com.example.core.automation.MessageDispatcher
 import com.example.core.automation.UpiLinkBuilder
 import com.example.core.config.AutomationSettings
 import com.example.core.config.CreditSmsPreset
+import com.example.ui.components.CapsuleFilterChip
 import com.example.ui.components.FormSectionCard
+import com.example.ui.components.InsetRowDivider
 import com.example.ui.components.NexusPrimaryButton
 import com.example.ui.components.NexusTextField
 import com.example.ui.theme.LocalNexusSemanticColors
+import com.example.ui.theme.NexusRadius
 
 @Composable
 fun CreditSmsSettingsCard(
@@ -189,60 +196,62 @@ fun CreditSmsSettingsCard(
         title = "Messaging Services & SMS Presets",
         subtitle = "Control each messaging channel individually and customize your credit balance SMS templates"
     ) {
-        // Permission & telephony status banner
+        // Permission & telephony status banner (left-accented tonal strip)
+        val permOk = hasSmsPermission && hasTelephony
+        val permAccent = if (permOk) semantics.income else semantics.warning
         Surface(
-            shape = RoundedCornerShape(12.dp),
-            color = if (hasSmsPermission && hasTelephony) {
-                semantics.success.copy(alpha = 0.12f)
-            } else {
-                MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.7f)
-            },
-            border = BorderStroke(
-                1.dp,
-                if (hasSmsPermission && hasTelephony) semantics.success.copy(alpha = 0.35f)
-                else semantics.borderSubtle
-            ),
+            shape = RoundedCornerShape(NexusRadius.md),
+            color = if (permOk) semantics.incomeContainer else semantics.warningContainer,
             modifier = Modifier.fillMaxWidth()
         ) {
-            Row(
-                modifier = Modifier.padding(12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Icon(
-                    imageVector = if (hasSmsPermission && hasTelephony) Icons.Rounded.CheckCircle else Icons.Rounded.WarningAmber,
-                    contentDescription = null,
-                    tint = if (hasSmsPermission && hasTelephony) semantics.success else MaterialTheme.colorScheme.onTertiaryContainer,
-                    modifier = Modifier.size(20.dp)
+            Row(modifier = Modifier.height(IntrinsicSize.Min)) {
+                Box(
+                    modifier = Modifier
+                        .width(4.dp)
+                        .fillMaxHeight()
+                        .background(permAccent)
                 )
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = when {
-                            !hasTelephony -> "No cellular SMS radio detected"
-                            hasSmsPermission -> "SMS permission granted"
-                            else -> "SMS permission required"
-                        },
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.SemiBold
+                Row(
+                    modifier = Modifier.padding(12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Icon(
+                        imageVector = if (permOk) Icons.Rounded.CheckCircle else Icons.Rounded.WarningAmber,
+                        contentDescription = null,
+                        tint = permAccent,
+                        modifier = Modifier.size(20.dp)
                     )
-                    Text(
-                        text = when {
-                            !hasTelephony -> "Background SMS will fail honestly on Wi-Fi-only devices; WhatsApp/Share still work if enabled."
-                            hasSmsPermission -> "Uses your phone SIM plan directly with real SENT / DELIVERED / FAILED tracking."
-                            else -> "Grant permission once to auto-send credit balance SMS right after checkout."
-                        },
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-                if (!hasSmsPermission) {
-                    OutlinedButton(
-                        onClick = { permissionLauncher.launch(Manifest.permission.SEND_SMS) },
-                        modifier = Modifier
-                            .heightIn(min = 48.dp)
-                            .testTag("settings_grant_sms_permission_button")
-                    ) {
-                        Text("Allow")
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = when {
+                                !hasTelephony -> "No cellular SMS radio detected"
+                                hasSmsPermission -> "SMS permission granted"
+                                else -> "SMS permission required"
+                            },
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Text(
+                            text = when {
+                                !hasTelephony -> "Background SMS will fail honestly on Wi-Fi-only devices; WhatsApp/Share still work if enabled."
+                                hasSmsPermission -> "Uses your phone SIM plan directly with real SENT / DELIVERED / FAILED tracking."
+                                else -> "Grant permission once to auto-send credit balance SMS right after checkout."
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    if (!hasSmsPermission) {
+                        OutlinedButton(
+                            onClick = { permissionLauncher.launch(Manifest.permission.SEND_SMS) },
+                            shape = RoundedCornerShape(NexusRadius.md),
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .testTag("settings_grant_sms_permission_button")
+                        ) {
+                            Text("Allow")
+                        }
                     }
                 }
             }
@@ -375,10 +384,11 @@ fun CreditSmsSettingsCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             presetOptions.forEach { preset ->
-                FilterChip(
+                CapsuleFilterChip(
+                    label = preset.label,
                     selected = defaultPresetId.equals(preset.id, ignoreCase = true),
                     onClick = {
                         workingSettings = applyQuickTemplate(workingSettings, activeEditingOption.id, editingTemplateText)
@@ -386,7 +396,6 @@ fun CreditSmsSettingsCard(
                         editingPresetId = preset.id
                         editingTemplateText = workingSettings.resolveCreditSmsPresetOption(preset.id).template
                     },
-                    label = { Text(preset.label) },
                     modifier = Modifier.testTag("settings_default_sms_preset_${preset.id}")
                 )
             }
@@ -431,29 +440,36 @@ fun CreditSmsSettingsCard(
             modifier = Modifier.fillMaxWidth()
         )
 
-        // Live preview box
+        // Live preview bubble (borderless left-accented tonal surface)
         Surface(
-            shape = RoundedCornerShape(12.dp),
-            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
-            border = BorderStroke(1.dp, semantics.borderSubtle),
+            shape = RoundedCornerShape(NexusRadius.md),
+            color = semantics.tonalSurface,
             modifier = Modifier.fillMaxWidth()
         ) {
-            Column(
-                modifier = Modifier.padding(12.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
-                Text(
-                    text = "Live SMS Preview (${activeEditingOption.label})",
-                    style = MaterialTheme.typography.labelSmall,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.primary
+            Row(modifier = Modifier.height(IntrinsicSize.Min)) {
+                Box(
+                    modifier = Modifier
+                        .width(3.dp)
+                        .fillMaxHeight()
+                        .background(MaterialTheme.colorScheme.primary)
                 )
-                Text(
-                    text = livePreview,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.testTag("settings_sms_preset_preview")
-                )
+                Column(
+                    modifier = Modifier.padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Text(
+                        text = "Live SMS Preview (${activeEditingOption.label})",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    Text(
+                        text = livePreview,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.testTag("settings_sms_preset_preview")
+                    )
+                }
             }
         }
 

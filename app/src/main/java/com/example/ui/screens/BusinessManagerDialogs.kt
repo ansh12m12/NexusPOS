@@ -1,8 +1,8 @@
 package com.example.ui.screens
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -25,12 +25,9 @@ import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
@@ -52,8 +49,11 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.example.core.database.OrganisationEntity
 import com.example.core.datastore.AppLanguage
+import com.example.ui.components.CapsuleFilterChip
+import com.example.ui.components.InsetRowDivider
 import com.example.ui.components.NexusInitialAvatar
 import com.example.ui.theme.LocalNexusSemanticColors
+import com.example.ui.theme.NexusRadius
 
 private val businessTypes = listOf("GENERAL", "GROCERY", "SUPERMARKET", "GARMENTS", "ELECTRONICS", "PHARMACY", "WHOLESALE")
 private val taxSchemes = listOf("GST", "VAT", "SALES_TAX", "NONE")
@@ -80,7 +80,6 @@ fun BusinessSwitcherDialog(
         Surface(
             shape = RoundedCornerShape(24.dp),
             color = MaterialTheme.colorScheme.surface,
-            border = BorderStroke(1.dp, semantics.borderSubtle),
             tonalElevation = 4.dp,
             modifier = Modifier
                 .fillMaxWidth()
@@ -143,10 +142,6 @@ fun BusinessSwitcherDialog(
                             } else {
                                 semantics.inputResting
                             },
-                            border = BorderStroke(
-                                width = if (isActive) 1.5.dp else 1.dp,
-                                color = if (isActive) MaterialTheme.colorScheme.primary else semantics.borderSubtle
-                            ),
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .testTag("business_switcher_item_${org.id}")
@@ -215,7 +210,7 @@ fun BusinessSwitcherDialog(
                     }
                 }
 
-                HorizontalDivider(color = semantics.borderSubtle)
+                InsetRowDivider(startIndent = 0.dp, endIndent = 0.dp)
 
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -276,7 +271,7 @@ fun BusinessProfileEditDialog(
         Surface(
             shape = RoundedCornerShape(24.dp),
             color = MaterialTheme.colorScheme.surface,
-            border = BorderStroke(1.dp, semantics.borderSubtle),
+            shadowElevation = 1.dp,
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp, vertical = 24.dp)
@@ -306,10 +301,10 @@ fun BusinessProfileEditDialog(
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     businessTypes.forEach { type ->
-                        FilterChip(
+                        CapsuleFilterChip(
+                            label = type.lowercase().replaceFirstChar { it.uppercase() },
                             selected = businessType == type,
-                            onClick = { businessType = type },
-                            label = { Text(type.lowercase().replaceFirstChar { it.uppercase() }) }
+                            onClick = { businessType = type }
                         )
                     }
                 }
@@ -319,10 +314,10 @@ fun BusinessProfileEditDialog(
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     currencyOptions.forEach { code ->
-                        FilterChip(
+                        CapsuleFilterChip(
+                            label = code,
                             selected = currency == code,
-                            onClick = { currency = code },
-                            label = { Text(code) }
+                            onClick = { currency = code }
                         )
                     }
                 }
@@ -332,10 +327,10 @@ fun BusinessProfileEditDialog(
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     taxSchemes.forEach { scheme ->
-                        FilterChip(
+                        CapsuleFilterChip(
+                            label = scheme.replace("_", " "),
                             selected = taxScheme == scheme,
-                            onClick = { taxScheme = scheme },
-                            label = { Text(scheme.replace("_", " ")) }
+                            onClick = { taxScheme = scheme }
                         )
                     }
                 }
@@ -374,10 +369,10 @@ fun BusinessProfileEditDialog(
                 Text("Default Language", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     AppLanguage.entries.forEach { lang ->
-                        FilterChip(
+                        CapsuleFilterChip(
+                            label = lang.displayName,
                             selected = language == lang,
-                            onClick = { language = lang },
-                            label = { Text(lang.displayName) }
+                            onClick = { language = lang }
                         )
                     }
                 }
@@ -389,8 +384,15 @@ fun BusinessProfileEditDialog(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    OutlinedButton(onClick = onDismiss, modifier = Modifier.weight(1f)) {
-                        Text("Cancel")
+                    Surface(
+                        onClick = onDismiss,
+                        shape = RoundedCornerShape(NexusRadius.md),
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        modifier = Modifier.weight(1f).heightIn(min = 48.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Text("Cancel", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurface)
+                        }
                     }
                     Button(
                         onClick = {

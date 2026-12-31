@@ -187,7 +187,8 @@ class MainActivity : ComponentActivity() {
                 RetailCoreTheme(
                     darkTheme = darkTheme,
                     palette = prefs.themePalette,
-                    oledDark = prefs.oledTrueBlack
+                    oledDark = prefs.oledTrueBlack,
+                    uiStyle = prefs.uiStylePreset
                 ) {
                     RetailCoreRoot(
                         prefs = prefs,
@@ -1135,6 +1136,7 @@ private fun AuthenticatedRetailCoreShell(
                             employee = currentStaff,
                             themeMode = prefs.themeMode,
                             themePalette = prefs.themePalette,
+                            uiStylePreset = prefs.uiStylePreset,
                             oledTrueBlack = prefs.oledTrueBlack,
                             scanBeepEnabled = prefs.scanBeepEnabled,
                             thermalPaperWidthChars = prefs.thermalPaperWidthChars,
@@ -1142,6 +1144,7 @@ private fun AuthenticatedRetailCoreShell(
                             language = prefs.language,
                             onThemeChange = vm::setThemeMode,
                             onPaletteChange = vm::setThemePalette,
+                            onUiStyleChange = vm::setUiStylePreset,
                             onOledTrueBlackChange = vm::setOledTrueBlack,
                             onScanBeepChange = vm::setScanBeepEnabled,
                             onThermalPaperWidthChange = vm::setThermalPaperWidthChars,

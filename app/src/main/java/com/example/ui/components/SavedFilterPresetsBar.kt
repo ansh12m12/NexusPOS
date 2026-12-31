@@ -13,13 +13,15 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.BookmarkAdd
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.FilterList
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -30,8 +32,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.core.config.SavedFilterPreset
+import com.example.ui.theme.LocalNexusSemanticColors
 
 /**
  * Horizontal strip of saved one-tap filter presets inspired by AureusERP's Table Views plugin.
@@ -58,20 +62,39 @@ fun SavedFilterPresetsBar(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
+        val semantics = LocalNexusSemanticColors.current
         presets.forEach { preset ->
             val selected = activePresetId == preset.id
-            FilterChip(
-                selected = selected,
+            val bgColor = if (selected) MaterialTheme.colorScheme.primaryContainer else semantics.tonalSurface
+            val fgColor = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
+            Surface(
                 onClick = { onApplyPreset(preset) },
-                leadingIcon = {
+                shape = RoundedCornerShape(14.dp),
+                color = bgColor,
+                modifier = Modifier
+                    .heightIn(min = 48.dp)
+                    .testTag("saved_preset_chip_${preset.id}")
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.padding(start = 12.dp, end = if (selected) 0.dp else 12.dp)
+                ) {
                     Icon(
                         imageVector = Icons.Rounded.FilterList,
                         contentDescription = null,
-                        modifier = Modifier.size(16.dp)
+                        tint = fgColor,
+                        modifier = Modifier.size(15.dp)
                     )
-                },
-                trailingIcon = if (selected) {
-                    {
+                    Text(
+                        text = preset.name,
+                        style = MaterialTheme.typography.labelMedium.copy(
+                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
+                        ),
+                        color = fgColor,
+                        maxLines = 1
+                    )
+                    if (selected) {
                         IconButton(
                             onClick = { onDeletePreset(preset) },
                             modifier = Modifier.testTag("delete_preset_${preset.id}")
@@ -79,16 +102,13 @@ fun SavedFilterPresetsBar(
                             Icon(
                                 imageVector = Icons.Rounded.Close,
                                 contentDescription = "Remove saved view",
+                                tint = fgColor,
                                 modifier = Modifier.size(16.dp)
                             )
                         }
                     }
-                } else null,
-                label = { Text(preset.name) },
-                modifier = Modifier
-                    .heightIn(min = 48.dp)
-                    .testTag("saved_preset_chip_${preset.id}")
-            )
+                }
+            }
         }
         if (canSaveCurrent) {
             TextButton(

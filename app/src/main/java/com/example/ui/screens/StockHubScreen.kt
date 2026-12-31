@@ -4,15 +4,16 @@ import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -23,36 +24,29 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.Archive
 import androidx.compose.material.icons.rounded.Chat
 import androidx.compose.material.icons.rounded.Download
-import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Inventory2
 import androidx.compose.material.icons.rounded.LocalOffer
 import androidx.compose.material.icons.rounded.Lock
-import androidx.compose.material.icons.rounded.QrCode2
-import androidx.compose.material.icons.rounded.QrCodeScanner
-import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.SwapVert
 import androidx.compose.material.icons.rounded.UploadFile
 import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -66,68 +60,74 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import coil.compose.AsyncImage
 import com.example.R
-import com.example.core.data.WeightUnitHelper
+import com.example.core.config.NegativeStockPolicy
+import com.example.core.config.SavedFilterPreset
+import com.example.core.data.ActivityRepository
 import com.example.core.database.BranchEntity
 import com.example.core.database.EmployeeEntity
 import com.example.core.database.OrganisationEntity
 import com.example.core.database.ProductEntity
-import com.example.core.database.ProductVariantEntity
+import com.example.core.database.PurchaseOrderEntity
+import com.example.core.database.RecordActivityEntity
 import com.example.core.database.StockMovementEntity
-import kotlinx.coroutines.CancellationException
+import com.example.core.datastore.AppPreferences
+import com.example.core.domain.ProductTagHelper
+import com.example.core.domain.StockShortfall
+import com.example.core.domain.StoreContext
 import com.example.core.hardware.BarcodeLabelDialog
 import com.example.core.hardware.BarcodeScannerDialog
 import com.example.core.security.EmployeeRole
 import com.example.core.security.Permission
 import com.example.core.security.RbacPolicy
+import com.example.core.util.NexusFormatters
 import com.example.ui.components.BrandedEmptyState
+import com.example.ui.components.CapsuleFilterChip
 import com.example.ui.components.CeramicComboboxSearch
-import com.example.ui.components.KpiMetricCard
-import com.example.ui.components.NexusGliderTabItem
-import com.example.ui.components.NexusGliderTabs
-import com.example.ui.components.NexusPressCard
-import com.example.ui.components.NexusSearchField
-import com.example.ui.components.NexusStatusTag
-import com.example.ui.components.NexusTabTitle
-import com.example.ui.components.NexusTagTone
-import com.example.ui.components.ProductCategoryGlyph
-import com.example.ui.components.SectionHeader
-import com.example.ui.components.SwipeActionRow
-import com.example.core.config.NegativeStockPolicy
-import com.example.core.config.SavedFilterPreset
-import com.example.core.data.ActivityRepository
-import com.example.core.datastore.AppPreferences
-import com.example.core.domain.ProductTagHelper
-import com.example.core.domain.StockShortfall
-import com.example.core.domain.StoreContext
-import com.example.core.database.PurchaseOrderEntity
-import com.example.core.database.RecordActivityEntity
+import com.example.ui.components.DateGroupHeader
+import com.example.ui.components.InsetRowDivider
+import com.example.ui.components.InsetSectionCard
+import com.example.ui.components.InsetSectionHeader
+import com.example.ui.components.MoneyKind
 import com.example.ui.components.NegativeStockBlockedDialog
 import com.example.ui.components.NegativeStockConfirmDialog
+import com.example.ui.components.NexusGliderTabItem
+import com.example.ui.components.NexusGliderTabs
+import com.example.ui.components.NexusTabTitle
 import com.example.ui.components.RecordTimelineSheet
 import com.example.ui.components.SavedFilterPresetsBar
 import com.example.ui.components.rememberReducedMotion
 import com.example.ui.components.staggeredEntrance
 import com.example.ui.theme.LocalNexusSemanticColors
+import com.example.ui.theme.NexusElevation
+import com.example.ui.theme.NexusRadius
 import com.example.ui.theme.TabularNumberStyle
 import com.example.ui.viewmodel.InventoryViewModel
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import com.example.core.util.NexusFormatters
-import java.util.Date
-import java.util.Locale
 
 private val stockTabTitles = listOf("Products", "Movements", "Suppliers", "PO & GRN")
+
+private sealed interface MovementTimelineRow {
+    val key: String
+    data class DayHeader(val dateLabel: String, val inCount: Int, val outCount: Int) : MovementTimelineRow {
+        override val key: String = "mv_hdr:$dateLabel"
+    }
+    data class Entry(
+        val movement: StockMovementEntity,
+        val isFirst: Boolean,
+        val isLast: Boolean
+    ) : MovementTimelineRow {
+        override val key: String = movement.id
+    }
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -549,35 +549,34 @@ fun StockHubScreen(
                                     onClick = { showFilterSheet = true }
                                 )
                                 if (filterMode != "ALL") {
-                                    FilterChip(
+                                    CapsuleFilterChip(
+                                        label = "$filterMode ×",
                                         selected = true,
-                                        onClick = { filterMode = "ALL"; activePresetId = null },
-                                        label = { Text("$filterMode ×") },
-                                        modifier = Modifier.heightIn(min = 48.dp)
+                                        onClick = { filterMode = "ALL"; activePresetId = null }
                                     )
                                 }
                                 if (tagFilter.isNotBlank()) {
-                                    FilterChip(
+                                    CapsuleFilterChip(
+                                        label = "#$tagFilter ×",
                                         selected = true,
-                                        onClick = { tagFilter = ""; activePresetId = null },
-                                        label = { Text("#$tagFilter ×") },
-                                        modifier = Modifier.heightIn(min = 48.dp)
+                                        onClick = { tagFilter = ""; activePresetId = null }
                                     )
                                 }
                                 if (canEdit && reorderCandidates.isNotEmpty() && suppliers.isNotEmpty()) {
                                     OutlinedButton(
                                         onClick = { showReorderSupplierPicker = true },
+                                        shape = RoundedCornerShape(NexusRadius.md),
                                         modifier = Modifier.heightIn(min = 48.dp).testTag("stock_smart_reorder_po_button")
                                     ) {
                                         Text("Draft PO (${reorderCandidates.size})")
                                     }
                                 }
                                 if (oversoldProducts.isNotEmpty() && filterMode != "OVERSOLD") {
-                                    FilterChip(
+                                    CapsuleFilterChip(
+                                        label = "Oversold (${oversoldProducts.size})",
                                         selected = false,
                                         onClick = { filterMode = "OVERSOLD"; activePresetId = null },
-                                        label = { Text("Oversold (${oversoldProducts.size})") },
-                                        modifier = Modifier.heightIn(min = 48.dp).testTag("stock_filter_oversold_chip")
+                                        modifier = Modifier.testTag("stock_filter_oversold_chip")
                                     )
                                 }
                             }
@@ -671,73 +670,61 @@ fun StockHubScreen(
                                 )
                             }
                         } else {
-                            items(filteredProducts, key = { it.id }, contentType = { "product" }) { product ->
+                            itemsIndexed(filteredProducts, key = { _, p -> p.id }, contentType = { _, _ -> "product" }) { idx, product ->
                                 val itemVariants = variantsByProductId[product.id].orEmpty()
-                                if (canEdit) {
-                                    SwipeActionRow(
-                                        startIcon = Icons.Rounded.Edit,
-                                        startLabel = "Edit",
-                                        onSwipeStartToEnd = {
-                                            editingProduct = product
-                                            showProductEditor = true
-                                        },
-                                        endIcon = Icons.Rounded.SwapVert,
-                                        endLabel = "Adjust",
-                                        endContainerColor = MaterialTheme.colorScheme.tertiaryContainer,
-                                        endContentColor = MaterialTheme.colorScheme.onTertiaryContainer,
-                                        onSwipeEndToStart = { adjustingProduct = product }
-                                    ) {
-                                        ProductCard(
-                                            product = product,
-                                            variants = itemVariants,
-                                            currencySymbol = currencySymbol,
-                                            canViewCost = canViewCost,
-                                            canEdit = canEdit,
-                                            isExpiringSoon = product.id in expiringIds,
-                                            onLabelClick = { labelProduct = product },
-                                            onAdjustClick = { adjustingProduct = product },
-                                            onEditClick = {
-                                                editingProduct = product
-                                                showProductEditor = true
-                                            },
-                                            onArchiveClick = { archiveTarget = product }
-                                        )
-                                    }
-                                } else {
-                                    ProductCard(
-                                        product = product,
-                                        variants = itemVariants,
-                                        currencySymbol = currencySymbol,
-                                        canViewCost = canViewCost,
-                                        canEdit = canEdit,
-                                        isExpiringSoon = product.id in expiringIds,
-                                        onLabelClick = { labelProduct = product },
-                                        onAdjustClick = { adjustingProduct = product },
-                                        onEditClick = {
-                                            editingProduct = product
-                                            showProductEditor = true
-                                        },
-                                        onArchiveClick = { archiveTarget = product }
-                                    )
-                                }
+                                ProductCard(
+                                    product = product,
+                                    variants = itemVariants,
+                                    currencySymbol = currencySymbol,
+                                    canViewCost = canViewCost,
+                                    canEdit = canEdit,
+                                    isExpiringSoon = product.id in expiringIds,
+                                    isFirst = idx == 0,
+                                    isLast = idx == filteredProducts.lastIndex,
+                                    onLabelClick = { labelProduct = product },
+                                    onAdjustClick = { adjustingProduct = product },
+                                    onEditClick = {
+                                        editingProduct = product
+                                        showProductEditor = true
+                                    },
+                                    onArchiveClick = { archiveTarget = product }
+                                )
                             }
                         }
                     }
                 }
 
                 1 -> {
+                    val semantics = LocalNexusSemanticColors.current
+                    val movementRows = remember(movements) {
+                        val sorted = movements.sortedByDescending { it.createdAtMs }
+                        val grouped = linkedMapOf<String, MutableList<StockMovementEntity>>()
+                        sorted.forEach { mv ->
+                            val lbl = NexusFormatters.formatDateHeader(mv.createdAtMs)
+                            grouped.getOrPut(lbl) { mutableListOf() }.add(mv)
+                        }
+                        buildList {
+                            grouped.forEach { (dateLabel, items) ->
+                                val inCount = items.count { it.qtyDelta >= 0.0 }
+                                val outCount = items.size - inCount
+                                add(MovementTimelineRow.DayHeader(dateLabel, inCount, outCount))
+                                items.forEachIndexed { idx, mv ->
+                                    add(MovementTimelineRow.Entry(mv, isFirst = idx == 0, isLast = idx == items.lastIndex))
+                                }
+                            }
+                        }
+                    }
                     LazyColumn(
                         modifier = Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                        contentPadding = PaddingValues(16.dp)
                     ) {
                         item {
-                            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Column(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(bottom = 14.dp)) {
                                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
-                                    KpiMetricCard(
+                                    StockKpiTile(
                                         title = "Stock Value",
                                         value = if (canViewCost) {
-                                            com.example.core.util.NexusFormatters.formatMoney(currencySymbol, valuation.totalValue)
+                                            NexusFormatters.formatMoneyWhole(currencySymbol, valuation.totalValue)
                                         } else {
                                             "Hidden"
                                         },
@@ -747,33 +734,35 @@ fun StockHubScreen(
                                         containerColor = MaterialTheme.colorScheme.primaryContainer,
                                         modifier = Modifier.weight(1f)
                                     )
-                                    KpiMetricCard(
+                                    StockKpiTile(
                                         title = "Active SKUs",
                                         value = valuation.productCount.toString(),
                                         subtitle = "${categories.size} categories",
                                         icon = Icons.Rounded.LocalOffer,
-                                        accentColor = MaterialTheme.colorScheme.secondary,
-                                        containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                                        accentColor = semantics.neutral,
+                                        containerColor = semantics.neutralContainer,
                                         modifier = Modifier.weight(1f)
                                     )
                                 }
                                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
-                                    KpiMetricCard(
+                                    StockKpiTile(
                                         title = "Low Stock",
                                         value = valuation.lowStockCount.toString(),
                                         subtitle = "At or below min alert",
                                         icon = Icons.Rounded.WarningAmber,
-                                        accentColor = MaterialTheme.colorScheme.tertiary,
-                                        containerColor = MaterialTheme.colorScheme.tertiaryContainer,
+                                        accentColor = semantics.warning,
+                                        containerColor = semantics.warningContainer,
+                                        showBottomAccent = valuation.lowStockCount > 0,
                                         modifier = Modifier.weight(1f)
                                     )
-                                    KpiMetricCard(
+                                    StockKpiTile(
                                         title = "Zero / Oversold",
                                         value = valuation.outOfStockCount.toString(),
-                                        subtitle = if (oversoldProducts.isNotEmpty()) "${oversoldProducts.size} negative to reconcile" else "${expiringProducts.size} expiring <30d",
+                                        subtitle = if (oversoldProducts.isNotEmpty()) "${oversoldProducts.size} negative to fix" else "${expiringProducts.size} expiring <30d",
                                         icon = Icons.Rounded.WarningAmber,
-                                        accentColor = MaterialTheme.colorScheme.error,
-                                        containerColor = MaterialTheme.colorScheme.errorContainer,
+                                        accentColor = semantics.expense,
+                                        containerColor = semantics.expenseContainer,
+                                        showBottomAccent = valuation.outOfStockCount > 0 || oversoldProducts.isNotEmpty(),
                                         modifier = Modifier.weight(1f)
                                     )
                                 }
@@ -782,51 +771,104 @@ fun StockHubScreen(
 
                         if (expiringProducts.isNotEmpty()) {
                             item {
-                                SectionHeader("Expiring Within 30 Days")
+                                InsetSectionHeader("Expiring Within 30 Days", modifier = Modifier.padding(bottom = 6.dp))
                             }
-                            items(expiringProducts, key = { "exp_${it.id}" }, contentType = { "expiring_product" }) { p ->
+                            itemsIndexed(expiringProducts, key = { _, p -> "exp_${p.id}" }, contentType = { _, _ -> "expiring_product" }) { idx, p ->
                                 val daysLeft = ((p.expiryDateMs - System.currentTimeMillis()) / 86_400_000L).coerceAtLeast(0L)
+                                val isFirst = idx == 0
+                                val isLast = idx == expiringProducts.lastIndex
+                                val rowShape = RoundedCornerShape(
+                                    topStart = if (isFirst) NexusRadius.lg else 0.dp,
+                                    topEnd = if (isFirst) NexusRadius.lg else 0.dp,
+                                    bottomStart = if (isLast) NexusRadius.lg else 0.dp,
+                                    bottomEnd = if (isLast) NexusRadius.lg else 0.dp
+                                )
                                 Surface(
-                                    shape = MaterialTheme.shapes.medium,
-                                    color = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.55f),
-                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.tertiary.copy(alpha = 0.4f)),
+                                    shape = rowShape,
+                                    color = semantics.warningContainer.copy(alpha = 0.6f),
                                     modifier = Modifier.fillMaxWidth()
                                 ) {
-                                    Row(
-                                        modifier = Modifier.padding(12.dp),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Column(modifier = Modifier.weight(1f)) {
-                                            Text(p.name, style = MaterialTheme.typography.titleSmall)
-                                            Text(
-                                                "Batch: ${p.batchNumber.ifBlank { "N/A" }} · Qty: ${formatQty(p.stockQty)} ${p.unit}",
-                                                style = MaterialTheme.typography.bodySmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    Column {
+                                        Row(modifier = Modifier.height(IntrinsicSize.Min)) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .width(3.5.dp)
+                                                    .fillMaxHeight()
+                                                    .background(semantics.warning)
                                             )
+                                            Row(
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .padding(horizontal = 12.dp, vertical = 11.dp),
+                                                horizontalArrangement = Arrangement.SpaceBetween,
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                Column(modifier = Modifier.weight(1f)) {
+                                                    Text(p.name, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold))
+                                                    Text(
+                                                        "Batch: ${p.batchNumber.ifBlank { "N/A" }} · Qty: ${formatQty(p.stockQty)} ${p.unit}",
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                    )
+                                                }
+                                                Surface(shape = RoundedCornerShape(NexusRadius.pill), color = semantics.warningContainer) {
+                                                    Text(
+                                                        text = if (daysLeft == 0L) "● Today" else "● ${daysLeft}d left",
+                                                        style = MaterialTheme.typography.labelSmall.merge(TabularNumberStyle).copy(fontWeight = FontWeight.SemiBold),
+                                                        color = semantics.warning,
+                                                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp)
+                                                    )
+                                                }
+                                            }
                                         }
-                                        Text(
-                                            text = if (daysLeft == 0L) "Expired/Today" else "${daysLeft}d left",
-                                            style = MaterialTheme.typography.labelLarge.merge(TabularNumberStyle),
-                                            color = MaterialTheme.colorScheme.tertiary,
-                                            fontWeight = FontWeight.Bold
-                                        )
+                                        if (!isLast) {
+                                            InsetRowDivider(startIndent = 16.dp, endIndent = 14.dp)
+                                        }
                                     }
                                 }
                             }
+                            item { Spacer(Modifier.height(14.dp)) }
                         }
 
                         item {
-                            SectionHeader("Stock Movement Ledger (Append-Only)")
+                            InsetSectionHeader("Stock Movement Ledger", modifier = Modifier.padding(bottom = 4.dp))
                         }
 
-                        if (movements.isEmpty()) {
+                        if (movementRows.isEmpty()) {
                             item {
                                 EmptyHintCard("No stock movements yet. Opening stock, GRNs, and adjustments are permanently logged here.")
                             }
                         } else {
-                            items(movements, key = { it.id }, contentType = { "stock_movement" }) { mv ->
-                                MovementRowCard(movement = mv, formattedTime = NexusFormatters.formatDateTimeShort(mv.createdAtMs))
+                            items(movementRows, key = { it.key }, contentType = { row ->
+                                if (row is MovementTimelineRow.DayHeader) "mv_hdr" else "stock_movement"
+                            }) { row ->
+                                when (row) {
+                                    is MovementTimelineRow.DayHeader -> {
+                                        val summary = buildList {
+                                            if (row.inCount > 0) add("+${row.inCount} in")
+                                            if (row.outCount > 0) add("-${row.outCount} out")
+                                        }.joinToString(" · ")
+                                        val kind = when {
+                                            row.inCount > row.outCount -> MoneyKind.INCOME
+                                            row.outCount > row.inCount -> MoneyKind.EXPENSE
+                                            else -> MoneyKind.DEFAULT
+                                        }
+                                        DateGroupHeader(
+                                            dateLabel = row.dateLabel,
+                                            summaryText = summary.ifBlank { null },
+                                            summaryKind = kind,
+                                            modifier = Modifier.padding(top = 8.dp, bottom = 4.dp)
+                                        )
+                                    }
+                                    is MovementTimelineRow.Entry -> {
+                                        MovementRowCard(
+                                            movement = row.movement,
+                                            formattedTime = NexusFormatters.formatTimeOnly(row.movement.createdAtMs),
+                                            isFirst = row.isFirst,
+                                            isLast = row.isLast
+                                        )
+                                    }
+                                }
                             }
                         }
                     }
@@ -1104,34 +1146,39 @@ fun StockHubScreen(
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
-                    suppliers.forEach { sup ->
-                        Surface(
-                            onClick = {
-                                showReorderSupplierPicker = false
-                                vm.createPurchaseOrder(
-                                    branchId = branchId,
-                                    branchCode = branchCode,
-                                    actor = actor,
-                                    supplier = sup,
-                                    lines = draftLines,
-                                    notes = "Smart Reorder Draft (${draftLines.size} items)"
-                                ) {
-                                    selectedTab = 3
-                                    onShowMessage("Draft PO created for ${sup.name}")
-                                }
-                            },
-                            shape = RoundedCornerShape(12.dp),
-                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
+                    InsetSectionCard {
+                        suppliers.forEachIndexed { idx, sup ->
+                            Surface(
+                                onClick = {
+                                    showReorderSupplierPicker = false
+                                    vm.createPurchaseOrder(
+                                        branchId = branchId,
+                                        branchCode = branchCode,
+                                        actor = actor,
+                                        supplier = sup,
+                                        lines = draftLines,
+                                        notes = "Smart Reorder Draft (${draftLines.size} items)"
+                                    ) {
+                                        selectedTab = 3
+                                        onShowMessage("Draft PO created for ${sup.name}")
+                                    }
+                                },
+                                color = MaterialTheme.colorScheme.surface,
+                                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
                             ) {
-                                Text(sup.name, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
-                                Text("Select", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+                                Column {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(sup.name, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                                        Text("Select", style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold), color = MaterialTheme.colorScheme.primary)
+                                    }
+                                    if (idx < suppliers.lastIndex) {
+                                        InsetRowDivider(startIndent = 14.dp, endIndent = 14.dp)
+                                    }
+                                }
                             }
                         }
                     }

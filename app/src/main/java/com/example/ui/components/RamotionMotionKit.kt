@@ -16,7 +16,6 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -226,11 +225,11 @@ fun FoldingActionCard(
     Surface(
         shape = shape,
         color = if (expanded) {
-            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.14f)
+            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.18f)
         } else {
             MaterialTheme.colorScheme.surface
         },
-        border = BorderStroke(if (expanded) 1.5.dp else 1.dp, borderStrokeColor),
+        shadowElevation = if (expanded) 4.dp else 1.dp,
         modifier = modifier
             .fillMaxWidth()
             .springPressScale(interaction, reducedMotion, pressedScale = 0.985f)

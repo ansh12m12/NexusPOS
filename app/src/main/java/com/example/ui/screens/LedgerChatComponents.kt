@@ -12,8 +12,11 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -61,6 +64,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -75,9 +79,16 @@ import com.example.core.automation.LedgerAttachmentStorage
 import com.example.core.data.WeightUnitHelper
 import com.example.core.database.PurchaseOrderEntity
 import com.example.core.database.PurchaseOrderItemEntity
+import com.example.ui.components.CapsuleFilterChip
+import com.example.ui.components.DateGroupHeader
+import com.example.ui.components.InsetRowDivider
+import com.example.ui.components.MoneyAmountText
+import com.example.ui.components.MoneyKind
 import com.example.ui.components.NexusTextField
 import com.example.ui.theme.LocalNexusSemanticColors
 import com.example.ui.theme.MonoTabularStyle
+import com.example.ui.theme.NexusElevation
+import com.example.ui.theme.NexusRadius
 import com.example.ui.theme.TabularNumberStyle
 import com.example.core.util.NexusFormatters
 import kotlinx.coroutines.launch
@@ -92,7 +103,11 @@ import kotlin.math.abs
 sealed interface LedgerTimelineItem<out T> {
     val key: String
 
-    data class DateHeader(val label: String) : LedgerTimelineItem<Nothing> {
+    data class DateHeader(
+        val label: String,
+        val summaryText: String? = null,
+        val summaryKind: MoneyKind = MoneyKind.DEFAULT
+    ) : LedgerTimelineItem<Nothing> {
         override val key: String = "hdr:$label"
     }
 
@@ -113,32 +128,46 @@ fun formatLedgerTimeOnly(timeMs: Long): String =
     NexusFormatters.formatTimeOnly(timeMs)
 
 @Composable
-fun LedgerChatDateChip(label: String, modifier: Modifier = Modifier) {
-    val semantics = LocalNexusSemanticColors.current
-    Box(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(vertical = 6.dp),
-        contentAlignment = Alignment.Center
-    ) {
-        Surface(
-            shape = RoundedCornerShape(50),
-            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.85f),
-            border = BorderStroke(1.dp, semantics.borderSubtle)
+fun LedgerChatDateChip(
+    label: String,
+    modifier: Modifier = Modifier,
+    summaryText: String? = null,
+    summaryKind: MoneyKind = MoneyKind.DEFAULT
+) {
+    if (!summaryText.isNullOrBlank()) {
+        DateGroupHeader(
+            dateLabel = label,
+            summaryText = summaryText,
+            summaryKind = summaryKind,
+            modifier = modifier.padding(top = 6.dp, bottom = 2.dp)
+        )
+    } else {
+        val semantics = LocalNexusSemanticColors.current
+        Box(
+            modifier = modifier
+                .fillMaxWidth()
+                .padding(vertical = 6.dp),
+            contentAlignment = Alignment.Center
         ) {
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelSmall,
-                fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
-            )
+            Surface(
+                shape = RoundedCornerShape(NexusRadius.pill),
+                color = semantics.tonalSurface
+            ) {
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
+                )
+            }
         }
     }
 }
 
 /**
- * Chat-style ledger bubble used across both Customer (Khata) and Supplier pages.
+ * Borderless elevated chat-style ledger bubble with a slim polarity accent strip
+ * and crisp tabular MoneyAmountText (used across Customer Khata and Supplier pages).
  */
 @Composable
 fun LedgerChatBubble(
@@ -163,22 +192,13 @@ fun LedgerChatBubble(
     testTag: String = ""
 ) {
     val semantics = LocalNexusSemanticColors.current
-    val accentColor = if (isDebit) MaterialTheme.colorScheme.error else semantics.success
-    val bubbleTint = if (isDebit) {
-        MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.34f)
-    } else {
-        semantics.success.copy(alpha = 0.12f)
-    }
-    val bubbleBorder = if (isDebit) {
-        MaterialTheme.colorScheme.error.copy(alpha = 0.28f)
-    } else {
-        semantics.success.copy(alpha = 0.30f)
-    }
+    val accentColor = if (isDebit) semantics.expense else semantics.income
+    val accentContainer = if (isDebit) semantics.expenseContainer else semantics.incomeContainer
     val bubbleShape = RoundedCornerShape(
-        topStart = 18.dp,
-        topEnd = 18.dp,
-        bottomStart = if (alignEnd) 18.dp else 4.dp,
-        bottomEnd = if (alignEnd) 4.dp else 18.dp
+        topStart = NexusRadius.lg,
+        topEnd = NexusRadius.lg,
+        bottomStart = if (alignEnd) NexusRadius.lg else 5.dp,
+        bottomEnd = if (alignEnd) 5.dp else NexusRadius.lg
     )
 
     Row(
@@ -189,69 +209,76 @@ fun LedgerChatBubble(
     ) {
         Surface(
             shape = bubbleShape,
-            color = bubbleTint,
-            border = BorderStroke(1.dp, bubbleBorder),
-            modifier = Modifier.widthIn(min = 210.dp, max = 310.dp)
+            color = MaterialTheme.colorScheme.surface,
+            shadowElevation = NexusElevation.card,
+            modifier = Modifier.widthIn(min = 216.dp, max = 312.dp)
         ) {
-            Column(
-                modifier = Modifier.padding(horizontal = 13.dp, vertical = 10.dp),
-                verticalArrangement = Arrangement.spacedBy(7.dp)
-            ) {
-                // Header: entry type + mode + direction icon
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Surface(
-                            shape = CircleShape,
-                            color = accentColor.copy(alpha = 0.16f),
-                            modifier = Modifier.size(22.dp)
-                        ) {
-                            Icon(
-                                imageVector = if (isDebit) Icons.Rounded.ArrowUpward else Icons.Rounded.ArrowDownward,
-                                contentDescription = null,
-                                tint = accentColor,
-                                modifier = Modifier.padding(4.dp)
-                            )
-                        }
-                        Surface(
-                            shape = RoundedCornerShape(50),
-                            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.72f)
-                        ) {
-                            Text(
-                                text = entryTypeLabel,
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.SemiBold,
-                                color = MaterialTheme.colorScheme.onSurface,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
-                            )
-                        }
-                        if (paymentMode.isNotBlank()) {
-                            Text(
-                                text = paymentMode,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1
-                            )
-                        }
-                    }
+            Row(modifier = Modifier.height(IntrinsicSize.Min)) {
+                if (!alignEnd) {
+                    Box(
+                        modifier = Modifier
+                            .width(3.5.dp)
+                            .fillMaxHeight()
+                            .padding(vertical = 10.dp)
+                            .clip(CircleShape)
+                            .background(accentColor)
+                    )
                 }
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(horizontal = 13.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(7.dp)
+                ) {
+                    // Header: direction badge + entry type + mode
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Surface(
+                                shape = RoundedCornerShape(NexusRadius.pill),
+                                color = accentContainer
+                            ) {
+                                Text(
+                                    text = "● $entryTypeLabel",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                    color = accentColor,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                                )
+                            }
+                            if (paymentMode.isNotBlank()) {
+                                Text(
+                                    text = paymentMode,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1
+                                )
+                            }
+                        }
+                        Icon(
+                            imageVector = if (isDebit) Icons.Rounded.ArrowUpward else Icons.Rounded.ArrowDownward,
+                            contentDescription = null,
+                            tint = accentColor,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
 
-                // Prominent MonoTabular amount
-                Text(
-                    text = (if (isDebit) "+" else "−") + fmtLedgerMoney(currencySymbol, amount),
-                    style = MaterialTheme.typography.titleLarge.merge(MonoTabularStyle),
-                    fontWeight = FontWeight.Bold,
-                    color = accentColor
-                )
+                    // Prominent tabular MoneyAmountText
+                    MoneyAmountText(
+                        amount = amount,
+                        currencySymbol = currencySymbol,
+                        kind = if (isDebit) MoneyKind.EXPENSE else MoneyKind.INCOME,
+                        showSign = true,
+                        style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold)
+                    )
 
                 // Note / message body
                 if (note.isNotBlank()) {
@@ -268,9 +295,8 @@ fun LedgerChatBubble(
                 if (attachedBillLabel.isNotBlank() && onOpenAttachedBill != null) {
                     Surface(
                         onClick = onOpenAttachedBill,
-                        shape = RoundedCornerShape(12.dp),
-                        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f),
-                        border = BorderStroke(1.dp, semantics.borderSubtle),
+                        shape = RoundedCornerShape(NexusRadius.md),
+                        color = semantics.tonalSurface,
                         modifier = Modifier
                             .fillMaxWidth()
                             .testTag("ledger_bill_attachment_${attachedBillLabel.lowercase().replace(" ", "_")}")
@@ -326,7 +352,7 @@ fun LedgerChatBubble(
                         onClick = onOpenAttachmentPhoto,
                         shape = RoundedCornerShape(12.dp),
                         color = MaterialTheme.colorScheme.surface.copy(alpha = 0.9f),
-                        border = BorderStroke(1.dp, semantics.borderSubtle),
+                        shadowElevation = 1.dp,
                         modifier = Modifier
                             .fillMaxWidth()
                             .testTag("ledger_photo_attachment")
@@ -385,45 +411,55 @@ fun LedgerChatBubble(
                     }
                 }
 
-                // Footer: timestamp, staff, running balance pill, optional reverse action
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "${formatLedgerTimeOnly(createdAtMs)} · $employeeName",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Surface(
-                            shape = RoundedCornerShape(6.dp),
-                            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.7f),
-                            modifier = Modifier.padding(top = 2.dp)
-                        ) {
+                    // Footer: timestamp, staff, running balance pill, optional reverse action
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                             Text(
-                                text = "$runningBalancePrefix ${fmtLedgerMoney(currencySymbol, abs(runningBalanceAfter))}" +
-                                    if (runningBalanceAfter < -0.01) " Adv" else "",
-                                style = MaterialTheme.typography.labelSmall.merge(TabularNumberStyle),
-                                fontWeight = FontWeight.SemiBold,
+                                text = "${formatLedgerTimeOnly(createdAtMs)} · $employeeName",
+                                style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
+                            Surface(
+                                shape = RoundedCornerShape(NexusRadius.xs),
+                                color = semantics.tonalSurface
+                            ) {
+                                Text(
+                                    text = "$runningBalancePrefix ${fmtLedgerMoney(currencySymbol, abs(runningBalanceAfter))}" +
+                                        if (runningBalanceAfter < -0.01) " Adv" else "",
+                                    style = MaterialTheme.typography.labelSmall.merge(TabularNumberStyle),
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                                )
+                            }
+                        }
+                        if (onReverseClick != null) {
+                            IconButton(onClick = onReverseClick) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Undo,
+                                    contentDescription = "Reverse entry",
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
                         }
                     }
-                    if (onReverseClick != null) {
-                        IconButton(onClick = onReverseClick) {
-                            Icon(
-                                imageVector = Icons.Rounded.Undo,
-                                contentDescription = "Reverse entry",
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
-                    }
+                }
+                if (alignEnd) {
+                    Box(
+                        modifier = Modifier
+                            .width(3.5.dp)
+                            .fillMaxHeight()
+                            .padding(vertical = 10.dp)
+                            .clip(CircleShape)
+                            .background(accentColor)
+                    )
                 }
             }
         }
@@ -530,7 +566,7 @@ fun ManualLedgerEntryDialog(
         Surface(
             shape = RoundedCornerShape(24.dp),
             color = MaterialTheme.colorScheme.surface,
-            border = BorderStroke(1.dp, semantics.borderSubtle),
+            shadowElevation = 1.dp,
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(max = 700.dp)
@@ -566,68 +602,73 @@ fun ManualLedgerEntryDialog(
                     }
                 }
 
-                // Segmented Debit / Credit selector
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                    Surface(
-                        onClick = {
-                            isDebit = true
-                            if (mode == "UPI" || mode == "CASH" || mode == "BANK" || mode == "CARD") mode = "CREDIT"
-                        },
-                        shape = RoundedCornerShape(14.dp),
-                        color = if (isDebit) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
-                        border = BorderStroke(
-                            if (isDebit) 1.5.dp else 1.dp,
-                            if (isDebit) MaterialTheme.colorScheme.error else semantics.borderSubtle
-                        ),
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(48.dp)
-                            .testTag("manual_entry_debit_toggle")
+                // Segmented Debit / Credit selector inside borderless tonal track
+                Surface(
+                    shape = RoundedCornerShape(NexusRadius.md),
+                    color = semantics.tonalSurface,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        modifier = Modifier.fillMaxWidth().padding(4.dp)
                     ) {
-                        Row(
-                            modifier = Modifier.fillMaxSize().padding(horizontal = 8.dp),
-                            horizontalArrangement = Arrangement.Center,
-                            verticalAlignment = Alignment.CenterVertically
+                        Surface(
+                            onClick = {
+                                isDebit = true
+                                if (mode == "UPI" || mode == "CASH" || mode == "BANK" || mode == "CARD") mode = "CREDIT"
+                            },
+                            shape = RoundedCornerShape(NexusRadius.sm),
+                            color = if (isDebit) semantics.expenseContainer else Color.Transparent,
+                            shadowElevation = if (isDebit) 1.dp else 0.dp,
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(44.dp)
+                                .defaultMinSize(minHeight = 48.dp)
+                                .testTag("manual_entry_debit_toggle")
                         ) {
-                            Icon(Icons.Rounded.ArrowUpward, contentDescription = null, modifier = Modifier.size(16.dp), tint = if (isDebit) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
-                            Spacer(Modifier.width(4.dp))
-                            Text(
-                                text = "Debit (+)",
-                                style = MaterialTheme.typography.labelLarge,
-                                fontWeight = FontWeight.Bold,
-                                color = if (isDebit) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.onSurfaceVariant
-                            )
+                            Row(
+                                modifier = Modifier.fillMaxSize().padding(horizontal = 8.dp),
+                                horizontalArrangement = Arrangement.Center,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(Icons.Rounded.ArrowUpward, contentDescription = null, modifier = Modifier.size(16.dp), tint = if (isDebit) semantics.expense else MaterialTheme.colorScheme.onSurfaceVariant)
+                                Spacer(Modifier.width(4.dp))
+                                Text(
+                                    text = "Debit (+)",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (isDebit) semantics.expense else MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
                         }
-                    }
-                    Surface(
-                        onClick = {
-                            isDebit = false
-                            if (mode == "CREDIT") mode = "UPI"
-                        },
-                        shape = RoundedCornerShape(14.dp),
-                        color = if (!isDebit) semantics.success.copy(alpha = 0.18f) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
-                        border = BorderStroke(
-                            if (!isDebit) 1.5.dp else 1.dp,
-                            if (!isDebit) semantics.success else semantics.borderSubtle
-                        ),
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(48.dp)
-                            .testTag("manual_entry_credit_toggle")
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxSize().padding(horizontal = 8.dp),
-                            horizontalArrangement = Arrangement.Center,
-                            verticalAlignment = Alignment.CenterVertically
+                        Surface(
+                            onClick = {
+                                isDebit = false
+                                if (mode == "CREDIT") mode = "UPI"
+                            },
+                            shape = RoundedCornerShape(NexusRadius.sm),
+                            color = if (!isDebit) semantics.incomeContainer else Color.Transparent,
+                            shadowElevation = if (!isDebit) 1.dp else 0.dp,
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(44.dp)
+                                .defaultMinSize(minHeight = 48.dp)
+                                .testTag("manual_entry_credit_toggle")
                         ) {
-                            Icon(Icons.Rounded.ArrowDownward, contentDescription = null, modifier = Modifier.size(16.dp), tint = if (!isDebit) semantics.success else MaterialTheme.colorScheme.onSurfaceVariant)
-                            Spacer(Modifier.width(4.dp))
-                            Text(
-                                text = "Credit (−)",
-                                style = MaterialTheme.typography.labelLarge,
-                                fontWeight = FontWeight.Bold,
-                                color = if (!isDebit) semantics.success else MaterialTheme.colorScheme.onSurfaceVariant
-                            )
+                            Row(
+                                modifier = Modifier.fillMaxSize().padding(horizontal = 8.dp),
+                                horizontalArrangement = Arrangement.Center,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(Icons.Rounded.ArrowDownward, contentDescription = null, modifier = Modifier.size(16.dp), tint = if (!isDebit) semantics.income else MaterialTheme.colorScheme.onSurfaceVariant)
+                                Spacer(Modifier.width(4.dp))
+                                Text(
+                                    text = "Credit (−)",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (!isDebit) semantics.income else MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
                         }
                     }
                 }
@@ -651,23 +692,23 @@ fun ManualLedgerEntryDialog(
                             .horizontalScroll(rememberScrollState()),
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        FilterChip(
+                        CapsuleFilterChip(
                             selected = amountText == NexusFormatters.formatDecimal2(currentBalance),
                             onClick = {
                                 amountText = NexusFormatters.formatDecimal2(currentBalance)
                                 error = null
                             },
-                            label = { Text("Full Due (${fmtLedgerMoney(currencySymbol, currentBalance)})") },
+                            label = "Full Due (${fmtLedgerMoney(currencySymbol, currentBalance)})",
                             modifier = Modifier.testTag("manual_entry_full_due_chip")
                         )
                         if (halfBalance > 1.0) {
-                            FilterChip(
+                            CapsuleFilterChip(
                                 selected = amountText == NexusFormatters.formatDecimal2(halfBalance),
                                 onClick = {
                                     amountText = NexusFormatters.formatDecimal2(halfBalance)
                                     error = null
                                 },
-                                label = { Text("Half (${fmtLedgerMoney(currencySymbol, halfBalance)})") },
+                                label = "Half (${fmtLedgerMoney(currencySymbol, halfBalance)})",
                                 modifier = Modifier.testTag("manual_entry_half_due_chip")
                             )
                         }
@@ -683,10 +724,10 @@ fun ManualLedgerEntryDialog(
                 ) {
                     val modes = if (isDebit) listOf("CREDIT", "MANUAL", "ADJUST", "CASH") else listOf("UPI", "CASH", "BANK", "CARD", "ADJUST")
                     modes.forEach { m ->
-                        FilterChip(
+                        CapsuleFilterChip(
                             selected = mode == m,
                             onClick = { mode = m },
-                            label = { Text(m) }
+                            label = m
                         )
                     }
                 }
@@ -723,7 +764,7 @@ fun ManualLedgerEntryDialog(
                     onClick = ::openDateTimePicker,
                     shape = RoundedCornerShape(14.dp),
                     color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
-                    border = BorderStroke(1.dp, semantics.borderSubtle),
+                    shadowElevation = 1.dp,
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("manual_entry_datetime_picker")
@@ -754,7 +795,7 @@ fun ManualLedgerEntryDialog(
                 Surface(
                     shape = RoundedCornerShape(14.dp),
                     color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
-                    border = BorderStroke(1.dp, semantics.borderSubtle),
+                    shadowElevation = 1.dp,
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     if (attachmentPath.isNotBlank()) {
@@ -884,10 +925,10 @@ fun ManualLedgerEntryDialog(
                         }
                     },
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = if (isDebit) MaterialTheme.colorScheme.error else semantics.success,
-                        contentColor = MaterialTheme.colorScheme.surface
+                        containerColor = if (isDebit) semantics.expense else semantics.income,
+                        contentColor = androidx.compose.ui.graphics.Color.White
                     ),
-                    shape = RoundedCornerShape(14.dp),
+                    shape = RoundedCornerShape(NexusRadius.md),
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(50.dp)
@@ -969,7 +1010,6 @@ fun SupplierPoBillDialog(
         Surface(
             shape = RoundedCornerShape(20.dp),
             color = semantics.paperBackground,
-            border = BorderStroke(1.dp, semantics.borderSubtle),
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(max = 620.dp)
@@ -1000,11 +1040,11 @@ fun SupplierPoBillDialog(
                         )
                     }
                     Surface(
-                        shape = RoundedCornerShape(50),
+                        shape = RoundedCornerShape(NexusRadius.pill),
                         color = MaterialTheme.colorScheme.primaryContainer
                     ) {
                         Text(
-                            text = po.status,
+                            text = "● ${po.status}",
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.onPrimaryContainer,

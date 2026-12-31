@@ -5,19 +5,21 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -48,11 +50,9 @@ import androidx.compose.material.icons.rounded.TableRestaurant
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import com.example.ui.components.NexusTextField
 import com.example.ui.components.ThermalReceiptPaperCard
 import androidx.compose.material3.Surface
@@ -91,11 +91,13 @@ import com.example.core.database.OrganisationEntity
 import com.example.core.database.ProductMetaEntity
 import com.example.core.database.RestaurantTableEntity
 import com.example.ui.components.BrandedEmptyState
+import com.example.ui.components.CapsuleFilterChip
 import com.example.ui.components.ContextualHintBanner
 import com.example.ui.components.DietaryDot
-import com.example.ui.components.SwipeActionRow
 import com.example.ui.components.confirmTick
 import com.example.ui.components.tapLight
+import com.example.ui.theme.LocalNexusSemanticColors
+import com.example.ui.theme.NexusRadius
 import com.example.ui.theme.TabularNumberStyle
 import com.example.ui.viewmodel.RestaurantViewModel
 import kotlinx.coroutines.delay
@@ -473,13 +475,13 @@ private fun TablesGridSection(
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             zones.forEach { z ->
-                FilterChip(
+                CapsuleFilterChip(
+                    label = z,
                     selected = z == selectedZone,
                     onClick = {
                         haptic.tapLight()
                         selectedZone = z
                     },
-                    label = { Text(z) },
                     modifier = Modifier.testTag("table_zone_${z.lowercase().replace(" ", "_")}")
                 )
             }
@@ -540,36 +542,37 @@ private fun TablesGridSection(
                             haptic.confirmTick()
                             onOpenTable(table)
                         },
-                        shape = MaterialTheme.shapes.large,
+                        shape = RoundedCornerShape(NexusRadius.lg),
                         color = bgColor,
-                        border = BorderStroke(1.dp, badgeColor.copy(alpha = 0.35f)),
+                        shadowElevation = 1.dp,
                         modifier = Modifier.testTag("table_card_${table.label.lowercase()}")
                     ) {
-                        Column(
-                            modifier = Modifier.padding(14.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
+                        Column(modifier = Modifier.fillMaxWidth()) {
+                            Column(
+                                modifier = Modifier.padding(14.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                Text(
-                                    table.label,
-                                    style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold)
-                                )
-                                Surface(
-                                    shape = RoundedCornerShape(100),
-                                    color = badgeColor.copy(alpha = 0.16f)
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Text(
-                                        statusLabel,
-                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                                        color = badgeColor,
-                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                        table.label,
+                                        style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold)
                                     )
+                                    Surface(
+                                        shape = RoundedCornerShape(100),
+                                        color = badgeColor.copy(alpha = 0.16f)
+                                    ) {
+                                        Text(
+                                            "● $statusLabel",
+                                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                            color = badgeColor,
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                        )
+                                    }
                                 }
-                            }
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -623,7 +626,14 @@ private fun TablesGridSection(
                                         Icon(Icons.Rounded.Delete, contentDescription = "Remove table", modifier = Modifier.size(18.dp))
                                     }
                                 }
+                                }
                             }
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(3.5.dp)
+                                    .background(badgeColor.copy(alpha = 0.8f))
+                            )
                         }
                     }
                 }
@@ -640,8 +650,7 @@ private fun StatusCountPill(
 ) {
     Surface(
         shape = RoundedCornerShape(100),
-        color = accent.copy(alpha = 0.12f),
-        border = BorderStroke(1.dp, accent.copy(alpha = 0.25f))
+        color = accent.copy(alpha = 0.12f)
     ) {
         Text(
             text = "$label · $count",
@@ -684,10 +693,7 @@ private fun KitchenDisplaySection(
             Surface(
                 shape = MaterialTheme.shapes.medium,
                 color = if (delayedCount > 0) MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.5f) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
-                border = BorderStroke(
-                    1.dp,
-                    if (delayedCount > 0) MaterialTheme.colorScheme.error.copy(alpha = 0.35f) else MaterialTheme.colorScheme.outlineVariant
-                ),
+                shadowElevation = 1.dp,
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(start = 16.dp, end = 16.dp, top = 10.dp)
@@ -735,10 +741,10 @@ private fun KitchenDisplaySection(
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             stations.forEach { st ->
-                FilterChip(
+                CapsuleFilterChip(
+                    label = st,
                     selected = st == selectedStation,
                     onClick = { selectedStation = st },
-                    label = { Text(st) },
                     modifier = Modifier.testTag("kds_station_${st.lowercase()}")
                 )
             }
@@ -757,10 +763,10 @@ private fun KitchenDisplaySection(
                 } else {
                     tickets.count { (selectedStation == "ALL" || it.station == selectedStation) && it.status == st }
                 }
-                FilterChip(
+                CapsuleFilterChip(
+                    label = "$st ($count)",
                     selected = st == selectedStatus,
                     onClick = { selectedStatus = st },
-                    label = { Text("$st ($count)") },
                     modifier = Modifier.testTag("kds_status_${st.lowercase()}")
                 )
             }
@@ -801,22 +807,21 @@ private fun KitchenDisplaySection(
                     else -> MaterialTheme.colorScheme.primary
                 }
 
-                SwipeActionRow(
-                    startIcon = Icons.Rounded.Check,
-                    startLabel = nextLabel,
-                    onSwipeStartToEnd = { onAdvanceStatus(ticket, nextStatus) },
-                    endIcon = Icons.Rounded.Delete,
-                    endLabel = "Void",
-                    onSwipeEndToStart = { onVoidRequest(ticket) }
+                Surface(
+                    shape = RoundedCornerShape(NexusRadius.lg),
+                    color = MaterialTheme.colorScheme.surface,
+                    shadowElevation = 1.dp,
+                    modifier = Modifier.fillMaxWidth()
                 ) {
-                    Surface(
-                        shape = MaterialTheme.shapes.large,
-                        color = MaterialTheme.colorScheme.surface,
-                        border = BorderStroke(1.5.dp, urgencyColor.copy(alpha = 0.45f)),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
+                    Row(modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min)) {
+                        Box(
+                            modifier = Modifier
+                                .width(4.dp)
+                                .fillMaxHeight()
+                                .background(urgencyColor)
+                        )
                         Column(
-                            modifier = Modifier.padding(14.dp),
+                            modifier = Modifier.weight(1f).padding(14.dp),
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             Row(
@@ -840,7 +845,7 @@ private fun KitchenDisplaySection(
                                 }
                                 Surface(shape = RoundedCornerShape(100), color = urgencyColor.copy(alpha = 0.14f)) {
                                     Text(
-                                        "${elapsedMin}m · ${ticket.status}",
+                                        "● ${elapsedMin}m · ${ticket.status}",
                                         style = TabularNumberStyle.merge(MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold)),
                                         color = urgencyColor,
                                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
@@ -877,15 +882,37 @@ private fun KitchenDisplaySection(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                OutlinedButton(onClick = { onPrintSlip(ticket) }, modifier = Modifier.height(48.dp)) {
-                                    Icon(Icons.Rounded.Print, contentDescription = null, modifier = Modifier.size(16.dp))
-                                    Spacer(Modifier.width(4.dp))
-                                    Text("Slip")
+                                Surface(
+                                    onClick = { onPrintSlip(ticket) },
+                                    shape = RoundedCornerShape(NexusRadius.md),
+                                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                    modifier = Modifier.heightIn(min = 48.dp)
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 14.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Icon(Icons.Rounded.Print, contentDescription = null, modifier = Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary)
+                                        Spacer(Modifier.width(6.dp))
+                                        Text("Slip", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                                    }
+                                }
+                                IconButton(
+                                    onClick = { onVoidRequest(ticket) },
+                                    modifier = Modifier.size(48.dp)
+                                ) {
+                                    Icon(
+                                        Icons.Rounded.Delete,
+                                        contentDescription = "Void KOT",
+                                        tint = LocalNexusSemanticColors.current.expense,
+                                        modifier = Modifier.size(20.dp)
+                                    )
                                 }
                                 Spacer(Modifier.weight(1f))
                                 Button(
                                     onClick = { onAdvanceStatus(ticket, nextStatus) },
-                                    modifier = Modifier.height(48.dp)
+                                    shape = RoundedCornerShape(NexusRadius.md),
+                                    modifier = Modifier.heightIn(min = 48.dp)
                                 ) {
                                     Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(16.dp))
                                     Spacer(Modifier.width(4.dp))
@@ -950,7 +977,7 @@ private fun ModifiersAndTagsSection(
                 Surface(
                     shape = MaterialTheme.shapes.medium,
                     color = MaterialTheme.colorScheme.surface,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    shadowElevation = 1.dp,
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -1002,7 +1029,7 @@ private fun ModifiersAndTagsSection(
                 Surface(
                     shape = MaterialTheme.shapes.medium,
                     color = MaterialTheme.colorScheme.surface,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    shadowElevation = 1.dp,
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Row(
@@ -1012,7 +1039,8 @@ private fun ModifiersAndTagsSection(
                     ) {
                         DietaryDot(meta.dietaryTag)
                         Text(prodName, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
-                        FilterChip(
+                        CapsuleFilterChip(
+                            label = if (meta.dietaryTag == "NONE") "Tag" else meta.dietaryTag,
                             selected = meta.dietaryTag == "VEG",
                             onClick = {
                                 val nextTag = when (meta.dietaryTag) {
@@ -1022,10 +1050,10 @@ private fun ModifiersAndTagsSection(
                                     else -> "NONE"
                                 }
                                 onSaveMeta(meta.copy(dietaryTag = nextTag))
-                            },
-                            label = { Text(if (meta.dietaryTag == "NONE") "Tag" else meta.dietaryTag) }
+                            }
                         )
-                        FilterChip(
+                        CapsuleFilterChip(
+                            label = meta.kitchenStation,
                             selected = meta.kitchenStation != "KITCHEN",
                             onClick = {
                                 val nextStation = when (meta.kitchenStation) {
@@ -1034,8 +1062,7 @@ private fun ModifiersAndTagsSection(
                                     else -> "KITCHEN"
                                 }
                                 onSaveMeta(meta.copy(kitchenStation = nextStation))
-                            },
-                            label = { Text(meta.kitchenStation) }
+                            }
                         )
                     }
                 }
@@ -1068,7 +1095,7 @@ private fun AddTableDialog(
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
                     listOf("Main Hall", "Patio", "VIP", "Counter").forEach { z ->
-                        FilterChip(selected = zone == z, onClick = { zone = z }, label = { Text(z) })
+                        CapsuleFilterChip(label = z, selected = zone == z, onClick = { zone = z })
                     }
                 }
                 NexusTextField(
@@ -1113,7 +1140,6 @@ private fun TablePickDialog(
                         Surface(
                             onClick = { onPick(t) },
                             shape = MaterialTheme.shapes.small,
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Row(
@@ -1156,19 +1182,19 @@ private fun AddModifierDialog(
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 if (existingGroups.isNotEmpty()) {
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
-                        FilterChip(
+                        CapsuleFilterChip(
+                            label = "New Group",
                             selected = selectedExistingId == null,
-                            onClick = { selectedExistingId = null },
-                            label = { Text("New Group") }
+                            onClick = { selectedExistingId = null }
                         )
                         existingGroups.forEach { g ->
-                            FilterChip(
+                            CapsuleFilterChip(
+                                label = g.name,
                                 selected = selectedExistingId == g.id,
                                 onClick = {
                                     selectedExistingId = g.id
                                     groupName = g.name
-                                },
-                                label = { Text(g.name) }
+                                }
                             )
                         }
                     }
@@ -1184,7 +1210,7 @@ private fun AddModifierDialog(
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         listOf("SINGLE", "MULTI").forEach { t ->
-                            FilterChip(selected = selectionType == t, onClick = { selectionType = t }, label = { Text(t) })
+                            CapsuleFilterChip(label = t, selected = selectionType == t, onClick = { selectionType = t })
                         }
                     }
                 }
@@ -1207,7 +1233,7 @@ private fun AddModifierDialog(
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     listOf("NONE", "VEG", "NON_VEG", "VEGAN").forEach { d ->
-                        FilterChip(selected = dietary == d, onClick = { dietary = d }, label = { Text(d) })
+                        CapsuleFilterChip(label = d, selected = dietary == d, onClick = { dietary = d })
                     }
                 }
             }

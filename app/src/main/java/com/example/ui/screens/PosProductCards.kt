@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
@@ -24,7 +25,6 @@ import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Scale
 import androidx.compose.material.icons.rounded.Style
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -40,11 +40,13 @@ import androidx.compose.ui.unit.dp
 import com.example.core.data.WeightUnitHelper
 import com.example.core.database.ProductEntity
 import com.example.core.database.ProductVariantEntity
+import com.example.ui.components.InsetRowDivider
 import com.example.ui.components.MotionSpec
 import com.example.ui.components.NexusInlinePillStepper
 import com.example.ui.components.ProductCategoryGlyph
 import com.example.ui.theme.LocalNexusSemanticColors
 import com.example.ui.theme.MonoTabularStyle
+import com.example.ui.theme.NexusRadius
 import com.example.ui.theme.TabularNumberStyle
 
 /**
@@ -85,24 +87,17 @@ fun PosProductGridCard(
 
     Surface(
         onClick = onTapParent,
-        shape = RoundedCornerShape(14.dp),
+        shape = RoundedCornerShape(NexusRadius.lg),
         color = when {
-            isExpanded -> MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.22f)
-            qtyInCart > 0.0 -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.25f)
+            isExpanded -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
+            qtyInCart > 0.0 -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.62f)
             else -> MaterialTheme.colorScheme.surface
         },
-        border = BorderStroke(
-            width = if (isExpanded || qtyInCart > 0.0) 1.5.dp else 1.dp,
-            color = when {
-                isExpanded -> MaterialTheme.colorScheme.primary
-                qtyInCart > 0.0 -> MaterialTheme.colorScheme.primary
-                else -> semantics.borderSubtle
-            }
-        ),
+        shadowElevation = if (isExpanded || qtyInCart > 0.0) 4.dp else 1.dp,
         modifier = cardModifier
     ) {
         Column(
-            modifier = Modifier.padding(9.dp),
+            modifier = Modifier.padding(10.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             Row(
@@ -117,7 +112,7 @@ fun PosProductGridCard(
                 ) {
                     if (qtyInCart > 0.0) {
                         Surface(
-                            shape = RoundedCornerShape(50),
+                            shape = CircleShape,
                             color = MaterialTheme.colorScheme.primary
                         ) {
                             Text(
@@ -132,16 +127,16 @@ fun PosProductGridCard(
                     }
                     if (variants.isNotEmpty()) {
                         Surface(
-                            shape = RoundedCornerShape(8.dp),
-                            color = if (isExpanded) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.secondaryContainer,
+                            shape = CircleShape,
+                            color = if (isExpanded) MaterialTheme.colorScheme.primary else semantics.tonalSurface,
                             modifier = Modifier.testTag("pos_variant_toggle_${product.sku.lowercase()}")
                         ) {
                             Row(
-                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp),
+                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(2.dp)
                             ) {
-                                val badgeTint = if (isExpanded) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSecondaryContainer
+                                val badgeTint = if (isExpanded) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant
                                 Icon(Icons.Rounded.Style, contentDescription = null, modifier = Modifier.size(11.dp), tint = badgeTint)
                                 Text(
                                     text = "${variants.size}",
@@ -159,19 +154,19 @@ fun PosProductGridCard(
                         }
                     } else if (isWeighted && qtyInCart <= 0.0) {
                         Surface(
-                            shape = RoundedCornerShape(8.dp),
-                            color = MaterialTheme.colorScheme.tertiaryContainer
+                            shape = CircleShape,
+                            color = semantics.neutralContainer
                         ) {
                             Row(
-                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(3.dp)
                             ) {
-                                Icon(Icons.Rounded.Scale, contentDescription = null, modifier = Modifier.size(11.dp), tint = MaterialTheme.colorScheme.onTertiaryContainer)
+                                Icon(Icons.Rounded.Scale, contentDescription = null, modifier = Modifier.size(11.dp), tint = semantics.neutral)
                                 Text(
                                     text = WeightUnitHelper.shortUnitLabel(product.unit),
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onTertiaryContainer,
+                                    color = semantics.neutral,
                                     fontWeight = FontWeight.Bold
                                 )
                             }
@@ -269,12 +264,13 @@ fun PosProductListCard(
 
     Surface(
         onClick = onTapParent,
-        shape = RoundedCornerShape(12.dp),
-        color = if (isExpanded) MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.2f) else MaterialTheme.colorScheme.surface,
-        border = BorderStroke(
-            width = if (isExpanded || qtyInCart > 0.0) 1.5.dp else 1.dp,
-            color = if (isExpanded || qtyInCart > 0.0) MaterialTheme.colorScheme.primary.copy(alpha = 0.7f) else semantics.borderSubtle
-        ),
+        shape = RoundedCornerShape(NexusRadius.md),
+        color = when {
+            isExpanded -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.48f)
+            qtyInCart > 0.0 -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.52f)
+            else -> MaterialTheme.colorScheme.surface
+        },
+        shadowElevation = if (isExpanded || qtyInCart > 0.0) 3.dp else 1.dp,
         modifier = cardModifier
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
@@ -282,7 +278,7 @@ fun PosProductListCard(
                 modifier = Modifier
                     .fillMaxWidth()
                     .defaultMinSize(minHeight = 48.dp)
-                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                    .padding(horizontal = 10.dp, vertical = 7.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
@@ -313,13 +309,13 @@ fun PosProductListCard(
                     )
                 } else if (variants.isNotEmpty()) {
                     Surface(
-                        shape = RoundedCornerShape(10.dp),
-                        color = if (isExpanded) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.secondaryContainer,
+                        shape = CircleShape,
+                        color = if (isExpanded) MaterialTheme.colorScheme.primary else semantics.tonalSurface,
                         modifier = Modifier.testTag("pos_variant_toggle_${product.sku.lowercase()}")
                     ) {
-                        val tint = if (isExpanded) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSecondaryContainer
+                        val tint = if (isExpanded) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
                         Row(
-                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
@@ -376,7 +372,7 @@ private fun InlineVariantChipRow(
 ) {
     val semantics = LocalNexusSemanticColors.current
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        HorizontalDivider(color = semantics.borderSubtle)
+        InsetRowDivider(startIndent = 0.dp, endIndent = 0.dp)
         Text(
             text = "Tap a variant to add",
             style = MaterialTheme.typography.labelSmall,
@@ -394,23 +390,16 @@ private fun InlineVariantChipRow(
                 val isUnstocked = variant.stockQty <= 0.0
                 Surface(
                     onClick = { onSelectVariant(variant) },
-                    shape = RoundedCornerShape(12.dp),
+                    shape = RoundedCornerShape(NexusRadius.md),
                     color = if (inCart > 0.0) MaterialTheme.colorScheme.primaryContainer
-                    else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f),
-                    border = BorderStroke(
-                        width = if (inCart > 0.0) 1.5.dp else 1.dp,
-                        color = when {
-                            inCart > 0.0 -> MaterialTheme.colorScheme.primary
-                            isUnstocked -> semantics.warning.copy(alpha = 0.65f)
-                            else -> semantics.borderSubtle
-                        }
-                    ),
+                    else semantics.tonalSurface,
+                    shadowElevation = if (inCart > 0.0) 2.dp else 0.dp,
                     modifier = Modifier
                         .heightIn(min = 48.dp)
                         .testTag("pos_inline_variant_${variant.sku.lowercase()}")
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                        modifier = Modifier.padding(horizontal = 13.dp, vertical = 7.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
@@ -418,7 +407,7 @@ private fun InlineVariantChipRow(
                             Text(
                                 text = variant.variantName,
                                 style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                                color = MaterialTheme.colorScheme.onSurface,
+                                color = if (inCart > 0.0) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
                                 maxLines = 1
                             )
                             val variantPriceText = remember(currencySymbol, variant.sellingPrice, isWeighted, vUnit, isUnstocked) {
@@ -437,7 +426,7 @@ private fun InlineVariantChipRow(
                         }
                         if (inCart > 0.0) {
                             Surface(
-                                shape = RoundedCornerShape(50),
+                                shape = CircleShape,
                                 color = MaterialTheme.colorScheme.primary
                             ) {
                                 Text(

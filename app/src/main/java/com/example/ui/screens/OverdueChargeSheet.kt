@@ -1,13 +1,18 @@
 package com.example.ui.screens
 
-import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Gavel
@@ -37,13 +42,19 @@ import com.example.core.automation.OverdueChargePreview
 import com.example.core.config.AutomationSettings
 import com.example.core.database.CreditLedgerEntity
 import com.example.core.database.CustomerEntity
+import androidx.compose.ui.draw.clip
 import com.example.ui.components.FormSectionCard
 import com.example.ui.components.FullPageFormScaffold
+import com.example.ui.components.InsetRowDivider
+import com.example.ui.components.InsetSectionCard
+import com.example.ui.components.MoneyAmountText
+import com.example.ui.components.MoneyKind
 import com.example.ui.components.NexusInitialAvatar
 import com.example.ui.components.NexusPrimaryButton
 import com.example.ui.components.NexusStatusTag
 import com.example.ui.components.NexusTagTone
 import com.example.ui.theme.LocalNexusSemanticColors
+import com.example.ui.theme.NexusRadius
 import com.example.ui.theme.TabularNumberStyle
 import java.util.Locale
 
@@ -69,12 +80,12 @@ fun IndividualOverdueChargeDialog(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                    shape = RoundedCornerShape(NexusRadius.md),
+                    color = semantics.tonalSurface,
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text("Cycle: ${preview.cycleKey} · Mode: ${settings.overdueMode.label}", style = MaterialTheme.typography.labelMedium)
+                    Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text("Cycle: ${preview.cycleKey} · ${settings.overdueMode.label}", style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold), color = MaterialTheme.colorScheme.onSurfaceVariant)
                         Text(
                             "Eligible overdue (> ${settings.overdueGraceDays}d grace): $currencySymbol${fmtFee(preview.eligibleOverdueAmount)}",
                             style = MaterialTheme.typography.bodySmall.merge(TabularNumberStyle)
@@ -92,12 +103,20 @@ fun IndividualOverdueChargeDialog(
                                 color = semantics.warning
                             )
                         }
-                        Text(
-                            "Total Late Fee: $currencySymbol${fmtFee(preview.cappedTotal)}",
-                            style = MaterialTheme.typography.titleMedium.merge(TabularNumberStyle),
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.error
-                        )
+                        InsetRowDivider(startIndent = 0.dp, endIndent = 0.dp)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text("Total Late Fee", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold))
+                            MoneyAmountText(
+                                amount = preview.cappedTotal,
+                                currencySymbol = currencySymbol,
+                                kind = MoneyKind.EXPENSE,
+                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
+                            )
+                        }
                     }
                 }
 
@@ -225,25 +244,32 @@ fun BatchOverdueChargeSheet(
     ) {
         if (!settings.overdueEnabled) {
             Surface(
-                shape = RoundedCornerShape(16.dp),
-                color = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.65f),
-                border = BorderStroke(1.dp, semantics.warning.copy(alpha = 0.4f)),
+                shape = RoundedCornerShape(NexusRadius.lg),
+                color = semantics.warningContainer,
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Row(
-                    modifier = Modifier.padding(14.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Icon(Icons.Rounded.WarningAmber, contentDescription = null, tint = semantics.warning)
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text("Global overdue policy is turned off", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-                        Text("Configure flat fee, percentage, grace days & cap in Settings first.", style = MaterialTheme.typography.bodySmall)
-                    }
-                    OutlinedButton(onClick = onOpenSettings) {
-                        Icon(Icons.Rounded.Settings, contentDescription = null)
-                        Spacer(Modifier.width(4.dp))
-                        Text("Setup")
+                Row(modifier = Modifier.height(IntrinsicSize.Min)) {
+                    Box(
+                        modifier = Modifier
+                            .width(4.dp)
+                            .fillMaxHeight()
+                            .background(semantics.warning)
+                    )
+                    Row(
+                        modifier = Modifier.padding(14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Icon(Icons.Rounded.WarningAmber, contentDescription = null, tint = semantics.warning)
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Global overdue policy is turned off", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                            Text("Configure flat fee, percentage, grace days & cap in Settings first.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        OutlinedButton(onClick = onOpenSettings, shape = RoundedCornerShape(NexusRadius.md)) {
+                            Icon(Icons.Rounded.Settings, contentDescription = null)
+                            Spacer(Modifier.width(4.dp))
+                            Text("Setup")
+                        }
                     }
                 }
             }
@@ -277,12 +303,7 @@ fun BatchOverdueChargeSheet(
         }
 
         if (previews.isEmpty()) {
-            Surface(
-                shape = RoundedCornerShape(16.dp),
-                color = MaterialTheme.colorScheme.surface,
-                border = BorderStroke(1.dp, semantics.borderSubtle),
-                modifier = Modifier.fillMaxWidth()
-            ) {
+            InsetSectionCard {
                 Text(
                     "No customers have balances past the ${settings.overdueGraceDays}-day grace period right now.",
                     style = MaterialTheme.typography.bodyMedium,
@@ -291,65 +312,80 @@ fun BatchOverdueChargeSheet(
                 )
             }
         } else {
-            previews.forEach { p ->
-                val checked = p.canPost && (selectedMap[p.customer.id] == true)
-                Surface(
-                    shape = RoundedCornerShape(16.dp),
-                    color = MaterialTheme.colorScheme.surface,
-                    border = BorderStroke(1.dp, if (checked) MaterialTheme.colorScheme.error.copy(alpha = 0.45f) else semantics.borderSubtle),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Checkbox(
-                                checked = checked,
-                                enabled = p.canPost && canOverride,
-                                onCheckedChange = { selectedMap[p.customer.id] = it }
+            InsetSectionCard {
+                previews.forEachIndexed { idx, p ->
+                    val checked = p.canPost && (selectedMap[p.customer.id] == true)
+                    Row(modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min)) {
+                        if (p.canPost) {
+                            Box(
+                                modifier = Modifier
+                                    .width(3.5.dp)
+                                    .fillMaxHeight()
+                                    .padding(vertical = 12.dp)
+                                    .clip(CircleShape)
+                                    .background(semantics.expense)
                             )
-                            NexusInitialAvatar(name = p.customer.name, photoPath = p.customer.photoPath, size = 38.dp)
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(p.customer.name, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                Text(
-                                    "Overdue $currencySymbol${fmtFee(p.eligibleOverdueAmount)} · ${p.daysPastDue}d past due",
-                                    style = MaterialTheme.typography.bodySmall.merge(TabularNumberStyle),
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                        }
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .padding(horizontal = 10.dp, vertical = 10.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Checkbox(
+                                    checked = checked,
+                                    enabled = p.canPost && canOverride,
+                                    onCheckedChange = { selectedMap[p.customer.id] = it }
                                 )
+                                NexusInitialAvatar(name = p.customer.name, photoPath = p.customer.photoPath, size = 38.dp)
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(p.customer.name, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Text(
+                                        "Overdue $currencySymbol${fmtFee(p.eligibleOverdueAmount)} · ${p.daysPastDue}d past due",
+                                        style = MaterialTheme.typography.bodySmall.merge(TabularNumberStyle),
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    MoneyAmountText(
+                                        amount = p.cappedTotal,
+                                        currencySymbol = currencySymbol,
+                                        kind = if (p.canPost) MoneyKind.EXPENSE else MoneyKind.DEFAULT,
+                                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)
+                                    )
+                                    when {
+                                        p.alreadyChargedThisCycle -> NexusStatusTag("Charged", NexusTagTone.SUCCESS)
+                                        p.isExemptByCustomerToggle -> NexusStatusTag("Exempt", NexusTagTone.WARNING)
+                                        p.wasCapped -> NexusStatusTag("Capped", NexusTagTone.PRIMARY)
+                                    }
+                                }
                             }
-                            Column(horizontalAlignment = Alignment.End) {
-                                Text(
-                                    "$currencySymbol${fmtFee(p.cappedTotal)}",
-                                    style = MaterialTheme.typography.titleSmall.merge(TabularNumberStyle),
-                                    fontWeight = FontWeight.Bold,
-                                    color = if (p.canPost) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                                when {
-                                    p.alreadyChargedThisCycle -> NexusStatusTag("Charged", NexusTagTone.SUCCESS)
-                                    p.isExemptByCustomerToggle -> NexusStatusTag("Exempt", NexusTagTone.WARNING)
-                                    p.wasCapped -> NexusStatusTag("Capped", NexusTagTone.PRIMARY)
+                            if (canOverride) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().padding(start = 12.dp, end = 4.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        "Apply late fees to this customer",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    Switch(
+                                        checked = p.customer.overdueChargeEnabled,
+                                        onCheckedChange = { onToggleCustomerExempt(p.customer, it) }
+                                    )
                                 }
                             }
                         }
-                        if (canOverride) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth().padding(start = 12.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    "Apply late fees to this customer",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                                Switch(
-                                    checked = p.customer.overdueChargeEnabled,
-                                    onCheckedChange = { onToggleCustomerExempt(p.customer, it) }
-                                )
-                            }
-                        }
+                    }
+                    if (idx < previews.lastIndex) {
+                        InsetRowDivider(startIndent = 14.dp, endIndent = 14.dp)
                     }
                 }
             }

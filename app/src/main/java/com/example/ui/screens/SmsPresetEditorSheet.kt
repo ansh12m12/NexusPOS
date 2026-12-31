@@ -1,14 +1,18 @@
 package com.example.ui.screens
 
-import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -58,14 +62,17 @@ import com.example.core.config.CreditSmsPreset
 import com.example.core.config.ReminderTone
 import com.example.core.config.SmsPresetOption
 import com.example.core.config.SmsTemplateTag
+import com.example.ui.components.CapsuleFilterChip
 import com.example.ui.components.FormSectionCard
 import com.example.ui.components.FullPageFormScaffold
+import com.example.ui.components.InsetRowDivider
 import com.example.ui.components.NexusPrimaryButton
 import com.example.ui.components.NexusSegmentedControl
 import com.example.ui.components.NexusStatusTag
 import com.example.ui.components.NexusTagTone
 import com.example.ui.components.NexusTextField
 import com.example.ui.theme.LocalNexusSemanticColors
+import com.example.ui.theme.NexusRadius
 
 private enum class SmsEditorTab(val label: String) {
     CREDIT_SALE("Credit Sale"),
@@ -285,44 +292,51 @@ fun SmsPresetEditorSheet(
                 testTagPrefix = "sms_editor_tab"
             )
 
-            // Privacy guarantee banner
+            // Privacy guarantee banner (left-accented tonal strip)
             Surface(
-                shape = RoundedCornerShape(12.dp),
-                color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.6f),
-                border = BorderStroke(1.dp, semantics.borderSubtle),
+                shape = RoundedCornerShape(NexusRadius.md),
+                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Row(
-                    modifier = Modifier.padding(12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Lock,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSecondaryContainer,
-                        modifier = Modifier.size(18.dp)
+                Row(modifier = Modifier.height(IntrinsicSize.Min)) {
+                    Box(
+                        modifier = Modifier
+                            .width(4.dp)
+                            .fillMaxHeight()
+                            .background(MaterialTheme.colorScheme.primary)
                     )
-                    Text(
-                        text = "Identity Title is strictly internal and is never sent in any SMS, WhatsApp, or shared message.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSecondaryContainer
-                    )
+                    Row(
+                        modifier = Modifier.padding(12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Lock,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Text(
+                            text = "Identity Title is strictly internal and is never sent in any SMS, WhatsApp, or shared message.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
                 }
             }
 
             if (statusNote != null) {
                 Surface(
-                    shape = RoundedCornerShape(10.dp),
-                    color = semantics.success.copy(alpha = 0.14f),
+                    shape = RoundedCornerShape(NexusRadius.md),
+                    color = semantics.incomeContainer,
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = semantics.success, modifier = Modifier.size(16.dp))
+                        Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = semantics.income, modifier = Modifier.size(16.dp))
                         Text(statusNote!!, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurface)
                     }
                 }
@@ -338,31 +352,21 @@ fun SmsPresetEditorSheet(
                         modifier = Modifier
                             .fillMaxWidth()
                             .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         presetOptions.forEach { option ->
                             val isDefault = draft.defaultCreditSmsPresetId.equals(option.id, ignoreCase = true)
-                            FilterChip(
+                            CapsuleFilterChip(
+                                label = option.label,
                                 selected = selectedOption.id.equals(option.id, ignoreCase = true),
+                                leadingIcon = if (isDefault) Icons.Rounded.Star else null,
                                 onClick = {
                                     draft = applyCurrentCreditPresetToDraft()
                                     selectedPresetId = option.id
                                     presetLabelInput = option.label
                                     presetTemplateInput = draft.resolveCreditSmsPresetOption(option.id).template
                                     statusNote = null
-                                },
-                                leadingIcon = if (isDefault) {
-                                    {
-                                        Icon(
-                                            Icons.Rounded.Star,
-                                            contentDescription = "Default preset",
-                                            modifier = Modifier.size(16.dp)
-                                        )
-                                    }
-                                } else null,
-                                label = {
-                                    Text(option.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 },
                                 modifier = Modifier.testTag("sms_editor_preset_${option.id}")
                             )
@@ -413,7 +417,6 @@ fun SmsPresetEditorSheet(
                         Surface(
                             shape = RoundedCornerShape(12.dp),
                             color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.45f),
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.4f)),
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Column(
@@ -485,7 +488,6 @@ fun SmsPresetEditorSheet(
                         Surface(
                             shape = RoundedCornerShape(12.dp),
                             color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.65f),
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.4f)),
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Column(
@@ -658,26 +660,33 @@ fun SmsPresetEditorSheet(
                     }
 
                     Surface(
-                        shape = RoundedCornerShape(12.dp),
-                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
-                        border = BorderStroke(1.dp, semantics.borderSubtle),
+                        shape = RoundedCornerShape(NexusRadius.md),
+                        color = semantics.tonalSurface,
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Column(
-                            modifier = Modifier.padding(12.dp),
-                            verticalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            Text(
-                                text = "Live Preview (Sample: Rohan · Apex Textiles)",
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.primary
+                        Row(modifier = Modifier.height(IntrinsicSize.Min)) {
+                            Box(
+                                modifier = Modifier
+                                    .width(3.dp)
+                                    .fillMaxHeight()
+                                    .background(MaterialTheme.colorScheme.primary)
                             )
-                            Text(
-                                text = liveCreditPreview,
-                                style = MaterialTheme.typography.bodySmall,
-                                modifier = Modifier.testTag("sms_editor_live_preview")
-                            )
+                            Column(
+                                modifier = Modifier.padding(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Text(
+                                    text = "Live Preview (Sample: Rohan · Apex Textiles)",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                                Text(
+                                    text = liveCreditPreview,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    modifier = Modifier.testTag("sms_editor_live_preview")
+                                )
+                            }
                         }
                     }
                 }
@@ -691,10 +700,11 @@ fun SmsPresetEditorSheet(
                         modifier = Modifier
                             .fillMaxWidth()
                             .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         OtherTemplateKind.entries.forEach { kind ->
-                            FilterChip(
+                            CapsuleFilterChip(
+                                label = kind.label,
                                 selected = otherKind == kind,
                                 onClick = {
                                     draft = applyCurrentOtherTemplateToDraft()
@@ -707,7 +717,6 @@ fun SmsPresetEditorSheet(
                                     }
                                     statusNote = null
                                 },
-                                label = { Text(kind.label) },
                                 modifier = Modifier.testTag("sms_editor_other_${kind.name.lowercase()}")
                             )
                         }
@@ -809,26 +818,33 @@ fun SmsPresetEditorSheet(
                     }
 
                     Surface(
-                        shape = RoundedCornerShape(12.dp),
-                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
-                        border = BorderStroke(1.dp, semantics.borderSubtle),
+                        shape = RoundedCornerShape(NexusRadius.md),
+                        color = semantics.tonalSurface,
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Column(
-                            modifier = Modifier.padding(12.dp),
-                            verticalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            Text(
-                                text = "Live Preview (${otherKind.label})",
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.primary
+                        Row(modifier = Modifier.height(IntrinsicSize.Min)) {
+                            Box(
+                                modifier = Modifier
+                                    .width(3.dp)
+                                    .fillMaxHeight()
+                                    .background(MaterialTheme.colorScheme.primary)
                             )
-                            Text(
-                                text = liveOtherPreview,
-                                style = MaterialTheme.typography.bodySmall,
-                                modifier = Modifier.testTag("sms_editor_other_preview")
-                            )
+                            Column(
+                                modifier = Modifier.padding(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Text(
+                                    text = "Live Preview (${otherKind.label})",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                                Text(
+                                    text = liveOtherPreview,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    modifier = Modifier.testTag("sms_editor_other_preview")
+                                )
+                            }
                         }
                     }
                 }
@@ -846,7 +862,7 @@ private fun SmsTagGuideCard(
     Surface(
         shape = RoundedCornerShape(12.dp),
         color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
-        border = BorderStroke(1.dp, semantics.borderSubtle),
+        shadowElevation = 1.dp,
         modifier = Modifier
             .fillMaxWidth()
             .testTag("sms_editor_tag_guide_card")
@@ -866,18 +882,17 @@ private fun SmsTagGuideCard(
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
-            HorizontalDivider(color = semantics.borderSubtle.copy(alpha = 0.6f))
-            tags.forEach { tag ->
+            InsetRowDivider(startIndent = 0.dp, endIndent = 0.dp)
+            tags.forEachIndexed { idx, tag ->
                 Surface(
                     onClick = { onInsert(tag.token) },
-                    shape = RoundedCornerShape(8.dp),
-                    color = MaterialTheme.colorScheme.surface,
+                    color = androidx.compose.ui.graphics.Color.Transparent,
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 10.dp, vertical = 8.dp),
+                            .padding(horizontal = 6.dp, vertical = 9.dp),
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
@@ -901,6 +916,9 @@ private fun SmsTagGuideCard(
                             modifier = Modifier.size(16.dp)
                         )
                     }
+                }
+                if (idx < tags.lastIndex) {
+                    InsetRowDivider(startIndent = 6.dp, endIndent = 6.dp)
                 }
             }
         }

@@ -8,6 +8,7 @@ import com.example.core.data.CartTotals
 import com.example.core.data.CheckoutResult
 import com.example.core.data.CustomerRepository
 import com.example.core.data.DiscountType
+import com.example.core.data.HeldBillResumeMode
 import com.example.core.data.InventoryRepository
 import com.example.core.data.LoyaltyRepository
 import com.example.core.data.PaymentTenderInput
@@ -576,10 +577,12 @@ class PosViewModel(
         branchId: String,
         actor: EmployeeEntity,
         label: String,
+        notesOverride: String? = null,
         onResult: (Result<HeldBillEntity>) -> Unit
     ) {
         viewModelScope.launch {
             val cust = _selectedCustomer.value
+            val finalNotes = notesOverride ?: _cartNotes.value
             val res = posRepo.holdBill(
                 orgId = orgId,
                 branchId = branchId,
@@ -591,26 +594,121 @@ class PosViewModel(
                 invoiceDiscountType = _invoiceDiscountType.value,
                 invoiceDiscountValue = _invoiceDiscountValue.value,
                 taxInclusive = _taxInclusive.value,
-                notes = _cartNotes.value
+                notes = finalNotes
             )
             if (res.isSuccess) clearCart()
             onResult(res)
         }
     }
 
-    fun resumeHeldBill(bill: HeldBillEntity) {
+    private fun refreshStockLimits(lines: List<CartLine>): List<CartLine> {
+        val prods = products.value.associateBy { it.id }
+        val vars = variantsByProductId.value
+        return lines.map { line ->
+            val p = prods[line.productId]
+            val v = if (line.variantId.isNotBlank()) {
+                vars[line.productId]?.firstOrNull { it.id == line.variantId }
+            } else null
+            val latestStock = v?.stockQty ?: p?.stockQty ?: line.maxAvailableStock
+            line.copy(maxAvailableStock = latestStock)
+        }
+    }
+
+    fun resumeHeldBill(
+        bill: HeldBillEntity,
+        mode: HeldBillResumeMode = HeldBillResumeMode.REPLACE,
+        branchId: String = "",
+        actor: EmployeeEntity? = null,
+        onComplete: ((String) -> Unit)? = null
+    ) {
         viewModelScope.launch {
             val resumed = posRepo.decodeHeldBill(bill)
-            _cartLines.value = resumed.lines
-            _selectedCustomer.value = if (resumed.customerId.isNotBlank()) {
-                customers.value.firstOrNull { it.id == resumed.customerId }
-            } else null
-            _invoiceDiscountType.value = resumed.invoiceDiscountType
-            _invoiceDiscountValue.value = resumed.invoiceDiscountValue
-            _taxInclusive.value = resumed.taxInclusive
-            _cartNotes.value = resumed.notes
-            posRepo.deleteHeldBill(bill.id)
+            val refreshedLines = refreshStockLimits(resumed.lines)
+            val currentLines = _cartLines.value
+
+            when {
+                mode == HeldBillResumeMode.MERGE && currentLines.isNotEmpty() -> {
+                    val merged = currentLines.toMutableList()
+                    for (incoming in refreshedLines) {
+                        val existingIdx = merged.indexOfFirst { it.lineKey == incoming.lineKey }
+                        if (existingIdx >= 0) {
+                            val existing = merged[existingIdx]
+                            val nextQty = WeightUnitHelper.round3(existing.qty + incoming.qty)
+                            merged[existingIdx] = existing.copy(
+                                qty = nextQty,
+                                maxAvailableStock = incoming.maxAvailableStock
+                            )
+                        } else {
+                            merged.add(incoming)
+                        }
+                    }
+                    _cartLines.value = merged
+                    if (_selectedCustomer.value == null && resumed.customerId.isNotBlank()) {
+                        _selectedCustomer.value = customers.value.firstOrNull { it.id == resumed.customerId }
+                    }
+                    if (_cartNotes.value.isBlank() && resumed.notes.isNotBlank()) {
+                        _cartNotes.value = resumed.notes
+                    } else if (_cartNotes.value.isNotBlank() && resumed.notes.isNotBlank() && !_cartNotes.value.contains(resumed.notes)) {
+                        _cartNotes.value = "${_cartNotes.value} · ${resumed.notes}"
+                    }
+                    posRepo.deleteHeldBill(bill.id)
+                    onComplete?.invoke("Merged ${bill.label} into cart")
+                }
+
+                mode == HeldBillResumeMode.SWAP && currentLines.isNotEmpty() && actor != null && branchId.isNotBlank() -> {
+                    val currentCust = _selectedCustomer.value
+                    val nextSeq = (heldBills.value.size + 1)
+                    val holdRes = posRepo.holdBill(
+                        orgId = orgId,
+                        branchId = branchId,
+                        actor = actor.toProxy(),
+                        label = currentCust?.name?.takeIf { it.isNotBlank() } ?: "Hold #$nextSeq",
+                        customerId = currentCust?.id.orEmpty(),
+                        customerName = currentCust?.name ?: "Walk-in Customer",
+                        lines = currentLines,
+                        invoiceDiscountType = _invoiceDiscountType.value,
+                        invoiceDiscountValue = _invoiceDiscountValue.value,
+                        taxInclusive = _taxInclusive.value,
+                        notes = _cartNotes.value
+                    )
+                    if (holdRes.isSuccess) {
+                        _cartLines.value = refreshedLines
+                        _selectedCustomer.value = if (resumed.customerId.isNotBlank()) {
+                            customers.value.firstOrNull { it.id == resumed.customerId }
+                        } else null
+                        _invoiceDiscountType.value = resumed.invoiceDiscountType
+                        _invoiceDiscountValue.value = resumed.invoiceDiscountValue
+                        _taxInclusive.value = resumed.taxInclusive
+                        _cartNotes.value = resumed.notes
+                        posRepo.deleteHeldBill(bill.id)
+                        onComplete?.invoke("Swapped cart with ${bill.label}")
+                    } else {
+                        onComplete?.invoke("Could not hold current cart before swapping")
+                    }
+                }
+
+                else -> {
+                    _cartLines.value = refreshedLines
+                    _selectedCustomer.value = if (resumed.customerId.isNotBlank()) {
+                        customers.value.firstOrNull { it.id == resumed.customerId }
+                    } else null
+                    _invoiceDiscountType.value = resumed.invoiceDiscountType
+                    _invoiceDiscountValue.value = resumed.invoiceDiscountValue
+                    _taxInclusive.value = resumed.taxInclusive
+                    _cartNotes.value = resumed.notes
+                    posRepo.deleteHeldBill(bill.id)
+                    onComplete?.invoke("Resumed ${bill.label}")
+                }
+            }
         }
+    }
+
+    fun updateHeldBillMeta(id: String, label: String, notes: String) {
+        viewModelScope.launch { posRepo.updateHeldBillMeta(id, label, notes) }
+    }
+
+    fun clearAllHeldBills() {
+        viewModelScope.launch { posRepo.clearAllHeldBills(orgId) }
     }
 
     fun discardHeldBill(id: String) {

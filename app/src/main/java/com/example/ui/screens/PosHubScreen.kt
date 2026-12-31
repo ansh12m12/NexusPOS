@@ -25,6 +25,7 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -134,6 +135,7 @@ import com.example.ui.components.AmendedFromHint
 import com.example.ui.components.CancelDocumentReasonDialog
 import com.example.ui.components.CeramicComboboxSearch
 import com.example.ui.components.DocStatusBadge
+import com.example.ui.components.DragHandleSheetHeader
 import com.example.ui.components.FloatingViewBillBar
 import com.example.ui.components.NegativeStockBlockedDialog
 import com.example.ui.components.NegativeStockConfirmDialog
@@ -149,6 +151,7 @@ import com.example.ui.components.tapLight
 import com.example.ui.components.rememberReducedMotion
 import com.example.ui.theme.LocalNexusSemanticColors
 import com.example.ui.theme.MonoTabularStyle
+import com.example.ui.theme.NexusRadius
 import com.example.ui.theme.TabularNumberStyle
 import com.example.core.hardware.SoundFeedback
 import com.example.ui.viewmodel.PosViewModel
@@ -430,6 +433,11 @@ fun PosHubScreen(
             )
         }
 
+        HorizontalDivider(
+            thickness = 0.75.dp,
+            color = LocalNexusSemanticColors.current.borderSubtle.copy(alpha = 0.85f)
+        )
+
         if (selectedTab == 0 && featureFlags.restaurantMode && (featureFlags.orderTypesEnabled || featureFlags.tablesEnabled)) {
             Surface(color = MaterialTheme.colorScheme.surface) {
                 Row(
@@ -449,6 +457,7 @@ fun PosHubScreen(
                                     onSelectOrderType(code)
                                 },
                                 label = { Text(lbl) },
+                                shape = CircleShape,
                                 modifier = Modifier.testTag("pos_order_type_${code.lowercase()}")
                             )
                         }
@@ -459,6 +468,7 @@ fun PosHubScreen(
                             onClick = onOpenTables,
                             leadingIcon = { Icon(Icons.Rounded.Restaurant, contentDescription = null, modifier = Modifier.size(16.dp)) },
                             label = { Text(activeTable?.let { "Table ${it.label}" } ?: "Pick Table") },
+                            shape = CircleShape,
                             modifier = Modifier.testTag("pos_table_chip")
                         )
                     }
@@ -468,7 +478,8 @@ fun PosHubScreen(
                                 haptic.confirmTick()
                                 onSendKot(cartLines)
                             },
-                            modifier = Modifier.height(36.dp).testTag("pos_send_kot_button")
+                            shape = CircleShape,
+                            modifier = Modifier.height(48.dp).testTag("pos_send_kot_button")
                         ) {
                             Text("Send KOT", style = MaterialTheme.typography.labelSmall)
                         }
@@ -811,21 +822,21 @@ fun PosHubScreen(
     if (showCartModal) {
         Dialog(onDismissRequest = { showCartModal = false }) {
             Surface(
-                shape = MaterialTheme.shapes.large,
+                shape = RoundedCornerShape(NexusRadius.xl),
                 color = MaterialTheme.colorScheme.surface,
+                shadowElevation = 1.dp,
                 modifier = Modifier.fillMaxWidth().fillMaxHeight(0.88f)
             ) {
                 Column(modifier = Modifier.fillMaxSize()) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text("Current Cart", style = MaterialTheme.typography.titleLarge)
-                        IconButton(onClick = { showCartModal = false }) {
-                            Icon(Icons.Rounded.Close, contentDescription = "Close cart")
-                        }
-                    }
+                    DragHandleSheetHeader(
+                        title = "Current Cart",
+                        subtitle = if (cartLines.isEmpty()) "No items yet" else "${cartLines.size} line${if (cartLines.size == 1) "" else "s"} · ${fmtMoney(currencySymbol, cartTotals.grandTotal)}",
+                        onClose = { showCartModal = false }
+                    )
+                    HorizontalDivider(
+                        thickness = 0.75.dp,
+                        color = LocalNexusSemanticColors.current.borderSubtle.copy(alpha = 0.85f)
+                    )
                     CartPanel(
                         cartTotals = cartTotals,
                         productsById = productsById,
@@ -1007,10 +1018,16 @@ fun PosHubScreen(
     }
 
     if (showHoldNoteDialog && cartLines.isNotEmpty()) {
+        val nextHoldNum = heldBills.size + 1
         HoldBillNoteDialog(
-            defaultLabel = selectedCustomer?.name ?: "Counter Hold",
-            onHold = { label ->
-                vm.holdCurrentBill(branchId, actor, label) { res ->
+            defaultLabel = selectedCustomer?.name ?: "Hold #$nextHoldNum",
+            defaultNote = cartNotes,
+            itemCount = cartLines.size,
+            cartTotal = cartTotals.grandTotal,
+            customerName = selectedCustomer?.name ?: "Walk-in Customer",
+            currencySymbol = currencySymbol,
+            onHold = { label, note ->
+                vm.holdCurrentBill(branchId, actor, label, notesOverride = note) { res ->
                     res.onSuccess {
                         showHoldNoteDialog = false
                         onShowMessage("Bill held (${it.label})")
@@ -1077,12 +1094,38 @@ fun PosHubScreen(
     if (showHeldBills) {
         HeldBillsDialog(
             bills = heldBills,
-            onResume = {
-                vm.resumeHeldBill(it)
+            currencySymbol = currencySymbol,
+            activeCartItemCount = cartLines.size,
+            activeCartTotal = cartTotals.grandTotal,
+            canSwapCart = branchId.isNotBlank(),
+            onResume = { bill, mode ->
+                vm.resumeHeldBill(
+                    bill = bill,
+                    mode = mode,
+                    branchId = branchId,
+                    actor = actor,
+                    onComplete = { msg -> onShowMessage(msg) }
+                )
                 showHeldBills = false
-                onShowMessage("Resumed ${it.label}")
             },
-            onDiscard = { vm.discardHeldBill(it.id) },
+            onUpdateMeta = { id, label, notes ->
+                vm.updateHeldBillMeta(id, label, notes)
+                onShowMessage("Updated held bill")
+            },
+            onHoldCurrentCart = if (cartLines.isNotEmpty()) {
+                {
+                    showHeldBills = false
+                    showHoldNoteDialog = true
+                }
+            } else null,
+            onClearAll = {
+                vm.clearAllHeldBills()
+                onShowMessage("Cleared all held bills")
+            },
+            onDiscard = {
+                vm.discardHeldBill(it.id)
+                onShowMessage("Discarded ${it.label}")
+            },
             onDismiss = { showHeldBills = false }
         )
     }

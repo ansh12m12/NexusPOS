@@ -2,19 +2,21 @@ package com.example.ui.screens
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -37,11 +39,9 @@ import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -67,11 +67,12 @@ import com.example.core.diagnostics.AppErrorLogger
 import com.example.core.diagnostics.DownloadsLogWriter
 import com.example.core.diagnostics.ErrorLogEntry
 import com.example.core.diagnostics.ErrorSeverity
-import com.example.ui.theme.LocalNexusSemanticColors
-import com.example.ui.theme.TabularNumberStyle
 import com.example.core.util.NexusFormatters
-import java.util.Date
-import java.util.Locale
+import com.example.ui.components.CapsuleFilterChip
+import com.example.ui.components.DateGroupHeader
+import com.example.ui.theme.LocalNexusSemanticColors
+import com.example.ui.theme.NexusRadius
+import com.example.ui.theme.TabularNumberStyle
 
 private enum class ErrorFilter(val label: String) {
     ALL("All"),
@@ -104,7 +105,9 @@ fun ErrorLogsScreen(
             ErrorFilter.WARNING -> entries.filter { it.severity == ErrorSeverity.WARNING }
         }
     }
-
+    val grouped = remember(filtered) {
+        filtered.groupBy { formatLedgerDateHeader(it.timestampMs) }
+    }
     val dailyFilePath = remember(lastLocation) {
         lastLocation ?: "Downloads/${DownloadsLogWriter.SUBFOLDER_NAME}/${DownloadsLogWriter.dailyFileName()}"
     }
@@ -152,7 +155,6 @@ fun ErrorLogsScreen(
                     Surface(
                         shape = MaterialTheme.shapes.large,
                         color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f),
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.25f)),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Column(
@@ -198,33 +200,44 @@ fun ErrorLogsScreen(
                                             onShowMessage("Could not save error report file.")
                                         }
                                     },
+                                    shape = RoundedCornerShape(NexusRadius.md),
                                     modifier = Modifier
                                         .weight(1f)
+                                        .heightIn(min = 48.dp)
                                         .testTag("error_logs_export_button")
                                 ) {
                                     Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(16.dp))
                                     Spacer(Modifier.width(4.dp))
                                     Text("Save Report", maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 }
-                                OutlinedButton(
+                                Surface(
                                     onClick = {
                                         val text = AppErrorLogger.formatLogFileContent(entries)
                                         MessageDispatcher.openShareSheet(context, text, "Share NexusPOS Error Report")
                                     },
+                                    shape = RoundedCornerShape(NexusRadius.md),
+                                    color = MaterialTheme.colorScheme.surface,
                                     modifier = Modifier
                                         .weight(1f)
+                                        .heightIn(min = 48.dp)
                                         .testTag("error_logs_share_button")
                                 ) {
-                                    Icon(Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(16.dp))
-                                    Spacer(Modifier.width(4.dp))
-                                    Text("Share", maxLines = 1)
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 12.dp),
+                                        horizontalArrangement = Arrangement.Center,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Icon(Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary)
+                                        Spacer(Modifier.width(6.dp))
+                                        Text("Share", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary, maxLines = 1)
+                                    }
                                 }
                             }
                             Row(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 modifier = Modifier.fillMaxWidth()
                             ) {
-                                OutlinedButton(
+                                Surface(
                                     onClick = {
                                         val res = AppErrorLogger.logDiagnosticTest()
                                         if (res != null) {
@@ -233,22 +246,37 @@ fun ErrorLogsScreen(
                                             onShowMessage("Could not create test log file.")
                                         }
                                     },
+                                    shape = RoundedCornerShape(NexusRadius.md),
+                                    color = MaterialTheme.colorScheme.surface,
                                     modifier = Modifier
                                         .weight(1f)
+                                        .heightIn(min = 48.dp)
                                         .testTag("error_logs_test_button")
                                 ) {
-                                    Icon(Icons.Rounded.BugReport, contentDescription = null, modifier = Modifier.size(16.dp))
-                                    Spacer(Modifier.width(4.dp))
-                                    Text("Create Test Log", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 12.dp),
+                                        horizontalArrangement = Arrangement.Center,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Icon(Icons.Rounded.BugReport, contentDescription = null, modifier = Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary)
+                                        Spacer(Modifier.width(6.dp))
+                                        Text("Create Test Log", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    }
                                 }
-                                OutlinedButton(
+                                Surface(
                                     onClick = {
                                         clipboard.setText(AnnotatedString(AppErrorLogger.formatLogFileContent(entries)))
                                         onShowMessage("Error report copied")
                                     },
-                                    modifier = Modifier.testTag("error_logs_copy_button")
+                                    shape = RoundedCornerShape(NexusRadius.md),
+                                    color = MaterialTheme.colorScheme.surface,
+                                    modifier = Modifier
+                                        .size(48.dp)
+                                        .testTag("error_logs_copy_button")
                                 ) {
-                                    Icon(Icons.Rounded.ContentCopy, contentDescription = "Copy error report", modifier = Modifier.size(16.dp))
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Icon(Icons.Rounded.ContentCopy, contentDescription = "Copy error report", modifier = Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
+                                    }
                                 }
                             }
                             if (entries.isNotEmpty()) {
@@ -269,10 +297,10 @@ fun ErrorLogsScreen(
                         modifier = Modifier.horizontalScroll(rememberScrollState())
                     ) {
                         ErrorFilter.entries.forEach { f ->
-                            FilterChip(
+                            CapsuleFilterChip(
+                                label = f.label,
                                 selected = activeFilter == f,
                                 onClick = { activeFilter = f },
-                                label = { Text(f.label) },
                                 modifier = Modifier.testTag("error_filter_${f.name.lowercase()}")
                             )
                         }
@@ -284,7 +312,7 @@ fun ErrorLogsScreen(
                         Surface(
                             shape = MaterialTheme.shapes.medium,
                             color = MaterialTheme.colorScheme.surface,
-                            border = BorderStroke(1.dp, LocalNexusSemanticColors.current.borderSubtle),
+                            shadowElevation = 1.dp,
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Column(
@@ -310,14 +338,22 @@ fun ErrorLogsScreen(
                         }
                     }
                 } else {
-                    items(filtered, key = { it.id }) { entry ->
-                        ErrorLogItemCard(
-                            entry = entry,
-                            onCopy = {
-                                clipboard.setText(AnnotatedString(AppErrorLogger.formatLogFileContent(listOf(entry))))
-                                onShowMessage("Copied error entry")
-                            }
-                        )
+                    grouped.forEach { (dateLabel, dayEntries) ->
+                        item(key = "hdr_$dateLabel") {
+                            DateGroupHeader(
+                                dateLabel = dateLabel,
+                                summaryText = "${dayEntries.size} ${if (dayEntries.size == 1) "entry" else "entries"}"
+                            )
+                        }
+                        items(dayEntries, key = { it.id }) { entry ->
+                            ErrorLogItemCard(
+                                entry = entry,
+                                onCopy = {
+                                    clipboard.setText(AnnotatedString(AppErrorLogger.formatLogFileContent(listOf(entry))))
+                                    onShowMessage("Copied error entry")
+                                }
+                            )
+                        }
                     }
                 }
             }
@@ -354,39 +390,49 @@ private fun ErrorLogItemCard(
     var expanded by remember { mutableStateOf(false) }
 
 
-    val (badgeBg, badgeFg) = when (entry.severity) {
-        ErrorSeverity.FATAL -> MaterialTheme.colorScheme.errorContainer to MaterialTheme.colorScheme.error
-        ErrorSeverity.ERROR -> MaterialTheme.colorScheme.tertiaryContainer to MaterialTheme.colorScheme.tertiary
-        ErrorSeverity.WARNING -> MaterialTheme.colorScheme.secondaryContainer to MaterialTheme.colorScheme.secondary
+    val (badgeBg, badgeFg, accentColor) = when (entry.severity) {
+        ErrorSeverity.FATAL -> Triple(semantics.expenseContainer, semantics.expense, semantics.expense)
+        ErrorSeverity.ERROR -> Triple(MaterialTheme.colorScheme.tertiaryContainer, MaterialTheme.colorScheme.tertiary, MaterialTheme.colorScheme.tertiary)
+        ErrorSeverity.WARNING -> Triple(MaterialTheme.colorScheme.secondaryContainer, MaterialTheme.colorScheme.secondary, MaterialTheme.colorScheme.secondary)
     }
 
     Surface(
-        shape = MaterialTheme.shapes.medium,
+        shape = RoundedCornerShape(NexusRadius.md),
         color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, semantics.borderSubtle),
+        shadowElevation = 1.dp,
         modifier = Modifier
             .fillMaxWidth()
             .clickable { expanded = !expanded }
     ) {
-        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+        Row(modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min)) {
+            Box(
+                modifier = Modifier
+                    .width(4.dp)
+                    .fillMaxHeight()
+                    .background(accentColor)
+            )
+            Column(
+                modifier = Modifier.weight(1f).padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 Row(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Surface(shape = RoundedCornerShape(50), color = badgeBg) {
-                        Text(
-                            text = entry.severity.label,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = badgeFg,
-                            fontWeight = FontWeight.Bold,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
-                        )
-                    }
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Surface(shape = RoundedCornerShape(50), color = badgeBg) {
+                            Text(
+                                text = "● ${entry.severity.label}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = badgeFg,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                            )
+                        }
                     Text(
                         text = entry.category,
                         style = MaterialTheme.typography.labelSmall,
@@ -449,6 +495,7 @@ private fun ErrorLogItemCard(
                         modifier = Modifier.padding(10.dp)
                     )
                 }
+            }
             }
         }
     }
