@@ -23,9 +23,10 @@ internal class CustomerFinanceSyncHandler(
         return finishQueueAttempt(q, cloud.pushCustomer(customer))
     }
 
-    suspend fun pushAllCustomers(orgId: String): Int {
+    suspend fun pushAllCustomers(orgId: String, sinceMs: Long = 0L): Int {
         var count = 0
         for (c in db.customerDao().getAllForSync(orgId)) {
+            if (sinceMs > 0L && c.updatedAtMs < sinceMs) continue
             if (cloud.pushCustomer(c).isSuccess) count++
         }
         return count
@@ -48,9 +49,10 @@ internal class CustomerFinanceSyncHandler(
         }
     }
 
-    suspend fun pushAllLedger(orgId: String): Int {
+    suspend fun pushAllLedger(orgId: String, sinceMs: Long = 0L): Int {
         var count = 0
         for (entry in db.creditLedgerDao().getAllForSync(orgId)) {
+            if (sinceMs > 0L && entry.createdAtMs < sinceMs) continue
             if (cloud.pushCreditLedgerEntry(entry).isSuccess) count++
         }
         return count
@@ -68,9 +70,10 @@ internal class CustomerFinanceSyncHandler(
         return finishQueueAttempt(q, cloud.softDeleteExpense(orgId, expenseId))
     }
 
-    suspend fun pushAllExpenses(orgId: String): Int {
+    suspend fun pushAllExpenses(orgId: String, sinceMs: Long = 0L): Int {
         var count = 0
         for (exp in db.expenseDao().getAllForSync(orgId)) {
+            if (sinceMs > 0L && exp.createdAtMs < sinceMs) continue
             if (cloud.pushExpense(exp).isSuccess) count++
         }
         return count
@@ -98,13 +101,31 @@ internal class CustomerFinanceSyncHandler(
         var applied = 0
         db.withTransaction {
             val dao = db.customerDao()
+            val conflictDao = db.syncConflictDao()
+            val now = System.currentTimeMillis()
             for (remote in remoteCustomers) {
                 if (remote.orgId != orgId) continue
                 val local = dao.getById(remote.id)
-                val merged = CustomerSyncResolver.mergeCustomer(local, remote)
-                if (merged != local) {
-                    dao.upsertFromSync(merged)
+                val result = CustomerSyncResolver.mergeCustomerWithConflicts(local, remote)
+                if (result.merged != local) {
+                    dao.upsertFromSync(result.merged)
                     applied++
+                }
+                result.conflict?.let { c ->
+                    conflictDao.insert(
+                        com.example.core.database.SyncConflictEntity(
+                            id = "sc_${c.entityType.lowercase()}_${c.entityId}_${c.remoteVersionMs}",
+                            orgId = orgId,
+                            entityType = c.entityType,
+                            entityId = c.entityId,
+                            localVersion = c.localVersionMs,
+                            serverVersion = c.remoteVersionMs,
+                            localJson = c.localJson,
+                            serverJson = c.remoteJson,
+                            status = "OPEN",
+                            createdAtMs = now
+                        )
+                    )
                 }
             }
         }

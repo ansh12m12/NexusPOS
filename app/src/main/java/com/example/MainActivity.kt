@@ -479,7 +479,13 @@ private fun AuthenticatedRetailCoreShell(
                     custRepo = app.container.customerRepository,
                     orgId = currentOrg.id,
                     loyaltyRepo = app.container.loyaltyRepository,
-                    pricingRulesRepo = app.container.pricingRulesRepository
+                    pricingRulesRepo = app.container.pricingRulesRepository,
+                    onHeldBillChanged = { billId ->
+                        syncEngine.enqueueAndPushHeldBillIfEnabled(currentOrg.id, billId)
+                    },
+                    onHeldBillRemoved = { billId, status ->
+                        syncEngine.enqueueAndTombstoneHeldBillIfEnabled(currentOrg.id, billId, status)
+                    }
                 )
             }
         }
@@ -1085,10 +1091,11 @@ private fun AuthenticatedRetailCoreShell(
                             onOpenSyncWizard = { showSyncWizard = true },
                             onRunFullSync = {
                                 scope.launch {
-                                    syncEngine.runFullSync(currentOrg.id)
+                                    syncEngine.runDeltaSync(currentOrg.id)
                                         .onSuccess {
+                                            val mode = if (it.lastSyncMode == "DELTA") "Delta synced" else "Synced"
                                             snackbarHostState.showSnackbar(
-                                                "Synced ${it.lastProductsSynced} items, ${it.lastSalesSynced} sales, ${it.lastCustomersSynced} customers, ${it.lastLedgerSynced} khata, ${it.lastExpensesSynced} expenses"
+                                                "$mode ${it.lastProductsSynced} items, ${it.lastSalesSynced} sales, ${it.lastHeldBillsSynced} held bills, ${it.lastCustomersSynced} customers, ${it.lastLedgerSynced} khata, ${it.lastExpensesSynced} expenses"
                                             )
                                         }
                                         .onFailure { err ->

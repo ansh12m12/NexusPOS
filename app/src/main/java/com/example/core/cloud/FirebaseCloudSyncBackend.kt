@@ -294,11 +294,17 @@ class FirebaseCloudSyncBackend(private val db: FirebaseFirestore) : CloudSyncBac
 
     override suspend fun pushSale(bundle: CloudSaleBundle) = multiDeviceOps.pushSale(bundle)
 
-    override suspend fun fetchProducts(orgId: String) = multiDeviceOps.fetchProducts(orgId)
+    override suspend fun fetchProducts(orgId: String) = multiDeviceOps.fetchProducts(orgId, 0L)
 
-    override suspend fun fetchStockMovements(orgId: String) = multiDeviceOps.fetchStockMovements(orgId)
+    override suspend fun fetchProductsSince(orgId: String, sinceMs: Long) = multiDeviceOps.fetchProducts(orgId, sinceMs)
 
-    override suspend fun fetchSales(orgId: String) = multiDeviceOps.fetchSales(orgId)
+    override suspend fun fetchStockMovements(orgId: String) = multiDeviceOps.fetchStockMovements(orgId, 0L)
+
+    override suspend fun fetchStockMovementsSince(orgId: String, sinceMs: Long) = multiDeviceOps.fetchStockMovements(orgId, sinceMs)
+
+    override suspend fun fetchSales(orgId: String) = multiDeviceOps.fetchSales(orgId, 0L)
+
+    override suspend fun fetchSalesSince(orgId: String, sinceMs: Long) = multiDeviceOps.fetchSales(orgId, sinceMs)
 
     override fun observeRemoteProducts(orgId: String) = multiDeviceOps.observeRemoteProducts(orgId)
 
@@ -318,15 +324,27 @@ class FirebaseCloudSyncBackend(private val db: FirebaseFirestore) : CloudSyncBac
     override suspend fun softDeleteExpense(orgId: String, expenseId: String) =
         customerFinanceOps.softDeleteExpense(orgId, expenseId)
 
-    override suspend fun fetchCustomers(orgId: String) = customerFinanceOps.fetchCustomers(orgId)
+    override suspend fun fetchCustomers(orgId: String) = customerFinanceOps.fetchCustomers(orgId, 0L)
 
-    override suspend fun fetchCreditLedger(orgId: String) = customerFinanceOps.fetchCreditLedger(orgId)
+    override suspend fun fetchCustomersSince(orgId: String, sinceMs: Long) = customerFinanceOps.fetchCustomers(orgId, sinceMs)
 
-    override suspend fun fetchExpenses(orgId: String) = customerFinanceOps.fetchExpenses(orgId)
+    override suspend fun fetchCreditLedger(orgId: String) = customerFinanceOps.fetchCreditLedger(orgId, 0L)
+
+    override suspend fun fetchCreditLedgerSince(orgId: String, sinceMs: Long) = customerFinanceOps.fetchCreditLedger(orgId, sinceMs)
+
+    override suspend fun fetchExpenses(orgId: String) = customerFinanceOps.fetchExpenses(orgId, 0L)
+
+    override suspend fun fetchExpensesSince(orgId: String, sinceMs: Long) = customerFinanceOps.fetchExpenses(orgId, sinceMs)
 
     override fun observeRemoteCustomers(orgId: String) = customerFinanceOps.observeRemoteCustomers(orgId)
 
     override fun observeRemoteCreditLedger(orgId: String) = customerFinanceOps.observeRemoteCreditLedger(orgId)
 
     override fun observeRemoteExpenses(orgId: String) = customerFinanceOps.observeRemoteExpenses(orgId)
+
+    override suspend fun pushHeldBill(record: RemoteHeldBillRecord) = multiDeviceOps.pushHeldBill(record)
+
+    override suspend fun fetchHeldBillsSince(orgId: String, sinceMs: Long) = multiDeviceOps.fetchHeldBills(orgId, sinceMs)
+
+    override fun observeRemoteHeldBills(orgId: String) = multiDeviceOps.observeRemoteHeldBills(orgId)
 }

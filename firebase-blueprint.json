@@ -271,6 +271,30 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["orgId", "branchId", "category", "title", "amount", "paymentMode", "employeeId", "employeeName", "incurredAtMs", "createdAtMs", "deleted", "updatedAt"]
+    },
+    "HeldBill": {
+      "title": "HeldBill",
+      "description": "Shared branch parked basket with ACTIVE/RESUMED/DISCARDED soft-delete tombstones and optional GZIP-compressed cartJson.",
+      "type": "object",
+      "properties": {
+        "orgId": { "type": "string" },
+        "branchId": { "type": "string" },
+        "label": { "type": "string" },
+        "customerId": { "type": "string" },
+        "customerName": { "type": "string" },
+        "cartJson": { "type": "string" },
+        "discountType": { "type": "string", "enum": ["FIXED", "PERCENT"] },
+        "discountValue": { "type": "number" },
+        "taxInclusive": { "type": "boolean" },
+        "notes": { "type": "string" },
+        "cashierName": { "type": "string" },
+        "status": { "type": "string", "enum": ["ACTIVE", "RESUMED", "DISCARDED"] },
+        "createdAtMs": { "type": "integer" },
+        "updatedAtMs": { "type": "integer" },
+        "updatedByUid": { "type": "string" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["orgId", "branchId", "label", "cartJson", "discountType", "discountValue", "taxInclusive", "cashierName", "status", "createdAtMs", "updatedAtMs", "updatedAt"]
     }
   },
   "firestore": {
@@ -317,6 +341,10 @@
     "/orgs/{orgId}/expenses/{expenseId}": {
       "schema": { "$ref": "#/entities/Expense" },
       "description": "Synced store expenses with owner-only soft deletion."
+    },
+    "/orgs/{orgId}/held_bills/{billId}": {
+      "schema": { "$ref": "#/entities/HeldBill" },
+      "description": "Same-branch shared held bills with soft-delete tombstones."
     }
   }
 }

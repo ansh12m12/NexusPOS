@@ -126,8 +126,11 @@ interface SyncQueueDao {
     @Query("UPDATE sync_queue SET status = :status, retry_count = :retryCount, last_error = :lastError, next_retry_ms = :nextRetryMs WHERE id = :id")
     suspend fun updateStatus(id: String, status: String, retryCount: Int, lastError: String, nextRetryMs: Long)
 
+    @Query("SELECT COUNT(*) FROM sync_queue WHERE org_id = :orgId AND status IN ('PENDING', 'FAILED')")
+    suspend fun countPending(orgId: String): Int
+
     @Query("DELETE FROM sync_queue WHERE status = 'SYNCED' AND created_at_ms < :olderThanMs")
-    suspend fun pruneSyncedOlderThan(olderThanMs: Long)
+    suspend fun pruneSyncedOlderThan(olderThanMs: Long): Int
 }
 
 @Dao

@@ -56,7 +56,9 @@ class PosViewModel(
     private val custRepo: CustomerRepository,
     private val orgId: String,
     private val loyaltyRepo: LoyaltyRepository? = null,
-    private val pricingRulesRepo: PricingRulesRepository? = null
+    private val pricingRulesRepo: PricingRulesRepository? = null,
+    private val onHeldBillChanged: ((String) -> Unit)? = null,
+    private val onHeldBillRemoved: ((String, String) -> Unit)? = null
 ) : ViewModel() {
 
     val products: StateFlow<List<ProductEntity>> = invRepo.observeProducts(orgId)
@@ -452,6 +454,35 @@ class PosViewModel(
         }
     }
 
+    fun quickCreateCustomer(
+        branchId: String,
+        actor: EmployeeEntity,
+        rawQuery: String,
+        onResult: (Result<CustomerEntity>) -> Unit
+    ) {
+        val clean = rawQuery.trim()
+        if (clean.length < 2) {
+            onResult(Result.failure(IllegalArgumentException("Enter at least 2 characters for the customer name or phone.")))
+            return
+        }
+        val digits = clean.filter { it.isDigit() }
+        val looksLikePhone = digits.length >= 6 && digits.length * 2 >= clean.length
+        val input = com.example.core.data.CustomerInput(
+            name = if (looksLikePhone) "Customer $digits" else clean,
+            phone = if (looksLikePhone) clean else ""
+        )
+        viewModelScope.launch {
+            val res = custRepo.saveCustomer(
+                orgId = orgId,
+                branchId = branchId,
+                actor = actor.toProxy(),
+                input = input
+            )
+            res.onSuccess { created -> selectCustomer(created) }
+            onResult(res)
+        }
+    }
+
     fun setInvoiceDiscount(type: DiscountType, value: Double) {
         _invoiceDiscountType.value = type
         _invoiceDiscountValue.value = value.coerceAtLeast(0.0)
@@ -596,7 +627,10 @@ class PosViewModel(
                 taxInclusive = _taxInclusive.value,
                 notes = finalNotes
             )
-            if (res.isSuccess) clearCart()
+            res.onSuccess { held ->
+                clearCart()
+                onHeldBillChanged?.invoke(held.id)
+            }
             onResult(res)
         }
     }
@@ -652,6 +686,7 @@ class PosViewModel(
                         _cartNotes.value = "${_cartNotes.value} · ${resumed.notes}"
                     }
                     posRepo.deleteHeldBill(bill.id)
+                    onHeldBillRemoved?.invoke(bill.id, "RESUMED")
                     onComplete?.invoke("Merged ${bill.label} into cart")
                 }
 
@@ -671,7 +706,7 @@ class PosViewModel(
                         taxInclusive = _taxInclusive.value,
                         notes = _cartNotes.value
                     )
-                    if (holdRes.isSuccess) {
+                    holdRes.onSuccess { newHeld ->
                         _cartLines.value = refreshedLines
                         _selectedCustomer.value = if (resumed.customerId.isNotBlank()) {
                             customers.value.firstOrNull { it.id == resumed.customerId }
@@ -681,8 +716,10 @@ class PosViewModel(
                         _taxInclusive.value = resumed.taxInclusive
                         _cartNotes.value = resumed.notes
                         posRepo.deleteHeldBill(bill.id)
+                        onHeldBillChanged?.invoke(newHeld.id)
+                        onHeldBillRemoved?.invoke(bill.id, "RESUMED")
                         onComplete?.invoke("Swapped cart with ${bill.label}")
-                    } else {
+                    }.onFailure {
                         onComplete?.invoke("Could not hold current cart before swapping")
                     }
                 }
@@ -697,6 +734,7 @@ class PosViewModel(
                     _taxInclusive.value = resumed.taxInclusive
                     _cartNotes.value = resumed.notes
                     posRepo.deleteHeldBill(bill.id)
+                    onHeldBillRemoved?.invoke(bill.id, "RESUMED")
                     onComplete?.invoke("Resumed ${bill.label}")
                 }
             }
@@ -704,15 +742,25 @@ class PosViewModel(
     }
 
     fun updateHeldBillMeta(id: String, label: String, notes: String) {
-        viewModelScope.launch { posRepo.updateHeldBillMeta(id, label, notes) }
+        viewModelScope.launch {
+            posRepo.updateHeldBillMeta(id, label, notes)
+            onHeldBillChanged?.invoke(id)
+        }
     }
 
     fun clearAllHeldBills() {
-        viewModelScope.launch { posRepo.clearAllHeldBills(orgId) }
+        viewModelScope.launch {
+            val ids = heldBills.value.map { it.id }
+            posRepo.clearAllHeldBills(orgId)
+            ids.forEach { id -> onHeldBillRemoved?.invoke(id, "DISCARDED") }
+        }
     }
 
     fun discardHeldBill(id: String) {
-        viewModelScope.launch { posRepo.deleteHeldBill(id) }
+        viewModelScope.launch {
+            posRepo.deleteHeldBill(id)
+            onHeldBillRemoved?.invoke(id, "DISCARDED")
+        }
     }
 
     fun openReceipt(saleId: String) {

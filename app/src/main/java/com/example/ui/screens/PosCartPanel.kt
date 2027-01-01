@@ -19,6 +19,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AccountBalanceWallet
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.LocalOffer
@@ -87,6 +88,7 @@ internal fun CartPanel(
     onClear: () -> Unit,
     onExpressCash: () -> Unit = {},
     onExpressUpi: () -> Unit = {},
+    onExpressCredit: () -> Unit = {},
     onCheckout: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -400,65 +402,97 @@ internal fun CartPanel(
             }
         }
 
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+            val hasItems = cartTotals.lines.isNotEmpty()
             Surface(
                 onClick = onExpressCash,
-                enabled = cartTotals.lines.isNotEmpty(),
+                enabled = hasItems,
                 shape = RoundedCornerShape(NexusRadius.md),
-                color = if (cartTotals.lines.isNotEmpty()) semantics.incomeContainer else semantics.tonalSurface,
+                color = if (hasItems) semantics.incomeContainer else semantics.tonalSurface,
                 modifier = Modifier
                     .weight(1f)
                     .height(48.dp)
                     .testTag("pos_panel_express_cash")
             ) {
                 Row(
-                    modifier = Modifier.fillMaxSize().padding(horizontal = 10.dp),
+                    modifier = Modifier.fillMaxSize().padding(horizontal = 6.dp),
                     horizontalArrangement = Arrangement.Center,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Icon(
                         Icons.Rounded.Payments,
                         contentDescription = "Quick Cash Checkout",
-                        tint = if (cartTotals.lines.isNotEmpty()) semantics.income else MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(18.dp)
+                        tint = if (hasItems) semantics.income else MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(16.dp)
                     )
-                    Spacer(Modifier.width(6.dp))
+                    Spacer(Modifier.width(4.dp))
                     Text(
-                        text = "Quick Cash",
+                        text = "Cash",
                         style = MaterialTheme.typography.labelLarge,
                         fontWeight = FontWeight.Bold,
-                        color = if (cartTotals.lines.isNotEmpty()) semantics.income else MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = if (hasItems) semantics.income else MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1
                     )
                 }
             }
             Surface(
                 onClick = onExpressUpi,
-                enabled = cartTotals.lines.isNotEmpty(),
+                enabled = hasItems,
                 shape = RoundedCornerShape(NexusRadius.md),
-                color = if (cartTotals.lines.isNotEmpty()) MaterialTheme.colorScheme.primaryContainer else semantics.tonalSurface,
+                color = if (hasItems) MaterialTheme.colorScheme.primaryContainer else semantics.tonalSurface,
                 modifier = Modifier
                     .weight(1f)
                     .height(48.dp)
                     .testTag("pos_panel_express_upi")
             ) {
                 Row(
-                    modifier = Modifier.fillMaxSize().padding(horizontal = 10.dp),
+                    modifier = Modifier.fillMaxSize().padding(horizontal = 6.dp),
                     horizontalArrangement = Arrangement.Center,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Icon(
                         Icons.Rounded.QrCode2,
                         contentDescription = "Quick UPI Checkout",
-                        tint = if (cartTotals.lines.isNotEmpty()) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(18.dp)
+                        tint = if (hasItems) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(16.dp)
                     )
-                    Spacer(Modifier.width(6.dp))
+                    Spacer(Modifier.width(4.dp))
                     Text(
-                        text = "Quick UPI",
+                        text = "UPI",
                         style = MaterialTheme.typography.labelLarge,
                         fontWeight = FontWeight.Bold,
-                        color = if (cartTotals.lines.isNotEmpty()) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = if (hasItems) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1
+                    )
+                }
+            }
+            Surface(
+                onClick = onExpressCredit,
+                enabled = hasItems,
+                shape = RoundedCornerShape(NexusRadius.md),
+                color = if (hasItems) semantics.warningContainer else semantics.tonalSurface,
+                modifier = Modifier
+                    .weight(1f)
+                    .height(48.dp)
+                    .testTag("pos_panel_express_credit")
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxSize().padding(horizontal = 6.dp),
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        Icons.Rounded.AccountBalanceWallet,
+                        contentDescription = "Quick Credit Checkout",
+                        tint = if (hasItems) semantics.warning else MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(Modifier.width(4.dp))
+                    Text(
+                        text = "Credit",
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = if (hasItems) semantics.warning else MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1
                     )
                 }

@@ -223,6 +223,42 @@ fun ReceiptPreviewAndPrintDialog(
                     }
                 }
 
+                if (detail.sale.creditTotal > 0.009) {
+                    Surface(
+                        shape = RoundedCornerShape(NexusRadius.md),
+                        color = semantics.warningContainer,
+                        modifier = Modifier.fillMaxWidth().testTag("receipt_credit_summary_banner")
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 9.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Billed to Khata Credit",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = semantics.warning
+                                )
+                                if (detail.sale.paidTotal > 0.009) {
+                                    Text(
+                                        text = "Paid now: ${fmtMoney(currencySymbol, detail.sale.paidTotal)}",
+                                        style = MaterialTheme.typography.labelSmall.merge(TabularNumberStyle),
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                            Text(
+                                text = fmtMoney(currencySymbol, detail.sale.creditTotal),
+                                style = MaterialTheme.typography.titleSmall.merge(TabularNumberStyle),
+                                color = semantics.warning
+                            )
+                        }
+                    }
+                }
+
                 val qrData = remember(org.businessName, org.currencyCode, detail.sale, upiVpa) {
                     val pendingAmt = if (detail.sale.creditTotal > 0.009) detail.sale.creditTotal else detail.sale.grandTotal
                     val upiUri = if (upiVpa.isNotBlank() && detail.sale.creditTotal > 0.009) {

@@ -112,6 +112,16 @@
     <string name="checkout_cash_change">Cash Change to Return</string>
     <string name="checkout_exact_matched">Exact Amount Matched</string>
     <string name="checkout_walk_in">Walk-in Customer</string>
+    <string name="checkout_credit_label">Credit</string>
+    <string name="checkout_credit_khata">Khata Credit</string>
+    <string name="checkout_attach_customer">Attach Customer</string>
+    <string name="checkout_change_customer">Change</string>
+    <string name="pos_customer_search_placeholder">Walk-in · Search or pick customer</string>
+    <string name="pos_customer_switch_cd">Switch customer</string>
+    <string name="pos_customer_clear_cd">Remove attached customer</string>
+    <string name="pos_customer_clear_search_cd">Clear customer search</string>
+    <string name="pos_customer_close_picker_cd">Close customer list</string>
+    <string name="pos_customer_open_picker_cd">Open customer list</string>
 
     <!-- Held Bills -->
     <string name="held_bill_discard_title">Discard held bill?</string>

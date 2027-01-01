@@ -96,7 +96,17 @@ class AppContainer(context: Context) {
             cloud = cloudSyncBackend,
             prefs = preferences,
             eventBus = domainEventBus,
-            connectivity = connectivityMonitor
+            connectivity = connectivityMonitor,
+            onBackgroundSyncNeeded = { orgId ->
+                com.example.core.cloud.SyncWorkScheduler.enqueueImmediateSync(appContext, orgId)
+            },
+            onSyncEnabledChanged = { orgId, enabled ->
+                if (enabled) {
+                    com.example.core.cloud.SyncWorkScheduler.schedulePeriodicSync(appContext, orgId)
+                } else {
+                    com.example.core.cloud.SyncWorkScheduler.cancelSync(appContext, orgId)
+                }
+            }
         )
     }
 }

@@ -16,8 +16,8 @@ android {
     applicationId = "com.aistudio.retailcore.mrvkpx"
     minSdk = 24
     targetSdk = 37
-    versionCode = 11100
-    versionName = "1.11.0"
+    versionCode = 11200
+    versionName = "1.12.0"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
@@ -105,6 +105,7 @@ dependencies {
   implementation(libs.androidx.navigation.compose)
   implementation(libs.androidx.room.ktx)
   implementation(libs.androidx.room.runtime)
+  implementation(libs.androidx.work.runtime.ktx)
   implementation(libs.coil.compose)
   implementation(libs.converter.moshi)
   implementation(libs.firebase.firestore)

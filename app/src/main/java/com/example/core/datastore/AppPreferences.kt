@@ -113,6 +113,9 @@ class AppPreferences(private val context: Context) {
         fun cloudSyncEnabled(orgId: String) = booleanPreferencesKey("cloud_sync_enabled_$orgId")
         fun cloudSyncWizardDone(orgId: String) = booleanPreferencesKey("cloud_sync_wizard_done_$orgId")
         fun cloudShopCode(orgId: String) = stringPreferencesKey("cloud_shop_code_$orgId")
+        fun syncWatermark(orgId: String, collection: String) = stringPreferencesKey("sync_wm_${orgId}_$collection")
+        fun syncLastPushMs(orgId: String) = stringPreferencesKey("sync_last_push_$orgId")
+        fun lastRetentionPruneMs(orgId: String) = stringPreferencesKey("sync_last_prune_$orgId")
     }
 
     val prefsFlow: Flow<UserPrefs> = context.dataStore.data.map { p ->
@@ -334,5 +337,58 @@ class AppPreferences(private val context: Context) {
             if (code.isBlank()) p.remove(Keys.cloudShopCode(orgId))
             else p[Keys.cloudShopCode(orgId)] = code.trim().uppercase()
         }
+    }
+
+    suspend fun loadSyncWatermarks(orgId: String): com.example.core.cloud.SyncWatermarks {
+        if (orgId.isBlank()) return com.example.core.cloud.SyncWatermarks()
+        val p = context.dataStore.data.firstOrNull() ?: return com.example.core.cloud.SyncWatermarks()
+        fun read(key: Preferences.Key<String>) = p[key]?.toLongOrNull()?.coerceAtLeast(0L) ?: 0L
+        return com.example.core.cloud.SyncWatermarks(
+            productsMs = read(Keys.syncWatermark(orgId, com.example.core.cloud.SyncCollectionKey.PRODUCTS)),
+            stockMovementsMs = read(Keys.syncWatermark(orgId, com.example.core.cloud.SyncCollectionKey.STOCK_MOVEMENTS)),
+            salesMs = read(Keys.syncWatermark(orgId, com.example.core.cloud.SyncCollectionKey.SALES)),
+            customersMs = read(Keys.syncWatermark(orgId, com.example.core.cloud.SyncCollectionKey.CUSTOMERS)),
+            creditLedgerMs = read(Keys.syncWatermark(orgId, com.example.core.cloud.SyncCollectionKey.CREDIT_LEDGER)),
+            expensesMs = read(Keys.syncWatermark(orgId, com.example.core.cloud.SyncCollectionKey.EXPENSES)),
+            heldBillsMs = read(Keys.syncWatermark(orgId, com.example.core.cloud.SyncCollectionKey.HELD_BILLS)),
+            lastPushMs = read(Keys.syncLastPushMs(orgId))
+        )
+    }
+
+    suspend fun updateSyncWatermark(orgId: String, collection: String, serverTimestampMs: Long) {
+        if (orgId.isBlank() || collection.isBlank() || serverTimestampMs <= 0L) return
+        val key = Keys.syncWatermark(orgId, collection)
+        context.dataStore.edit { p ->
+            val current = p[key]?.toLongOrNull()?.coerceAtLeast(0L) ?: 0L
+            if (serverTimestampMs > current) {
+                p[key] = serverTimestampMs.toString()
+            }
+        }
+    }
+
+    suspend fun setSyncLastPushMs(orgId: String, timestampMs: Long) {
+        if (orgId.isBlank() || timestampMs <= 0L) return
+        context.dataStore.edit { it[Keys.syncLastPushMs(orgId)] = timestampMs.toString() }
+    }
+
+    suspend fun clearSyncWatermarks(orgId: String) {
+        if (orgId.isBlank()) return
+        context.dataStore.edit { p ->
+            com.example.core.cloud.SyncCollectionKey.ALL.forEach { col ->
+                p.remove(Keys.syncWatermark(orgId, col))
+            }
+            p.remove(Keys.syncLastPushMs(orgId))
+        }
+    }
+
+    suspend fun getLastRetentionPruneMs(orgId: String): Long {
+        if (orgId.isBlank()) return 0L
+        return context.dataStore.data.firstOrNull()?.get(Keys.lastRetentionPruneMs(orgId))
+            ?.toLongOrNull()?.coerceAtLeast(0L) ?: 0L
+    }
+
+    suspend fun setLastRetentionPruneMs(orgId: String, timestampMs: Long) {
+        if (orgId.isBlank() || timestampMs <= 0L) return
+        context.dataStore.edit { it[Keys.lastRetentionPruneMs(orgId)] = timestampMs.toString() }
     }
 }

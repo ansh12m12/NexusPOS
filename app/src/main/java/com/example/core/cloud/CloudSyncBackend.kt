@@ -51,8 +51,11 @@ interface CloudSyncBackend {
     suspend fun pushSale(bundle: CloudSaleBundle): Result<Unit> = Result.success(Unit)
 
     suspend fun fetchProducts(orgId: String): Result<List<ProductEntity>> = Result.success(emptyList())
+    suspend fun fetchProductsSince(orgId: String, sinceMs: Long): Result<List<ProductEntity>> = fetchProducts(orgId)
     suspend fun fetchStockMovements(orgId: String): Result<List<StockMovementEntity>> = Result.success(emptyList())
+    suspend fun fetchStockMovementsSince(orgId: String, sinceMs: Long): Result<List<StockMovementEntity>> = fetchStockMovements(orgId)
     suspend fun fetchSales(orgId: String): Result<List<CloudSaleBundle>> = Result.success(emptyList())
+    suspend fun fetchSalesSince(orgId: String, sinceMs: Long): Result<List<CloudSaleBundle>> = fetchSales(orgId)
 
     fun observeRemoteProducts(orgId: String): Flow<List<ProductEntity>> = emptyFlow()
     fun observeRemoteStockMovements(orgId: String): Flow<List<StockMovementEntity>> = emptyFlow()
@@ -65,10 +68,18 @@ interface CloudSyncBackend {
     suspend fun softDeleteExpense(orgId: String, expenseId: String): Result<Unit> = Result.success(Unit)
 
     suspend fun fetchCustomers(orgId: String): Result<List<CustomerEntity>> = Result.success(emptyList())
+    suspend fun fetchCustomersSince(orgId: String, sinceMs: Long): Result<List<CustomerEntity>> = fetchCustomers(orgId)
     suspend fun fetchCreditLedger(orgId: String): Result<List<CreditLedgerEntity>> = Result.success(emptyList())
+    suspend fun fetchCreditLedgerSince(orgId: String, sinceMs: Long): Result<List<CreditLedgerEntity>> = fetchCreditLedger(orgId)
     suspend fun fetchExpenses(orgId: String): Result<List<RemoteExpenseRecord>> = Result.success(emptyList())
+    suspend fun fetchExpensesSince(orgId: String, sinceMs: Long): Result<List<RemoteExpenseRecord>> = fetchExpenses(orgId)
 
     fun observeRemoteCustomers(orgId: String): Flow<List<CustomerEntity>> = emptyFlow()
     fun observeRemoteCreditLedger(orgId: String): Flow<List<CreditLedgerEntity>> = emptyFlow()
     fun observeRemoteExpenses(orgId: String): Flow<List<RemoteExpenseRecord>> = emptyFlow()
+
+    // --- Same-Branch Shared Held Bills Sync (with soft-delete tombstones) ---
+    suspend fun pushHeldBill(record: RemoteHeldBillRecord): Result<Unit> = Result.success(Unit)
+    suspend fun fetchHeldBillsSince(orgId: String, sinceMs: Long = 0L): Result<List<RemoteHeldBillRecord>> = Result.success(emptyList())
+    fun observeRemoteHeldBills(orgId: String): Flow<List<RemoteHeldBillRecord>> = emptyFlow()
 }

@@ -1,12 +1,15 @@
 package com.example.ui.screens
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
@@ -14,9 +17,14 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
@@ -31,12 +39,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.example.core.data.CartLine
 import com.example.core.data.DiscountType
 import com.example.core.data.WeightUnitHelper
+import com.example.core.data.round2
 import com.example.core.database.CustomerEntity
 import com.example.core.domain.PricingEvaluationResult
 import com.example.core.util.NexusFormatters
@@ -49,6 +59,7 @@ import com.example.ui.components.MoneyKind
 import com.example.ui.components.NexusInitialAvatar
 import com.example.ui.components.NexusTextField
 import com.example.ui.theme.LocalNexusSemanticColors
+import com.example.ui.theme.MonoTabularStyle
 import com.example.ui.theme.NexusRadius
 import com.example.ui.theme.TabularNumberStyle
 
@@ -60,6 +71,10 @@ fun CartLineEditDialog(
     onRemove: () -> Unit,
     onDismiss: () -> Unit
 ) {
+    val semantics = LocalNexusSemanticColors.current
+    val stepDelta = remember(line.unit, line.sellByWeight) {
+        WeightUnitHelper.stepperDelta(line.unit, line.sellByWeight)
+    }
     var qtyText by remember(line) { mutableStateOf(trimPosQty(line.qty)) }
     var priceText by remember(line) { mutableStateOf(NexusFormatters.formatDecimal2(line.unitPrice)) }
     var discType by remember(line) { mutableStateOf(line.discountType) }
@@ -67,11 +82,69 @@ fun CartLineEditDialog(
         mutableStateOf(if (line.discountValue > 0.0) NexusFormatters.formatDecimal2(line.discountValue) else "")
     }
 
+    val previewQty = qtyText.toDoubleOrNull()?.takeIf { it.isFinite() && it >= 0.0 } ?: line.qty
+    val previewPrice = priceText.toDoubleOrNull()?.takeIf { it.isFinite() && it >= 0.0 } ?: line.unitPrice
+    val previewDiscRaw = discText.toDoubleOrNull()?.takeIf { it.isFinite() && it >= 0.0 } ?: 0.0
+    val previewGross = round2(previewQty * previewPrice)
+    val previewDisc = when (discType) {
+        DiscountType.FIXED -> previewDiscRaw.coerceIn(0.0, previewGross)
+        DiscountType.PERCENT -> round2(previewGross * (previewDiscRaw.coerceIn(0.0, 100.0) / 100.0))
+    }
+    val previewNet = round2((previewGross - previewDisc).coerceAtLeast(0.0))
+    val effectiveUnitPrice = if (previewQty > 0.0) round2(previewNet / previewQty) else previewPrice
+    val isBelowCost = line.unitCost > 0.0 && effectiveUnitPrice + 0.001 < line.unitCost
+
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(line.displayTitle) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(NexusRadius.md),
+                    color = if (isBelowCost) semantics.warningContainer else MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f),
+                    modifier = Modifier.fillMaxWidth().testTag("line_edit_preview_card")
+                ) {
+                    Column(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+                        verticalArrangement = Arrangement.spacedBy(3.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "Line Total (${trimPosQty(previewQty)} ${line.unit})",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = if (isBelowCost) semantics.warning else MaterialTheme.colorScheme.onPrimaryContainer
+                            )
+                            Text(
+                                text = fmtMoney(currencySymbol, previewNet),
+                                style = MaterialTheme.typography.titleMedium.merge(MonoTabularStyle),
+                                fontWeight = FontWeight.Bold,
+                                color = if (isBelowCost) semantics.warning else MaterialTheme.colorScheme.onPrimaryContainer
+                            )
+                        }
+                        if (previewDisc > 0.0) {
+                            Text(
+                                text = "Gross ${fmtMoney(currencySymbol, previewGross)} · Disc -${fmtMoney(currencySymbol, previewDisc)}",
+                                style = MaterialTheme.typography.labelSmall.merge(TabularNumberStyle),
+                                color = semantics.income
+                            )
+                        }
+                        if (isBelowCost) {
+                            Text(
+                                text = "Below cost (${fmtMoney(currencySymbol, line.unitCost)}/${line.unit})",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = semantics.warning
+                            )
+                        }
+                    }
+                }
                 Text(
                     text = if (line.maxAvailableStock <= 0.0) {
                         "Stock: ${trimPosQty(line.maxAvailableStock)} ${line.unit} (unstocked — sale allowed) · Tax: ${trimPosQty(line.taxRatePercent)}%"
@@ -81,15 +154,53 @@ fun CartLineEditDialog(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-                NexusTextField(
-                    value = qtyText,
-                    onValueChange = { qtyText = it },
-                    label = "Quantity (${line.unit})",
-                    infoText = "Number of units to bill. Decimals (up to 3 digits) are supported for weight or volume items.",
-                    infoExample = "1.5",
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                    modifier = Modifier.fillMaxWidth()
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Surface(
+                        onClick = {
+                            val next = WeightUnitHelper.round3((previewQty - stepDelta).coerceAtLeast(stepDelta))
+                            qtyText = trimPosQty(next)
+                        },
+                        shape = RoundedCornerShape(NexusRadius.md),
+                        color = semantics.tonalSurface,
+                        modifier = Modifier.size(48.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Remove,
+                            contentDescription = "Decrease quantity",
+                            tint = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.padding(13.dp)
+                        )
+                    }
+                    NexusTextField(
+                        value = qtyText,
+                        onValueChange = { qtyText = it },
+                        label = "Qty (${line.unit})",
+                        infoText = "Number of units to bill. Decimals (up to 3 digits) are supported for weight or volume items.",
+                        infoExample = "1.5",
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        modifier = Modifier.weight(1f)
+                    )
+                    Surface(
+                        onClick = {
+                            val next = WeightUnitHelper.round3(previewQty + stepDelta)
+                            qtyText = trimPosQty(next)
+                        },
+                        shape = RoundedCornerShape(NexusRadius.md),
+                        color = semantics.tonalSurface,
+                        modifier = Modifier.size(48.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Add,
+                            contentDescription = "Increase quantity",
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.padding(13.dp)
+                        )
+                    }
+                }
                 NexusTextField(
                     value = priceText,
                     onValueChange = { priceText = it },
@@ -114,6 +225,20 @@ fun CartLineEditDialog(
                     )
                 }
                 if (discType == DiscountType.PERCENT) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier.horizontalScroll(rememberScrollState())
+                    ) {
+                        listOf(0, 5, 10, 15, 20).forEach { pct ->
+                            val isSel = (discText.toDoubleOrNull() ?: 0.0) == pct.toDouble()
+                            FilterChip(
+                                selected = isSel,
+                                onClick = { discText = if (pct == 0) "" else pct.toString() },
+                                label = { Text("$pct%") },
+                                shape = CircleShape
+                            )
+                        }
+                    }
                     val pctVal = (discText.toFloatOrNull() ?: 0f).coerceIn(0f, 50f)
                     FluidValueSlider(
                         value = pctVal,
@@ -165,9 +290,11 @@ fun InvoiceDiscountDialog(
     taxInclusive: Boolean,
     notes: String,
     currencySymbol: String,
+    currentSubtotal: Double = 0.0,
     onApply: (DiscountType, Double, Boolean, String) -> Unit,
     onDismiss: () -> Unit
 ) {
+    val semantics = LocalNexusSemanticColors.current
     var discType by remember { mutableStateOf(currentType) }
     var discText by remember {
         mutableStateOf(if (currentValue > 0.0) NexusFormatters.formatDecimal2(currentValue) else "")
@@ -175,11 +302,47 @@ fun InvoiceDiscountDialog(
     var inclusive by remember { mutableStateOf(taxInclusive) }
     var noteText by remember { mutableStateOf(notes) }
 
+    val rawDisc = discText.toDoubleOrNull()?.takeIf { it.isFinite() && it >= 0.0 } ?: 0.0
+    val estDiscount = if (currentSubtotal > 0.0) {
+        when (discType) {
+            DiscountType.FIXED -> rawDisc.coerceIn(0.0, currentSubtotal)
+            DiscountType.PERCENT -> round2(currentSubtotal * (rawDisc.coerceIn(0.0, 100.0) / 100.0))
+        }
+    } else 0.0
+
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Bill Discount & Tax Mode") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                if (currentSubtotal > 0.0 && estDiscount > 0.0) {
+                    Surface(
+                        shape = RoundedCornerShape(NexusRadius.md),
+                        color = semantics.incomeContainer,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "Estimated savings",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = semantics.income
+                            )
+                            Text(
+                                text = "-${fmtMoney(currencySymbol, estDiscount)}",
+                                style = MaterialTheme.typography.titleSmall.merge(MonoTabularStyle),
+                                fontWeight = FontWeight.Bold,
+                                color = semantics.income
+                            )
+                        }
+                    }
+                }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     FilterChip(
                         selected = discType == DiscountType.FIXED,
@@ -195,6 +358,20 @@ fun InvoiceDiscountDialog(
                     )
                 }
                 if (discType == DiscountType.PERCENT) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier.horizontalScroll(rememberScrollState())
+                    ) {
+                        listOf(0, 5, 10, 15, 20).forEach { pct ->
+                            val isSel = (discText.toDoubleOrNull() ?: 0.0) == pct.toDouble()
+                            FilterChip(
+                                selected = isSel,
+                                onClick = { discText = if (pct == 0) "" else pct.toString() },
+                                label = { Text("$pct%") },
+                                shape = CircleShape
+                            )
+                        }
+                    }
                     val pctVal = (discText.toFloatOrNull() ?: 0f).coerceIn(0f, 50f)
                     FluidValueSlider(
                         value = pctVal,

@@ -976,7 +976,7 @@ private fun MultiDeviceSyncStatusCard(
                         fontWeight = FontWeight.Bold
                     )
                     Text(
-                        text = "Products, stock, sales, customers, khata & expenses across devices.",
+                        text = "Delta sync with WorkManager retries across all branch devices.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -1069,10 +1069,16 @@ private fun MultiDeviceSyncStatusCard(
             }
 
             if (active || syncStatus.lastSyncedAtMs > 0L) {
+                val modePrefix = if (syncStatus.lastSyncMode.isNotBlank()) "${syncStatus.lastSyncMode} · " else ""
+                val extraParts = buildList {
+                    if (syncStatus.pendingQueueCount > 0) add("${syncStatus.pendingQueueCount} queued")
+                    if (syncStatus.openConflictsCount > 0) add("${syncStatus.openConflictsCount} conflicts")
+                    if (syncStatus.lastPrunedCount > 0) add("${syncStatus.lastPrunedCount} pruned")
+                }
+                val suffix = if (extraParts.isNotEmpty()) "\n" + extraParts.joinToString(" · ") else ""
                 Text(
-                    text = "${syncStatus.lastProductsSynced} items · ${syncStatus.lastMovementsSynced} moves · ${syncStatus.lastSalesSynced} sales\n" +
-                        "${syncStatus.lastCustomersSynced} customers · ${syncStatus.lastLedgerSynced} khata · ${syncStatus.lastExpensesSynced} expenses" +
-                        if (syncStatus.pendingQueueCount > 0) " · ${syncStatus.pendingQueueCount} queued" else "",
+                    text = "${modePrefix}${syncStatus.lastProductsSynced} items · ${syncStatus.lastMovementsSynced} moves · ${syncStatus.lastSalesSynced} sales · ${syncStatus.lastHeldBillsSynced} held\n" +
+                        "${syncStatus.lastCustomersSynced} customers · ${syncStatus.lastLedgerSynced} khata · ${syncStatus.lastExpensesSynced} expenses$suffix",
                     style = TabularNumberStyle.merge(MaterialTheme.typography.bodySmall),
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -1123,7 +1129,7 @@ private fun MultiDeviceSyncStatusCard(
                         ) {
                             Icon(Icons.Rounded.Sync, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(6.dp))
-                            Text("Sync All", style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold), color = MaterialTheme.colorScheme.onSurface)
+                            Text("Sync Now", style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold), color = MaterialTheme.colorScheme.onSurface)
                         }
                     }
                 }

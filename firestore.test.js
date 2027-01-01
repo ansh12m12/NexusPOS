@@ -538,4 +538,80 @@ test("Customers, append-only khata ledger, and expenses enforce member access an
   );
 });
 
+test("Shared branch held bills support member sync, delta query, tombstones, and owner-only delete", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const charlieDb = testEnv.authenticatedContext("charlie_outsider_3").firestore();
+  const now = new Date(Date.now() - 5000);
+  const older = new Date(Date.now() - 60000);
+
+  await assertSucceeds(
+    aliceDb.collection("orgs").doc(ORG_ID).set({
+      ...orgPayload(ALICE_UID, now),
+      memberUids: [ALICE_UID, BOB_UID],
+    })
+  );
+
+  const heldBillPayload = {
+    orgId: ORG_ID,
+    branchId: BRANCH_ID,
+    label: "Table 4 - Priya",
+    customerId: "cust_1",
+    customerName: "Priya Mehta",
+    cartJson: "[]",
+    discountType: "FIXED",
+    discountValue: 0,
+    taxInclusive: false,
+    notes: "Extra napkins",
+    cashierName: "Bob",
+    status: "ACTIVE",
+    createdAtMs: Date.now() - 5000,
+    updatedAtMs: Date.now() - 5000,
+    updatedByUid: BOB_UID,
+    updatedAt: now,
+  };
+
+  // Member can park a held bill; outsider denied
+  await assertSucceeds(
+    bobDb.collection("orgs").doc(ORG_ID).collection("held_bills").doc("hold_1").set(heldBillPayload)
+  );
+  await assertFails(
+    charlieDb.collection("orgs").doc(ORG_ID).collection("held_bills").doc("hold_1").get()
+  );
+
+  // Invalid status rejected
+  await assertFails(
+    bobDb.collection("orgs").doc(ORG_ID).collection("held_bills").doc("hold_bad").set({
+      ...heldBillPayload,
+      status: "DELETED",
+    })
+  );
+
+  // Member can run delta query using updatedAt watermark
+  await assertSucceeds(
+    aliceDb.collection("orgs").doc(ORG_ID).collection("held_bills")
+      .where("updatedAt", ">", older)
+      .get()
+  );
+
+  // Counter 1 (Alice) resumes bill by writing RESUMED tombstone
+  await assertSucceeds(
+    aliceDb.collection("orgs").doc(ORG_ID).collection("held_bills").doc("hold_1").update({
+      status: "RESUMED",
+      updatedAtMs: Date.now() - 1000,
+      updatedByUid: ALICE_UID,
+      updatedAt: now,
+    })
+  );
+
+  // Staff cannot hard delete; owner can purge expired tombstones
+  await assertFails(
+    bobDb.collection("orgs").doc(ORG_ID).collection("held_bills").doc("hold_1").delete()
+  );
+  await assertSucceeds(
+    aliceDb.collection("orgs").doc(ORG_ID).collection("held_bills").doc("hold_1").delete()
+  );
+});
+
+
 

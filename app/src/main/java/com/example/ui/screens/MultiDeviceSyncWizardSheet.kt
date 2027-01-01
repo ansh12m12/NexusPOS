@@ -620,20 +620,20 @@ fun MultiDeviceSyncWizardSheet(
                     subtitle = "Cafes, bakeries, restaurants & retail shops stay in sync automatically."
                 ) {
                     PolicyRow(
-                        title = "Menu items, prices & modifiers",
-                        detail = "Latest update wins when two devices edit the same item."
+                        title = "Catalog & customers (field-level merge)",
+                        detail = "Non-overlapping edits merge safely; server timestamps resolve collisions and log conflicts for review."
                     )
                     PolicyRow(
-                        title = "Stock movements & deductions",
-                        detail = "Append-only movement replay prevents lost sales counts during peak rush."
+                        title = "Stock movements & khata ledger",
+                        detail = "Append-only replay deduplicated by idempotency keys prevents lost sales or balance drift across counters."
                     )
                     PolicyRow(
-                        title = "Sales, bills & receipts",
-                        detail = "Synced atomically with embedded items & payments plus offline retry queue."
+                        title = "Sales, receipts & shared held bills",
+                        detail = "Large bills compress automatically with GZIP. Parked baskets share live across same-branch counters with 7-day tombstones."
                     )
                     PolicyRow(
-                        title = "Customers, khata & expenses",
-                        detail = "Latest customer edit wins, khata entries append-only for exact balances, and only owners can delete expenses."
+                        title = "Delta sync, background retry & retention",
+                        detail = "Only changed records sync via incremental listeners + 15-min WorkManager retries. Synced queue prunes at 7d, resolved conflicts at 30d; local photos & drafts stay on device."
                     )
                     Row(
                         modifier = Modifier.fillMaxWidth(),

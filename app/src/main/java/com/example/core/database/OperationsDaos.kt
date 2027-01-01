@@ -49,6 +49,12 @@ interface SyncConflictDao {
 
     @Query("UPDATE sync_conflicts SET status = :status, resolved_at_ms = :resolvedAtMs WHERE id = :id")
     suspend fun resolve(id: String, status: String, resolvedAtMs: Long)
+
+    @Query("SELECT COUNT(*) FROM sync_conflicts WHERE org_id = :orgId AND status = 'OPEN'")
+    suspend fun countOpen(orgId: String): Int
+
+    @Query("DELETE FROM sync_conflicts WHERE org_id = :orgId AND status != 'OPEN' AND resolved_at_ms > 0 AND resolved_at_ms < :olderThanMs")
+    suspend fun pruneResolvedOlderThan(orgId: String, olderThanMs: Long): Int
 }
 
 @Dao

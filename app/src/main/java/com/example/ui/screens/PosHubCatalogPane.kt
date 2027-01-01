@@ -21,32 +21,41 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ViewList
+import androidx.compose.material.icons.rounded.AccountBalanceWallet
 import androidx.compose.material.icons.rounded.FlashOn
 import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.PauseCircleOutline
 import androidx.compose.material.icons.rounded.Payments
 import androidx.compose.material.icons.rounded.PointOfSale
 import androidx.compose.material.icons.rounded.QrCode2
-import androidx.compose.material.icons.rounded.ViewList
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.example.R
 import com.example.core.data.WeightUnitHelper
+import com.example.core.database.CustomerEntity
+import com.example.core.database.CustomerPointsSummary
+import com.example.core.database.LoyaltyConfigEntity
 import com.example.core.database.ProductEntity
 import com.example.core.database.ProductVariantEntity
 import com.example.ui.components.CeramicComboboxSearch
 import com.example.ui.components.NexusTabTitle
+import com.example.ui.components.PosSmartCustomerSelector
 import com.example.ui.theme.LocalNexusSemanticColors
 import com.example.ui.theme.MonoTabularStyle
 import com.example.ui.theme.NexusElevation
@@ -60,6 +69,7 @@ internal fun FastExpressCheckoutBar(
     customerName: String?,
     onExpressCash: () -> Unit,
     onExpressUpi: () -> Unit,
+    onExpressCredit: () -> Unit = {},
     onOpenBill: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -75,7 +85,7 @@ internal fun FastExpressCheckoutBar(
                 .fillMaxWidth()
                 .padding(horizontal = 8.dp, vertical = 7.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
+            horizontalArrangement = Arrangement.spacedBy(5.dp)
         ) {
             Surface(
                 onClick = onOpenBill,
@@ -84,7 +94,7 @@ internal fun FastExpressCheckoutBar(
                 modifier = Modifier.weight(1f).height(48.dp)
             ) {
                 Column(
-                    modifier = Modifier.padding(horizontal = 12.dp),
+                    modifier = Modifier.padding(horizontal = 10.dp),
                     verticalArrangement = Arrangement.Center
                 ) {
                     Text(
@@ -99,7 +109,8 @@ internal fun FastExpressCheckoutBar(
                         style = MaterialTheme.typography.titleMedium.merge(MonoTabularStyle),
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onPrimaryContainer,
-                        maxLines = 1
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
             }
@@ -109,10 +120,10 @@ internal fun FastExpressCheckoutBar(
                 color = semantics.income,
                 modifier = Modifier.height(48.dp).testTag("pos_express_cash_button")
             ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 14.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                Column(
+                    modifier = Modifier.padding(horizontal = 10.dp),
+                    verticalArrangement = Arrangement.Center,
+                    horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     Icon(
                         Icons.Rounded.Payments,
@@ -122,9 +133,10 @@ internal fun FastExpressCheckoutBar(
                     )
                     Text(
                         text = "Cash",
-                        style = MaterialTheme.typography.labelLarge,
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
                         fontWeight = FontWeight.Bold,
-                        color = semantics.onIncome
+                        color = semantics.onIncome,
+                        maxLines = 1
                     )
                 }
             }
@@ -134,10 +146,10 @@ internal fun FastExpressCheckoutBar(
                 color = MaterialTheme.colorScheme.primary,
                 modifier = Modifier.height(48.dp).testTag("pos_express_upi_button")
             ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 14.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                Column(
+                    modifier = Modifier.padding(horizontal = 11.dp),
+                    verticalArrangement = Arrangement.Center,
+                    horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     Icon(
                         Icons.Rounded.QrCode2,
@@ -147,9 +159,36 @@ internal fun FastExpressCheckoutBar(
                     )
                     Text(
                         text = "UPI",
-                        style = MaterialTheme.typography.labelLarge,
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
                         fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onPrimary
+                        color = MaterialTheme.colorScheme.onPrimary,
+                        maxLines = 1
+                    )
+                }
+            }
+            Surface(
+                onClick = onExpressCredit,
+                shape = RoundedCornerShape(NexusRadius.md),
+                color = semantics.warningContainer,
+                modifier = Modifier.height(48.dp).testTag("pos_express_credit_button")
+            ) {
+                Column(
+                    modifier = Modifier.padding(horizontal = 9.dp),
+                    verticalArrangement = Arrangement.Center,
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Icon(
+                        Icons.Rounded.AccountBalanceWallet,
+                        contentDescription = "Credit Khata checkout",
+                        tint = semantics.warning,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Text(
+                        text = stringResource(R.string.checkout_credit_label),
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
+                        fontWeight = FontWeight.Bold,
+                        color = semantics.warning,
+                        maxLines = 1
                     )
                 }
             }
@@ -182,7 +221,15 @@ internal fun CatalogPane(
     onSelectVariant: (ProductEntity, ProductVariantEntity) -> Unit = { _, _ -> },
     onStepProductQty: (ProductEntity, Double) -> Unit,
     modifier: Modifier = Modifier,
-    bottomExtraPadding: Dp = 16.dp
+    bottomExtraPadding: Dp = 16.dp,
+    customers: List<CustomerEntity> = emptyList(),
+    customerBalances: Map<String, Double> = emptyMap(),
+    selectedCustomer: CustomerEntity? = null,
+    customerPoints: CustomerPointsSummary? = null,
+    loyaltyConfig: LoyaltyConfigEntity? = null,
+    showCustomerSelector: Boolean = true,
+    onSelectCustomer: (CustomerEntity?) -> Unit = {},
+    onQuickCreateCustomer: ((String) -> Unit)? = null
 ) {
     val semantics = LocalNexusSemanticColors.current
     Column(modifier = modifier.padding(horizontal = 12.dp, vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -201,7 +248,7 @@ internal fun CatalogPane(
                     ) {
                         Box(contentAlignment = Alignment.Center) {
                             Icon(
-                                imageVector = if (isGridView) Icons.Rounded.ViewList else Icons.Rounded.GridView,
+                                imageVector = if (isGridView) Icons.AutoMirrored.Rounded.ViewList else Icons.Rounded.GridView,
                                 contentDescription = if (isGridView) "Switch to list view" else "Switch to grid view",
                                 tint = MaterialTheme.colorScheme.primary,
                                 modifier = Modifier.size(20.dp)
@@ -235,6 +282,23 @@ internal fun CatalogPane(
                 }
             }
         )
+
+        if (showCustomerSelector) {
+            PosSmartCustomerSelector(
+                customers = customers,
+                balances = customerBalances,
+                selectedCustomer = selectedCustomer,
+                customerPoints = customerPoints,
+                loyaltyConfig = loyaltyConfig,
+                currencySymbol = currencySymbol,
+                onSelectCustomer = onSelectCustomer,
+                onQuickCreateCustomer = onQuickCreateCustomer,
+                autoFocusOnEdit = true,
+                searchTestTag = "pos_top_customer_search",
+                dropdownTestTag = "pos_top_customer_dropdown",
+                clearTestTag = "pos_top_customer_clear"
+            )
+        }
 
         CeramicComboboxSearch(
             query = searchQuery,
@@ -354,13 +418,28 @@ internal fun CatalogPane(
 
         if (products.isEmpty()) {
             Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Icon(Icons.Rounded.PointOfSale, contentDescription = null, modifier = Modifier.size(40.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                     Text(
-                        if (searchQuery.isBlank()) "No products found. Add items in the Stock tab." else "No item matches \"$searchQuery\".",
+                        when {
+                            searchQuery.isNotBlank() -> "No item matches \"$searchQuery\"."
+                            selectedCategory != "ALL" -> "No items in \"$selectedCategory\"."
+                            else -> "No products found. Add items in the Stock tab."
+                        },
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
+                    if (searchQuery.isNotBlank() || selectedCategory != "ALL") {
+                        TextButton(
+                            onClick = {
+                                onSearchChange("")
+                                onCategorySelect("ALL")
+                            },
+                            modifier = Modifier.testTag("pos_clear_catalog_filters")
+                        ) {
+                            Text("Clear Search & Filters")
+                        }
+                    }
                 }
             }
         } else if (isGridView) {
@@ -392,7 +471,8 @@ internal fun CatalogPane(
                         isExpanded = p.id == expandedProductId && variants.isNotEmpty(),
                         currencySymbol = currencySymbol,
                         onTapParent = { onAddProduct(p) },
-                        onSelectVariant = { v -> onSelectVariant(p, v) }
+                        onSelectVariant = { v -> onSelectVariant(p, v) },
+                        onDecrement = if (variants.isEmpty()) ({ onStepProductQty(p, -1.0) }) else null
                     )
                 }
             }

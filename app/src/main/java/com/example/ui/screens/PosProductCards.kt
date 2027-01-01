@@ -23,12 +23,15 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.rounded.Scale
 import androidx.compose.material.icons.rounded.Style
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -63,6 +66,7 @@ fun PosProductGridCard(
     currencySymbol: String,
     onTapParent: () -> Unit,
     onSelectVariant: (ProductVariantEntity) -> Unit,
+    onDecrement: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val semantics = LocalNexusSemanticColors.current
@@ -111,6 +115,24 @@ fun PosProductGridCard(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     if (qtyInCart > 0.0) {
+                        if (onDecrement != null && variants.isEmpty()) {
+                            Surface(
+                                onClick = onDecrement,
+                                shape = CircleShape,
+                                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.9f),
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .size(26.dp)
+                                    .testTag("pos_grid_dec_${product.sku.lowercase()}")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Remove,
+                                    contentDescription = "Remove one ${product.name}",
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.padding(5.dp)
+                                )
+                            }
+                        }
                         Surface(
                             shape = CircleShape,
                             color = MaterialTheme.colorScheme.primary

@@ -279,6 +279,25 @@ service cloud.firestore {
              isValidTimestamp(data.updatedAt);
     }
 
+    function isValidHeldBill(data, orgId) {
+      return data.orgId is string && data.orgId == orgId &&
+             data.branchId is string && isValidId(data.branchId) &&
+             data.label is string && data.label.size() >= 1 && data.label.size() <= 120 &&
+             isOptionalString(data, 'customerId', 128) &&
+             isOptionalString(data, 'customerName', 120) &&
+             data.cartJson is string && data.cartJson.size() <= 30000 &&
+             data.discountType in ['FIXED', 'PERCENT'] &&
+             data.discountValue is number && data.discountValue >= 0 &&
+             data.taxInclusive is bool &&
+             isOptionalString(data, 'notes', 500) &&
+             data.cashierName is string && data.cashierName.size() >= 1 && data.cashierName.size() <= 100 &&
+             data.status in ['ACTIVE', 'RESUMED', 'DISCARDED'] &&
+             data.createdAtMs is int && data.createdAtMs >= 0 &&
+             data.updatedAtMs is int && data.updatedAtMs >= 0 &&
+             isOptionalString(data, 'updatedByUid', 128) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
     // --- /users/{userId} ---
     match /users/{userId} {
       allow get: if isSignedIn() && isValidId(userId) && request.auth.uid == userId;
@@ -491,6 +510,22 @@ service cloud.firestore {
                          isValidTimestamp(incoming().updatedAt);
 
         allow delete: if isValidId(orgId) && isValidId(expenseId) && isOrgOwner(orgId);
+      }
+
+      // --- /orgs/{orgId}/held_bills/{billId} (Same-branch parked baskets with soft-delete tombstones) ---
+      match /held_bills/{billId} {
+        allow get, list: if isValidId(orgId) && isOrgMember(orgId);
+
+        allow create: if isValidId(orgId) && isValidId(billId) &&
+                         isOrgMember(orgId) &&
+                         isValidHeldBill(incoming(), orgId);
+
+        allow update: if isValidId(orgId) && isValidId(billId) &&
+                         isOrgMember(orgId) &&
+                         incoming().orgId == existing().orgId &&
+                         isValidHeldBill(incoming(), orgId);
+
+        allow delete: if isValidId(orgId) && isValidId(billId) && isOrgOwner(orgId);
       }
     }
   }

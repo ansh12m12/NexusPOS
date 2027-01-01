@@ -242,6 +242,7 @@ fun PosHubScreen(
 
     var selectedTab by remember { mutableIntStateOf(initialTab.coerceIn(0, 2)) }
     var docFilterKey by remember { mutableStateOf(initialDocFilter?.takeIf { it.isNotBlank() } ?: "ALL") }
+    var docSearchQuery by remember { mutableStateOf("") }
     var activeDocPresetId by remember { mutableStateOf<String?>(null) }
     var showDocFilterSheet by remember { mutableStateOf(false) }
     var timelineSale by remember { mutableStateOf<SaleEntity?>(null) }
@@ -259,23 +260,42 @@ fun PosHubScreen(
         .collectAsStateWithLifecycle(initialValue = com.example.core.datastore.UserPrefs())
     var showClearCartConfirm by remember { mutableStateOf(false) }
     val docPresets by docPresetsFlow.collectAsStateWithLifecycle(initialValue = emptyList())
-    val filteredQuotesAndOrders by remember(quotesAndOrders, docFilterKey) {
+    val filteredQuotesAndOrders by remember(quotesAndOrders, docFilterKey, docSearchQuery) {
         derivedStateOf {
-            when (docFilterKey) {
-                "DRAFT" -> quotesAndOrders.filter { it.docstatus == DocStatus.DRAFT.code }
-                "SUBMITTED" -> quotesAndOrders.filter { it.docstatus == DocStatus.SUBMITTED.code }
-                "CANCELLED" -> quotesAndOrders.filter { it.docstatus == DocStatus.CANCELLED.code }
-                else -> quotesAndOrders
+            val q = docSearchQuery.trim()
+            quotesAndOrders.filter { doc ->
+                val matchStatus = when (docFilterKey) {
+                    "DRAFT" -> doc.docstatus == DocStatus.DRAFT.code
+                    "SUBMITTED" -> doc.docstatus == DocStatus.SUBMITTED.code
+                    "CANCELLED" -> doc.docstatus == DocStatus.CANCELLED.code
+                    else -> true
+                }
+                val matchQuery = q.isEmpty() ||
+                    doc.invoiceNo.contains(q, true) ||
+                    doc.customerName.contains(q, true) ||
+                    doc.cashierName.contains(q, true) ||
+                    doc.docType.contains(q, true)
+                matchStatus && matchQuery
             }
         }
     }
-    val filteredInvoices by remember(invoices, docFilterKey) {
+    val filteredInvoices by remember(invoices, docFilterKey, docSearchQuery) {
         derivedStateOf {
-            when (docFilterKey) {
-                "DRAFT" -> invoices.filter { it.docstatus == DocStatus.DRAFT.code }
-                "SUBMITTED" -> invoices.filter { it.docstatus == DocStatus.SUBMITTED.code }
-                "CANCELLED" -> invoices.filter { it.docstatus == DocStatus.CANCELLED.code }
-                else -> invoices
+            val q = docSearchQuery.trim()
+            invoices.filter { inv ->
+                val matchStatus = when (docFilterKey) {
+                    "DRAFT" -> inv.docstatus == DocStatus.DRAFT.code
+                    "SUBMITTED" -> inv.docstatus == DocStatus.SUBMITTED.code
+                    "CANCELLED" -> inv.docstatus == DocStatus.CANCELLED.code
+                    else -> true
+                }
+                val matchQuery = q.isEmpty() ||
+                    inv.invoiceNo.contains(q, true) ||
+                    inv.customerName.contains(q, true) ||
+                    inv.cashierName.contains(q, true) ||
+                    inv.paymentSummary.contains(q, true) ||
+                    (q.equals("credit", true) && inv.creditTotal > 0.009)
+                matchStatus && matchQuery
             }
         }
     }
@@ -287,6 +307,7 @@ fun PosHubScreen(
     var showDiscountDialog by remember { mutableStateOf(false) }
     var showCustomerPicker by remember { mutableStateOf(false) }
     var showCheckout by remember { mutableStateOf(false) }
+    var checkoutInitialMethod by remember { mutableStateOf("CASH") }
     var isCheckoutSubmitting by remember { mutableStateOf(false) }
     var showHeldBills by remember { mutableStateOf(false) }
     var showHoldNoteDialog by remember { mutableStateOf(false) }
@@ -331,6 +352,9 @@ fun PosHubScreen(
     }
 
     fun handleExpressCheckout(method: String, confirmNeg: Boolean = false) {
+        val custSnap = selectedCustomer
+        val prevBal = custSnap?.let { customerBalances[it.id] ?: 0.0 } ?: 0.0
+        val billTotal = cartTotals.grandTotal
         haptic.confirmTick()
         vm.expressCheckout(
             branchId = branchId,
@@ -342,11 +366,49 @@ fun PosHubScreen(
         ) { res ->
             res.onSuccess {
                 showCartModal = false
-                onShowMessage("${it.detail.sale.invoiceNo} paid via $method!")
+                onShowMessage(
+                    if (method.equals("CREDIT", true)) {
+                        "${it.detail.sale.invoiceNo} billed to ${custSnap?.name ?: "customer"} Khata!"
+                    } else {
+                        "${it.detail.sale.invoiceNo} paid via $method!"
+                    }
+                )
+                if (method.equals("CREDIT", true) && custSnap != null && billTotal > 0.01) {
+                    onAutoCreditSms(custSnap, it.detail.sale.invoiceNo, it.detail.sale.grandTotal, it.detail.sale.creditTotal, prevBal)
+                }
             }.onFailure { err ->
                 handleStockError(err, "Express checkout failed.") {
                     handleExpressCheckout(method, confirmNeg = true)
                 }
+            }
+        }
+    }
+
+    fun handleExpressCredit() {
+        val cust = selectedCustomer
+        if (cust == null) {
+            showCartModal = false
+            checkoutInitialMethod = "CREDIT"
+            showCheckout = true
+            return
+        }
+        val curBal = customerBalances[cust.id] ?: 0.0
+        val projected = curBal + cartTotals.grandTotal
+        if (cust.creditLimit > 0.0 && projected > cust.creditLimit) {
+            showCartModal = false
+            checkoutInitialMethod = "CREDIT"
+            showCheckout = true
+            return
+        }
+        handleExpressCheckout("CREDIT")
+    }
+
+    fun handleQuickCreateCustomer(rawQuery: String) {
+        vm.quickCreateCustomer(branchId, actor, rawQuery) { res ->
+            res.onSuccess { created ->
+                onShowMessage("Added & selected ${created.name}")
+            }.onFailure { err ->
+                onShowMessage(err.message ?: "Could not add customer.")
             }
         }
     }
@@ -530,6 +592,14 @@ fun PosHubScreen(
                                 }
                             },
                             bottomExtraPadding = 96.dp,
+                            customers = customers,
+                            customerBalances = customerBalances,
+                            selectedCustomer = selectedCustomer,
+                            customerPoints = selectedCustomer?.let { customerPointsMap[it.id] },
+                            loyaltyConfig = loyaltyConfig,
+                            showCustomerSelector = true,
+                            onSelectCustomer = { vm.selectCustomer(it) },
+                            onQuickCreateCustomer = ::handleQuickCreateCustomer,
                             modifier = Modifier.weight(1.35f).fillMaxHeight()
                         )
                         VerticalDivider()
@@ -560,7 +630,11 @@ fun PosHubScreen(
                             },
                             onExpressCash = { handleExpressCheckout("CASH") },
                             onExpressUpi = { handleExpressCheckout("UPI") },
-                            onCheckout = { showCheckout = true },
+                            onExpressCredit = ::handleExpressCredit,
+                            onCheckout = {
+                                checkoutInitialMethod = "CASH"
+                                showCheckout = true
+                            },
                             modifier = Modifier.weight(0.95f).fillMaxHeight()
                         )
                     }
@@ -603,6 +677,14 @@ fun PosHubScreen(
                                 }
                             },
                             bottomExtraPadding = if (cartLines.isNotEmpty()) 172.dp else 104.dp,
+                            customers = customers,
+                            customerBalances = customerBalances,
+                            selectedCustomer = selectedCustomer,
+                            customerPoints = selectedCustomer?.let { customerPointsMap[it.id] },
+                            loyaltyConfig = loyaltyConfig,
+                            showCustomerSelector = true,
+                            onSelectCustomer = { vm.selectCustomer(it) },
+                            onQuickCreateCustomer = ::handleQuickCreateCustomer,
                             modifier = Modifier.fillMaxSize()
                         )
                         if (cartLines.isNotEmpty()) {
@@ -612,6 +694,7 @@ fun PosHubScreen(
                                 customerName = selectedCustomer?.name,
                                 onExpressCash = { handleExpressCheckout("CASH") },
                                 onExpressUpi = { handleExpressCheckout("UPI") },
+                                onExpressCredit = ::handleExpressCredit,
                                 onOpenBill = { showCartModal = true },
                                 modifier = Modifier
                                     .align(Alignment.BottomCenter)
@@ -630,9 +713,13 @@ fun PosHubScreen(
                         matchingCount = filteredQuotesAndOrders.size,
                         totalCount = quotesAndOrders.size,
                         activePresetName = docPresets.firstOrNull { it.id == activeDocPresetId }?.name,
+                        searchQuery = docSearchQuery,
+                        onSearchQueryChange = { docSearchQuery = it },
+                        searchPlaceholder = "Search quote/order #, customer, or cashier",
                         onOpenFilters = { showDocFilterSheet = true },
                         onClearFilter = {
                             docFilterKey = "ALL"
+                            docSearchQuery = ""
                             activeDocPresetId = null
                         }
                     )
@@ -716,9 +803,13 @@ fun PosHubScreen(
                         matchingCount = filteredInvoices.size,
                         totalCount = invoices.size,
                         activePresetName = docPresets.firstOrNull { it.id == activeDocPresetId }?.name,
+                        searchQuery = docSearchQuery,
+                        onSearchQueryChange = { docSearchQuery = it },
+                        searchPlaceholder = "Search invoice #, customer, CASH/UPI/CREDIT",
                         onOpenFilters = { showDocFilterSheet = true },
                         onClearFilter = {
                             docFilterKey = "ALL"
+                            docSearchQuery = ""
                             activeDocPresetId = null
                         }
                     )
@@ -867,8 +958,10 @@ fun PosHubScreen(
                         },
                         onExpressCash = { handleExpressCheckout("CASH") },
                         onExpressUpi = { handleExpressCheckout("UPI") },
+                        onExpressCredit = ::handleExpressCredit,
                         onCheckout = {
                             showCartModal = false
+                            checkoutInitialMethod = "CASH"
                             showCheckout = true
                         },
                         modifier = Modifier.weight(1f).fillMaxWidth()
@@ -935,6 +1028,7 @@ fun PosHubScreen(
             taxInclusive = taxInclusive,
             notes = cartNotes,
             currencySymbol = currencySymbol,
+            currentSubtotal = cartTotals.subtotal,
             onApply = { dt, dv, inc, note ->
                 vm.setInvoiceDiscount(dt, dv)
                 vm.setTaxInclusive(inc)
@@ -985,6 +1079,11 @@ fun PosHubScreen(
             },
             onShowMessage = onShowMessage,
             isSubmitting = isCheckoutSubmitting,
+            initialPaymentMethod = checkoutInitialMethod,
+            customers = customers,
+            customerBalances = customerBalances,
+            onSelectCustomer = { vm.selectCustomer(it) },
+            onQuickCreateCustomer = ::handleQuickCreateCustomer,
             onConfirm = { docType, payments, overrideCredit, redeemPts, splitNote ->
                 if (isCheckoutSubmitting) return@CheckoutPaymentDialog
                 val custSnap = selectedCustomer

@@ -3,6 +3,9 @@ package com.example.core.cloud
 import com.example.core.database.CreditLedgerEntity
 import com.example.core.database.CustomerEntity
 import com.example.core.database.ExpenseEntity
+import com.google.firebase.Timestamp
+import com.google.firebase.firestore.DocumentChange
+import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.SetOptions
@@ -11,6 +14,7 @@ import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.tasks.await
+import java.util.Date
 
 /**
  * Modular Firestore implementation of multi-device sync for customers,
@@ -178,10 +182,15 @@ internal class FirebaseCustomerFinanceSyncOps(
         }
     }
 
-    suspend fun fetchCustomers(orgId: String): Result<List<CustomerEntity>> = try {
+    suspend fun fetchCustomers(orgId: String, sinceMs: Long = 0L): Result<List<CustomerEntity>> = try {
         requireUid()
-        val snap = db.collection("orgs").document(orgId).collection("customers").get().await()
-        Result.success(snap.documents.mapNotNull { decodeCustomer(it.id, orgId, it.data) })
+        val col = db.collection("orgs").document(orgId).collection("customers")
+        val snap = if (sinceMs > 0L) {
+            col.whereGreaterThan("updatedAt", Timestamp(Date(sinceMs))).get().await()
+        } else {
+            col.get().await()
+        }
+        Result.success(snap.documents.mapNotNull { decodeCustomer(it, orgId) })
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {
@@ -189,10 +198,15 @@ internal class FirebaseCustomerFinanceSyncOps(
         Result.failure(e)
     }
 
-    suspend fun fetchCreditLedger(orgId: String): Result<List<CreditLedgerEntity>> = try {
+    suspend fun fetchCreditLedger(orgId: String, sinceMs: Long = 0L): Result<List<CreditLedgerEntity>> = try {
         requireUid()
-        val snap = db.collection("orgs").document(orgId).collection("credit_ledger").get().await()
-        Result.success(snap.documents.mapNotNull { decodeCreditLedger(it.id, orgId, it.data) })
+        val col = db.collection("orgs").document(orgId).collection("credit_ledger")
+        val snap = if (sinceMs > 0L) {
+            col.whereGreaterThan("createdAt", Timestamp(Date(sinceMs))).get().await()
+        } else {
+            col.get().await()
+        }
+        Result.success(snap.documents.mapNotNull { decodeCreditLedger(it, orgId) })
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {
@@ -200,10 +214,15 @@ internal class FirebaseCustomerFinanceSyncOps(
         Result.failure(e)
     }
 
-    suspend fun fetchExpenses(orgId: String): Result<List<RemoteExpenseRecord>> = try {
+    suspend fun fetchExpenses(orgId: String, sinceMs: Long = 0L): Result<List<RemoteExpenseRecord>> = try {
         requireUid()
-        val snap = db.collection("orgs").document(orgId).collection("expenses").get().await()
-        Result.success(snap.documents.mapNotNull { decodeExpense(it.id, orgId, it.data) })
+        val col = db.collection("orgs").document(orgId).collection("expenses")
+        val snap = if (sinceMs > 0L) {
+            col.whereGreaterThan("updatedAt", Timestamp(Date(sinceMs))).get().await()
+        } else {
+            col.get().await()
+        }
+        Result.success(snap.documents.mapNotNull { decodeExpense(it, orgId) })
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {
@@ -219,7 +238,10 @@ internal class FirebaseCustomerFinanceSyncOps(
                     return@addSnapshotListener
                 }
                 if (snapshot != null) {
-                    trySend(snapshot.documents.mapNotNull { decodeCustomer(it.id, orgId, it.data) })
+                    val delta = snapshot.documentChanges
+                        .filter { it.type != DocumentChange.Type.REMOVED }
+                        .mapNotNull { decodeCustomer(it.document, orgId) }
+                    if (delta.isNotEmpty()) trySend(delta)
                 }
             }
         awaitClose { reg.remove() }
@@ -233,7 +255,10 @@ internal class FirebaseCustomerFinanceSyncOps(
                     return@addSnapshotListener
                 }
                 if (snapshot != null) {
-                    trySend(snapshot.documents.mapNotNull { decodeCreditLedger(it.id, orgId, it.data) })
+                    val delta = snapshot.documentChanges
+                        .filter { it.type != DocumentChange.Type.REMOVED }
+                        .mapNotNull { decodeCreditLedger(it.document, orgId) }
+                    if (delta.isNotEmpty()) trySend(delta)
                 }
             }
         awaitClose { reg.remove() }
@@ -247,17 +272,27 @@ internal class FirebaseCustomerFinanceSyncOps(
                     return@addSnapshotListener
                 }
                 if (snapshot != null) {
-                    trySend(snapshot.documents.mapNotNull { decodeExpense(it.id, orgId, it.data) })
+                    val delta = snapshot.documentChanges
+                        .filter { it.type != DocumentChange.Type.REMOVED }
+                        .mapNotNull { decodeExpense(it.document, orgId) }
+                    if (delta.isNotEmpty()) trySend(delta)
                 }
             }
         awaitClose { reg.remove() }
     }
 
-    private fun decodeCustomer(id: String, orgId: String, data: Map<String, Any>?): CustomerEntity? {
-        data ?: return null
+    private fun serverTimestampMs(doc: DocumentSnapshot, field: String): Long? =
+        doc.getTimestamp(field, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)?.toDate()?.time
+            ?.takeIf { it > 0L }
+
+    private fun decodeCustomer(doc: DocumentSnapshot, orgId: String): CustomerEntity? {
+        val data = doc.data ?: return null
+        val id = doc.id
         val name = (data["name"] as? String)?.takeIf { it.isNotBlank() } ?: return null
         val code = (data["customerCode"] as? String)?.takeIf { it.isNotBlank() } ?: return null
         val now = System.currentTimeMillis()
+        val clientUpdated = (data["updatedAtMs"] as? Number)?.toLong()?.coerceAtLeast(0L)
+        val authoritativeUpdated = serverTimestampMs(doc, "updatedAt") ?: clientUpdated ?: now
         return CustomerEntity(
             id = id,
             orgId = (data["orgId"] as? String) ?: orgId,
@@ -281,16 +316,18 @@ internal class FirebaseCustomerFinanceSyncOps(
             notes = (data["notes"] as? String).orEmpty(),
             status = if ((data["status"] as? String) == "ARCHIVED") "ARCHIVED" else "ACTIVE",
             createdAtMs = (data["createdAtMs"] as? Number)?.toLong()?.coerceAtLeast(0L) ?: now,
-            updatedAtMs = (data["updatedAtMs"] as? Number)?.toLong()?.coerceAtLeast(0L) ?: now
+            updatedAtMs = authoritativeUpdated
         )
     }
 
-    private fun decodeCreditLedger(id: String, orgId: String, data: Map<String, Any>?): CreditLedgerEntity? {
-        data ?: return null
+    private fun decodeCreditLedger(doc: DocumentSnapshot, orgId: String): CreditLedgerEntity? {
+        val data = doc.data ?: return null
+        val id = doc.id
         val key = (data["idempotencyKey"] as? String)?.takeIf { it.isNotBlank() } ?: return null
         val customerId = (data["customerId"] as? String)?.takeIf { it.isNotBlank() } ?: return null
         val branchId = (data["branchId"] as? String)?.takeIf { it.isNotBlank() } ?: return null
         val now = System.currentTimeMillis()
+        val clientCreated = (data["createdAtMs"] as? Number)?.toLong()?.coerceAtLeast(0L)
         return CreditLedgerEntity(
             id = id,
             idempotencyKey = key,
@@ -309,15 +346,17 @@ internal class FirebaseCustomerFinanceSyncOps(
             billInvoiceNo = (data["billInvoiceNo"] as? String).orEmpty(),
             employeeId = (data["employeeId"] as? String).orEmpty().ifBlank { "sync" },
             employeeName = (data["employeeName"] as? String).orEmpty().ifBlank { "Staff" },
-            createdAtMs = (data["createdAtMs"] as? Number)?.toLong()?.coerceAtLeast(0L) ?: now
+            createdAtMs = serverTimestampMs(doc, "createdAt") ?: clientCreated ?: now
         )
     }
 
-    private fun decodeExpense(id: String, orgId: String, data: Map<String, Any>?): RemoteExpenseRecord? {
-        data ?: return null
+    private fun decodeExpense(doc: DocumentSnapshot, orgId: String): RemoteExpenseRecord? {
+        val data = doc.data ?: return null
+        val id = doc.id
         val title = (data["title"] as? String)?.takeIf { it.isNotBlank() } ?: return null
         val branchId = (data["branchId"] as? String)?.takeIf { it.isNotBlank() } ?: return null
         val now = System.currentTimeMillis()
+        val clientCreated = (data["createdAtMs"] as? Number)?.toLong()?.coerceAtLeast(0L)
         val expense = ExpenseEntity(
             id = id,
             orgId = (data["orgId"] as? String) ?: orgId,
@@ -332,7 +371,7 @@ internal class FirebaseCustomerFinanceSyncOps(
             employeeId = (data["employeeId"] as? String).orEmpty().ifBlank { "sync" },
             employeeName = (data["employeeName"] as? String).orEmpty().ifBlank { "Staff" },
             incurredAtMs = (data["incurredAtMs"] as? Number)?.toLong()?.coerceAtLeast(0L) ?: now,
-            createdAtMs = (data["createdAtMs"] as? Number)?.toLong()?.coerceAtLeast(0L) ?: now
+            createdAtMs = serverTimestampMs(doc, "updatedAt") ?: clientCreated ?: now
         )
         return RemoteExpenseRecord(expense = expense, deleted = (data["deleted"] as? Boolean) ?: false)
     }
