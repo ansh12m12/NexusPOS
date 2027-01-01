@@ -43,11 +43,13 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -106,7 +108,7 @@ fun ReceiptPreviewAndPrintDialog(
     val context = LocalContext.current
     val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
     val scope = rememberCoroutineScope()
-    var widthChars by remember(defaultWidthChars) { mutableStateOf(if (defaultWidthChars == 48) 48 else 32) }
+    var widthChars by remember(defaultWidthChars) { mutableIntStateOf(if (defaultWidthChars == 48) 48 else 32) }
     var pairedDevices by remember { mutableStateOf<List<PairedPrinterDevice>>(emptyList()) }
     var showPrinterList by remember { mutableStateOf(false) }
 
@@ -487,35 +489,137 @@ fun ReturnSaleDialog(
     }
     var reason by remember { mutableStateOf("") }
 
+    val lineValidationErrors = remember(qtyMap.toMap(), detail) {
+        buildMap<String, String> {
+            detail.items.forEach { item ->
+                val rem = (item.qty - item.returnedQty).coerceAtLeast(0.0)
+                val raw = qtyMap[item.id].orEmpty().trim()
+                if (raw.isNotEmpty()) {
+                    val parsed = raw.toDoubleOrNull()
+                    when {
+                        parsed == null -> put(item.id, "Enter a valid number")
+                        parsed < 0.0 -> put(item.id, "Qty cannot be negative")
+                        parsed > rem + 0.0001 -> put(item.id, "Max returnable is ${trimPosQty(rem)}")
+                    }
+                }
+            }
+        }
+    }
+
+    val estimatedRefund = remember(qtyMap.toMap(), detail) {
+        var total = 0.0
+        detail.items.forEach { item ->
+            val q = qtyMap[item.id]?.toDoubleOrNull()?.coerceAtLeast(0.0) ?: 0.0
+            if (q > 0.0 && item.qty > 0.0) {
+                // lineTotal already reflects allocated invoice discount and line tax (matches PosRepository.returnOrVoidInTx).
+                total += item.lineTotal * (q / item.qty)
+            }
+        }
+        com.example.core.data.round2(total).coerceAtLeast(0.0)
+    }
+
+    val paidRemaining = remember(detail.sale) { detail.sale.paidTotal.coerceAtLeast(0.0) }
+    val creditRemaining = remember(detail.sale) { detail.sale.creditTotal.coerceAtLeast(0.0) }
+    val alreadyRefunded = remember(detail.payments) {
+        detail.payments.filter { it.amount < 0.0 }.sumOf { -it.amount }
+    }
+
+    val bucketError = remember(refundMethod, estimatedRefund, paidRemaining, creditRemaining) {
+        if (estimatedRefund <= 0.005) null
+        else if (refundMethod == "CREDIT_LEDGER" && estimatedRefund > creditRemaining + 0.05) {
+            "Credit refund exceeds remaining credit balance (${fmtMoney(currencySymbol, creditRemaining)})."
+        } else if (refundMethod != "CREDIT_LEDGER" && estimatedRefund > paidRemaining + 0.05) {
+            "Cash/card refund exceeds remaining paid portion (${fmtMoney(currencySymbol, paidRemaining)})."
+        } else null
+    }
+
+    val canConfirm = lineValidationErrors.isEmpty() &&
+        estimatedRefund > 0.005 &&
+        bucketError == null &&
+        reason.trim().length >= 3
+
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Return / Void ${detail.sale.invoiceNo}") },
         text = {
             Column(modifier = Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Stock is restored via append-only SALE_RETURN movements.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(
+                    "Stock is restored via append-only SALE_RETURN movements.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            "Remaining Paid: ${fmtMoney(currencySymbol, paidRemaining)} · Credit: ${fmtMoney(currencySymbol, creditRemaining)}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        if (alreadyRefunded > 0.005) {
+                            Text(
+                                "Already refunded: ${fmtMoney(currencySymbol, alreadyRefunded)}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
                 detail.items.forEach { item ->
                     val rem = (item.qty - item.returnedQty).coerceAtLeast(0.0)
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            val title = if (item.variantName.isNotBlank()) "${item.productName} (${item.variantName})" else item.productName
-                            Text(title, style = MaterialTheme.typography.bodyMedium)
-                            Text("Sold ${trimPosQty(item.qty)} ${item.unit} · Rem ${trimPosQty(rem)} · ${fmtMoney(currencySymbol, item.unitPriceSnapshot)}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    val lineErr = lineValidationErrors[item.id]
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                val title = if (item.variantName.isNotBlank()) "${item.productName} (${item.variantName})" else item.productName
+                                Text(title, style = MaterialTheme.typography.bodyMedium)
+                                Text(
+                                    "Sold ${trimPosQty(item.qty)} ${item.unit} · Rem ${trimPosQty(rem)} · ${fmtMoney(currencySymbol, item.unitPriceSnapshot)}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            NexusTextField(
+                                value = qtyMap[item.id].orEmpty(),
+                                onValueChange = { qtyMap[item.id] = it },
+                                label = "Ret",
+                                infoTitle = "Return Quantity",
+                                infoText = "Units being returned for this line item (cannot exceed remaining returnable quantity: ${trimPosQty(rem)}).",
+                                infoExample = "1",
+                                isError = lineErr != null,
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                                showClearButton = false,
+                                enabled = rem > 0.0,
+                                modifier = Modifier.width(120.dp)
+                            )
                         }
-                        NexusTextField(
-                            value = qtyMap[item.id].orEmpty(),
-                            onValueChange = { qtyMap[item.id] = it },
-                            label = "Ret",
-                            infoTitle = "Return Quantity",
-                            infoText = "Units being returned for this line item (cannot exceed remaining returnable quantity: ${trimPosQty(rem)}).",
-                            infoExample = "1",
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                            showClearButton = false,
-                            enabled = rem > 0.0,
-                            modifier = Modifier.width(120.dp)
+                        if (lineErr != null) {
+                            Text(lineErr, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error)
+                        }
+                    }
+                }
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("Estimated Refund", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onPrimaryContainer)
+                        Text(
+                            fmtMoney(currencySymbol, estimatedRefund),
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                            color = MaterialTheme.colorScheme.onPrimaryContainer
                         )
                     }
                 }
@@ -534,6 +638,9 @@ fun ReturnSaleDialog(
                             shape = CircleShape
                         )
                     }
+                }
+                if (bucketError != null) {
+                    Text(bucketError, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error)
                 }
                 NexusTextField(
                     value = reason,
@@ -554,7 +661,8 @@ fun ReturnSaleDialog(
                     val parsed = qtyMap.mapValues { it.value.toDoubleOrNull() ?: 0.0 }
                     onConfirm(parsed, refundMethod, reason)
                 },
-                enabled = reason.trim().length >= 3
+                enabled = canConfirm,
+                modifier = Modifier.testTag("confirm_return_button")
             ) { Text("Confirm Return") }
         }
     )

@@ -46,6 +46,9 @@ data class CashDrawerSessionEntity(
     @ColumnInfo(name = "cash_refunds") val cashRefunds: Double = 0.0,
     @ColumnInfo(name = "cash_collections") val cashCollections: Double = 0.0,
     @ColumnInfo(name = "cash_expenses") val cashExpenses: Double = 0.0,
+    @ColumnInfo(name = "cash_supplier_payments") val cashSupplierPayments: Double = 0.0,
+    @ColumnInfo(name = "cash_in") val cashIn: Double = 0.0,
+    @ColumnInfo(name = "cash_out") val cashOut: Double = 0.0,
     @ColumnInfo(name = "expected_cash") val expectedCash: Double = 0.0,
     @ColumnInfo(name = "counted_cash") val countedCash: Double = 0.0,
     val variance: Double = 0.0,
@@ -54,4 +57,25 @@ data class CashDrawerSessionEntity(
     val notes: String = "",
     @ColumnInfo(name = "opened_at_ms") val openedAtMs: Long,
     @ColumnInfo(name = "closed_at_ms") val closedAtMs: Long = 0L
+)
+
+@Entity(
+    tableName = "cash_drawer_movements",
+    indices = [
+        Index(value = ["org_id", "session_id", "created_at_ms"]),
+        Index(value = ["org_id", "branch_id", "created_at_ms"])
+    ]
+)
+data class CashDrawerMovementEntity(
+    @PrimaryKey val id: String,
+    @ColumnInfo(name = "org_id") val orgId: String,
+    @ColumnInfo(name = "branch_id") val branchId: String,
+    @ColumnInfo(name = "session_id") val sessionId: String,
+    @ColumnInfo(name = "movement_type") val movementType: String, // CASH_IN, CASH_OUT
+    val amount: Double,
+    val reason: String,
+    @ColumnInfo(name = "reference_no") val referenceNo: String = "",
+    @ColumnInfo(name = "employee_id") val employeeId: String,
+    @ColumnInfo(name = "employee_name") val employeeName: String,
+    @ColumnInfo(name = "created_at_ms") val createdAtMs: Long
 )

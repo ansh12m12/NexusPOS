@@ -307,7 +307,8 @@ class Phase6FinanceAndReportsTest {
 
         val csv = financeRepo.exportAnalyticsCsv(snap)
         assertTrue(csv.contains("Net Profit,250.0"))
-        assertTrue(csv.contains("Basmati Rice 5kg,2.0,1180.0"))
+        // Top products report tax-exclusive Net Revenue (1180 - 180 tax = 1000) to match P&L
+        assertTrue(csv.contains("Basmati Rice 5kg,2.0,1000.0"))
         assertTrue(csv.contains("RENT,150.0"))
     }
 }

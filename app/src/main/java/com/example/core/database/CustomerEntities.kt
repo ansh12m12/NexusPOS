@@ -65,6 +65,7 @@ data class CreditLedgerEntity(
     val debit: Double = 0.0,
     val credit: Double = 0.0,
     @ColumnInfo(name = "payment_mode") val paymentMode: String = "",
+    @ColumnInfo(name = "reference_no") val referenceNo: String = "",
     @ColumnInfo(name = "due_date_ms") val dueDateMs: Long = 0L,
     val note: String = "",
     @ColumnInfo(name = "bill_sale_id") val billSaleId: String = "",

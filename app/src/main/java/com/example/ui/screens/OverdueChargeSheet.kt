@@ -188,7 +188,7 @@ fun BatchOverdueChargeSheet(
 ) {
     val semantics = LocalNexusSemanticColors.current
     val grouped = remember(allLedgerAsc) {
-        allLedgerAsc.groupBy { it.customerId }.mapValues { (_, list) -> list.sortedBy { it.createdAtMs } }
+        allLedgerAsc.groupBy { it.customerId }
     }
     val previews = remember(customers, grouped, settings) {
         customers.mapNotNull { cust ->

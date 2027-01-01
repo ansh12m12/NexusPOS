@@ -24,7 +24,6 @@
 
     <!-- Business Setup -->
     <string name="setup_title">Set Up Your Store</string>
-    <string name="setup_subtitle">Configure your primary branch, tax regime, and owner counter PIN.</string>
     <string name="setup_business_name">Business Name</string>
     <string name="setup_branch_name">Main Branch Name</string>
     <string name="setup_branch_code">Branch Code</string>
@@ -39,9 +38,7 @@
     <string name="setup_complete_cta">Launch NexusPOS</string>
 
     <!-- PIN Lock -->
-    <string name="pin_title">Counter Switch &amp; Unlock</string>
     <string name="pin_subtitle">Select staff profile and enter your PIN to start your shift.</string>
-    <string name="pin_invalid">Incorrect PIN. Please try again.</string>
     <string name="pin_enter_button">Unlock</string>
     <string name="pin_switch_account">Sign out Google Account</string>
 
@@ -57,38 +54,24 @@
     <string name="dash_today_sales">Today\'s Sales</string>
     <string name="dash_gross_profit">Gross Profit</string>
     <string name="dash_receivables">Customer Credit</string>
-    <string name="dash_payables">Supplier Due</string>
     <string name="dash_inventory_val">Stock Value</string>
-    <string name="dash_cash_upi">Collections Split</string>
     <string name="dash_alerts">Store Alerts</string>
     <string name="dash_quick_actions">Quick Actions</string>
     <string name="dash_recent_activity">Recent Activity</string>
-    <string name="dash_sync_synced">Cloud Ready</string>
-    <string name="dash_sync_offline">Offline Mode</string>
-    <string name="dash_sync_queued">%1$d Queued</string>
     <string name="dash_customize">Customize Widgets</string>
     <string name="dash_no_transactions">No transactions recorded yet today. Sales, purchases, and credit payments will appear here automatically.</string>
 
     <!-- More / Settings / Audit -->
-    <string name="more_title">Operations &amp; Admin</string>
-    <string name="menu_settings">Business Settings</string>
-    <string name="menu_audit">Audit Logs</string>
-    <string name="menu_staff">Employees &amp; Roles</string>
-    <string name="menu_branches">Branch Info</string>
-    <string name="menu_sync">Cloud &amp; Sync Status</string>
     <string name="menu_lock">Lock / Switch Staff</string>
     <string name="settings_title">Business Settings</string>
     <string name="settings_theme">App Theme</string>
     <string name="settings_language">Language</string>
     <string name="settings_pharmacy_mode">Pharmacy Regulatory Safeguards</string>
     <string name="settings_save">Save Changes</string>
-    <string name="settings_saved">Settings saved and logged</string>
     <string name="audit_title">Security Audit Log</string>
     <string name="audit_empty">No audit events recorded yet.</string>
     <string name="staff_title">Employees &amp; Access</string>
     <string name="staff_add">Add Employee</string>
-    <string name="access_restricted">Restricted by Role Permission</string>
-    <string name="access_restricted_desc">Ask a Store Manager or Owner to access this module.</string>
 
     <!-- Wave 5 Power-User Controls & Diagnostics -->
     <string name="menu_sync_log">Sync Queue &amp; Logs</string>
@@ -113,9 +96,6 @@
     <string name="checkout_exact_matched">Exact Amount Matched</string>
     <string name="checkout_walk_in">Walk-in Customer</string>
     <string name="checkout_credit_label">Credit</string>
-    <string name="checkout_credit_khata">Khata Credit</string>
-    <string name="checkout_attach_customer">Attach Customer</string>
-    <string name="checkout_change_customer">Change</string>
     <string name="pos_customer_search_placeholder">Walk-in · Search or pick customer</string>
     <string name="pos_customer_switch_cd">Switch customer</string>
     <string name="pos_customer_clear_cd">Remove attached customer</string>

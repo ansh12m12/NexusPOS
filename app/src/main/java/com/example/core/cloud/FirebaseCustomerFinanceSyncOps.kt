@@ -99,6 +99,7 @@ internal class FirebaseCustomerFinanceSyncOps(
                 "billInvoiceNo" to entry.billInvoiceNo.take(64),
                 "employeeId" to entry.employeeId,
                 "employeeName" to entry.employeeName.trim().take(100).ifBlank { "Staff" },
+                "referenceNo" to entry.referenceNo.take(80),
                 "createdAtMs" to entry.createdAtMs.coerceAtLeast(0L),
                 "createdByUid" to uid,
                 "createdAt" to FieldValue.serverTimestamp()
@@ -146,9 +147,7 @@ internal class FirebaseCustomerFinanceSyncOps(
             )
             val ref = db.collection("orgs").document(expense.orgId)
                 .collection("expenses").document(expense.id)
-            if (!ref.get().await().exists()) {
-                ref.set(payload).await()
-            }
+            ref.set(payload, com.google.firebase.firestore.SetOptions.merge()).await()
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
@@ -340,6 +339,7 @@ internal class FirebaseCustomerFinanceSyncOps(
             debit = safeFinite((data["debit"] as? Number)?.toDouble() ?: 0.0).coerceAtLeast(0.0),
             credit = safeFinite((data["credit"] as? Number)?.toDouble() ?: 0.0).coerceAtLeast(0.0),
             paymentMode = (data["paymentMode"] as? String).orEmpty(),
+            referenceNo = (data["referenceNo"] as? String).orEmpty(),
             dueDateMs = (data["dueDateMs"] as? Number)?.toLong()?.coerceAtLeast(0L) ?: 0L,
             note = (data["note"] as? String).orEmpty(),
             billSaleId = (data["billSaleId"] as? String).orEmpty(),

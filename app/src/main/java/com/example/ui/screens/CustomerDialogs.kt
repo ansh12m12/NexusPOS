@@ -162,6 +162,7 @@ fun CustomerEditorDialog(
         )
     }
     var openingBal by remember { mutableStateOf("0") }
+    var openingAdvance by remember { mutableStateOf("0") }
     var consent by remember { mutableStateOf(existing?.reminderConsent ?: true) }
     var overdueChargeEnabled by remember { mutableStateOf(existing?.overdueChargeEnabled ?: true) }
     var autoCreditSmsEnabled by remember { mutableStateOf(existing?.autoCreditSmsEnabled ?: true) }
@@ -269,14 +270,14 @@ fun CustomerEditorDialog(
         notes = notes
     )
 
-    val isDirty = currentDraft != initialSnapshot
+    val isDirty = currentDraft != initialSnapshot || (existing == null && (openingAdvance.trim().isNotEmpty() && openingAdvance.trim() != "0"))
 
     fun resetToBlank() {
         customerCode = ""; name = ""; companyName = ""; identityTitle = ""; phone = ""; email = ""
         address = ""; gstin = ""; segment = "REGULAR"
         creditLimit = "0"; discount = "0"
         dueDays = automationSettings.khataDefaultDueDays.coerceIn(0, 365).toString()
-        openingBal = "0"; consent = true; overdueChargeEnabled = true
+        openingBal = "0"; openingAdvance = "0"; consent = true; overdueChargeEnabled = true
         autoCreditSmsEnabled = true; creditSmsPresetId = ""
         photoPath = ""; notes = ""
         error = null
@@ -347,10 +348,17 @@ fun CustomerEditorDialog(
     }
 
     fun attemptSave() {
+        val openDueParsed = if (openingBal.isBlank()) 0.0 else openingBal.toDoubleOrNull()
+        val openAdvParsed = if (openingAdvance.isBlank()) 0.0 else openingAdvance.toDoubleOrNull()
+        val openDueVal = openDueParsed ?: 0.0
+        val openAdvVal = openAdvParsed ?: 0.0
         when {
             name.trim().length < 2 -> error = "Enter customer name (at least 2 characters)."
             duplicateCode != null -> error = "Customer code '$cleanCode' is already used by '${duplicateCode.name}'."
             duplicatePhone != null -> error = "Mobile number is already assigned to '${duplicatePhone.name}'."
+            openDueParsed == null || openAdvParsed == null -> error = "Enter valid numbers for Opening Due and Opening Advance."
+            openDueVal < 0.0 || openAdvVal < 0.0 -> error = "Opening balance and advance cannot be negative."
+            openDueVal > 0.0 && openAdvVal > 0.0 -> error = "Enter either Opening Due OR Opening Advance, not both."
             else -> {
                 if (draftEnabled) {
                     scope.launch { prefs.clearCustomerDraft(orgId) }
@@ -375,7 +383,8 @@ fun CustomerEditorDialog(
                         overdueChargeEnabled = overdueChargeEnabled,
                         autoCreditSmsEnabled = autoCreditSmsEnabled,
                         creditSmsPresetId = creditSmsPresetId,
-                        openingBalance = openingBal.toDoubleOrNull() ?: 0.0,
+                        openingBalance = openDueVal,
+                        openingAdvance = openAdvVal,
                         notes = notes
                     )
                 )
@@ -560,14 +569,39 @@ fun CustomerEditorDialog(
                 )
             }
             if (existing == null) {
-                NexusTextField(
-                    value = openingBal,
-                    onValueChange = { openingBal = it },
-                    label = "Opening Due ($currencySymbol)",
-                    infoText = "Any previous unpaid balance carried over from an older paper register or app.",
-                    infoExample = "1250.00",
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                    modifier = Modifier.fillMaxWidth()
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                    NexusTextField(
+                        value = openingBal,
+                        onValueChange = {
+                            openingBal = it
+                            if ((it.toDoubleOrNull() ?: 0.0) > 0.0) openingAdvance = "0"
+                            error = null
+                        },
+                        label = "Opening Due ($currencySymbol)",
+                        infoText = "Unpaid balance carried over (mutually exclusive with Opening Advance).",
+                        infoExample = "1250.00",
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        modifier = Modifier.weight(1f)
+                    )
+                    NexusTextField(
+                        value = openingAdvance,
+                        onValueChange = {
+                            openingAdvance = it
+                            if ((it.toDoubleOrNull() ?: 0.0) > 0.0) openingBal = "0"
+                            error = null
+                        },
+                        label = "Opening Adv ($currencySymbol)",
+                        infoText = "Prepaid advance deposit carried over (mutually exclusive with Opening Due).",
+                        infoExample = "500.00",
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            } else {
+                Text(
+                    text = "Opening balance is locked after creation. Post a Khata adjustment entry to correct prior balances.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
         }
@@ -808,10 +842,12 @@ fun CustomerEditorDialog(
 fun CreditAdjustmentDialog(
     customer: CustomerEntity,
     onSubmit: (entryType: String, isDebit: Boolean, amount: Double, note: String) -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    onSubmitWithMode: ((entryType: String, isDebit: Boolean, amount: Double, note: String, paymentMode: String) -> Unit)? = null
 ) {
     var isDebit by remember { mutableStateOf(false) }
     var entryType by remember { mutableStateOf("ADJUSTMENT") }
+    var paymentMode by remember { mutableStateOf("ADJUST") }
     var amount by remember { mutableStateOf("") }
     var note by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
@@ -827,7 +863,13 @@ fun CreditAdjustmentDialog(
             when {
                 amt == null || amt <= 0.0 -> error = "Enter a valid amount."
                 note.trim().length < 3 -> error = "Enter a short reason for the audit log."
-                else -> onSubmit(entryType, isDebit, amt, note)
+                else -> {
+                    if (onSubmitWithMode != null) {
+                        onSubmitWithMode(entryType, isDebit, amt, note, paymentMode)
+                    } else {
+                        onSubmit(entryType, isDebit, amt, note)
+                    }
+                }
             }
         },
         onDismiss = onDismiss
@@ -836,9 +878,39 @@ fun CreditAdjustmentDialog(
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             modifier = Modifier.horizontalScroll(rememberScrollState())
         ) {
-            CapsuleFilterChip(label = "Credit (-)", selected = entryType == "ADJUSTMENT" && !isDebit, onClick = { entryType = "ADJUSTMENT"; isDebit = false })
-            CapsuleFilterChip(label = "Debit (+)", selected = entryType == "ADJUSTMENT" && isDebit, onClick = { entryType = "ADJUSTMENT"; isDebit = true })
-            CapsuleFilterChip(label = "Refund (-)", selected = entryType == "REFUND", onClick = { entryType = "REFUND"; isDebit = false })
+            CapsuleFilterChip(
+                label = "Credit (-)",
+                selected = entryType == "ADJUSTMENT" && !isDebit,
+                onClick = { entryType = "ADJUSTMENT"; isDebit = false; paymentMode = "ADJUST" }
+            )
+            CapsuleFilterChip(
+                label = "Debit (+)",
+                selected = entryType == "ADJUSTMENT" && isDebit,
+                onClick = { entryType = "ADJUSTMENT"; isDebit = true; paymentMode = "ADJUST" }
+            )
+            CapsuleFilterChip(
+                label = "Refund (-)",
+                selected = entryType == "REFUND",
+                onClick = { entryType = "REFUND"; isDebit = false; paymentMode = "CREDIT_NOTE" }
+            )
+        }
+        Text("Settlement Mode", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            modifier = Modifier.horizontalScroll(rememberScrollState())
+        ) {
+            val modes = if (entryType == "REFUND") {
+                listOf("CREDIT_NOTE", "CASH", "UPI", "BANK", "CARD")
+            } else {
+                listOf("ADJUST", "CASH", "UPI", "BANK")
+            }
+            modes.forEach { m ->
+                CapsuleFilterChip(
+                    label = m.replace("_", " "),
+                    selected = paymentMode == m,
+                    onClick = { paymentMode = m }
+                )
+            }
         }
         NexusTextField(
             value = amount,

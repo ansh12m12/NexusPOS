@@ -441,10 +441,9 @@ class DataIntegrityAuditTest {
 
         val inv1 = posRepo.convertDocToInvoice(
             orgId, branchId, "BR01", ownerProxy, quote.detail.sale.id,
-            listOf(PaymentTenderInput("CASH", 160.0), PaymentTenderInput("CREDIT", 200.0)),
+            listOf(PaymentTenderInput("CASH", 180.0), PaymentTenderInput("CREDIT", 180.0)),
             allowCreditOverride = false
         ).getOrThrow()
-
         // Second conversion must fail atomically
         val secondTry = posRepo.convertDocToInvoice(
             orgId, branchId, "BR01", ownerProxy, quote.detail.sale.id,
@@ -453,7 +452,7 @@ class DataIntegrityAuditTest {
         )
         assertTrue(secondTry.isFailure)
 
-        // Return 1 of 2 units (50% partial return)
+        // Return 1 of 2 units (50% partial return) against the 180 CASH paid bucket
         val itemId = inv1.detail.items.first().id
         posRepo.returnOrVoidSale(
             orgId, branchId, ownerProxy, inv1.detail.sale.id,
@@ -469,11 +468,20 @@ class DataIntegrityAuditTest {
         assertEquals(0.0, afterPartial.paidTotal, 0.01)
         assertEquals(180.0, afterPartial.creditTotal, 0.01)
 
-        // Return remaining unit (full return)
-        posRepo.returnOrVoidSale(
+        // Refunding the credit remainder in CASH must be rejected (paidTotal is already 0)
+        val overCash = posRepo.returnOrVoidSale(
             orgId, branchId, ownerProxy, inv1.detail.sale.id,
             mapOf(itemId to 1.0),
             "CASH",
+            "Attempt cash over-refund"
+        )
+        assertTrue(overCash.isFailure)
+
+        // Return remaining unit to CREDIT_LEDGER (full return)
+        posRepo.returnOrVoidSale(
+            orgId, branchId, ownerProxy, inv1.detail.sale.id,
+            mapOf(itemId to 1.0),
+            "CREDIT_LEDGER",
             "Refund rest"
         ).getOrThrow()
         val afterFull = db.saleDao().getSaleById(inv1.detail.sale.id)!!

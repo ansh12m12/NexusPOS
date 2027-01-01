@@ -109,6 +109,18 @@ class CustomerViewModel(
         }
     }
 
+    fun restoreCustomer(branchId: String, actor: EmployeeEntity, customerId: String, onDone: () -> Unit = {}) {
+        viewModelScope.launch {
+            repo.restoreCustomer(orgId, branchId, actor.toProxy(), customerId)
+                .onSuccess {
+                    _message.value = "Customer restored"
+                    onCustomerChanged?.invoke(customerId)
+                    onDone()
+                }
+                .onFailure { _message.value = it.message ?: "Unable to restore customer" }
+        }
+    }
+
     fun recordCreditSale(
         branchId: String,
         actor: EmployeeEntity,
@@ -156,6 +168,7 @@ class CustomerViewModel(
         attachmentPath: String = "",
         attachmentLabel: String = "",
         createdAtMs: Long = System.currentTimeMillis(),
+        referenceNo: String = "",
         onDone: (newBalance: Double) -> Unit = {}
     ) {
         viewModelScope.launch {
@@ -170,7 +183,8 @@ class CustomerViewModel(
                 note = note,
                 createdAtMs = createdAtMs,
                 attachmentPath = attachmentPath,
-                attachmentLabel = attachmentLabel
+                attachmentLabel = attachmentLabel,
+                referenceNo = referenceNo
             )
                 .onSuccess { newBal ->
                     _message.value = "Payment recorded for ${customer.name}"
@@ -192,6 +206,7 @@ class CustomerViewModel(
         attachmentPath: String = "",
         attachmentLabel: String = "",
         createdAtMs: Long = System.currentTimeMillis(),
+        paymentMode: String = "",
         onDone: () -> Unit = {}
     ) {
         viewModelScope.launch {
@@ -206,7 +221,8 @@ class CustomerViewModel(
                 note = note,
                 attachmentPath = attachmentPath,
                 attachmentLabel = attachmentLabel,
-                createdAtMs = createdAtMs
+                createdAtMs = createdAtMs,
+                paymentMode = paymentMode
             )
                 .onSuccess {
                     _message.value = "$entryType posted for ${customer.name}"

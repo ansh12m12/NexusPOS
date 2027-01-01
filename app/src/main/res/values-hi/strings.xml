@@ -24,7 +24,6 @@
 
     <!-- Business Setup -->
     <string name="setup_title">अपनी दुकान सेट अप करें</string>
-    <string name="setup_subtitle">मुख्य शाखा, कर प्रणाली और स्वामी पिन सेट करें।</string>
     <string name="setup_business_name">दुकान का नाम</string>
     <string name="setup_branch_name">मुख्य शाखा का नाम</string>
     <string name="setup_branch_code">शाखा कोड</string>
@@ -39,9 +38,7 @@
     <string name="setup_complete_cta">NexusPOS शुरू करें</string>
 
     <!-- PIN Lock -->
-    <string name="pin_title">काउंटर अनलॉक करें</string>
     <string name="pin_subtitle">शिफ्ट शुरू करने के लिए कर्मचारी चुनें और पिन दर्ज करें।</string>
-    <string name="pin_invalid">गलत पिन। कृपया पुनः प्रयास करें।</string>
     <string name="pin_enter_button">अनलॉक करें</string>
     <string name="pin_switch_account">Google खाता साइन आउट करें</string>
 
@@ -57,38 +54,24 @@
     <string name="dash_today_sales">आज की बिक्री</string>
     <string name="dash_gross_profit">सकल लाभ</string>
     <string name="dash_receivables">ग्राहक बकाया</string>
-    <string name="dash_payables">आपूर्तिकर्ता देय</string>
     <string name="dash_inventory_val">स्टॉक मूल्य</string>
-    <string name="dash_cash_upi">भुगतान विभाजन</string>
     <string name="dash_alerts">स्टोर अलर्ट</string>
     <string name="dash_quick_actions">त्वरित कार्य</string>
     <string name="dash_recent_activity">हाल की गतिविधि</string>
-    <string name="dash_sync_synced">क्लाउड तैयार</string>
-    <string name="dash_sync_offline">ऑफ़लाइन मोड</string>
-    <string name="dash_sync_queued">%1$d कतारबद्ध</string>
     <string name="dash_customize">विजेट बदलें</string>
     <string name="dash_no_transactions">आज अभी कोई लेन-देन दर्ज नहीं हुआ है। बिक्री, खरीद और भुगतान यहाँ स्वतः दिखेंगे।</string>
 
     <!-- More / Settings / Audit -->
-    <string name="more_title">संचालन और व्यवस्था</string>
-    <string name="menu_settings">व्यापार सेटिंग्स</string>
-    <string name="menu_audit">ऑडिट लॉग</string>
-    <string name="menu_staff">कर्मचारी और भूमिकाएँ</string>
-    <string name="menu_branches">शाखा जानकारी</string>
-    <string name="menu_sync">क्लाउड और सिंक स्थिति</string>
     <string name="menu_lock">लॉक / स्टाफ बदलें</string>
     <string name="settings_title">व्यापार सेटिंग्स</string>
     <string name="settings_theme">थीम</string>
     <string name="settings_language">भाषा</string>
     <string name="settings_pharmacy_mode">फ़ार्मेसी नियम सुरक्षा</string>
     <string name="settings_save">सहेजें</string>
-    <string name="settings_saved">सेटिंग्स सहेजी और दर्ज की गईं</string>
     <string name="audit_title">सुरक्षा ऑडिट लॉग</string>
     <string name="audit_empty">अभी कोई ऑडिट घटना दर्ज नहीं हुई है।</string>
     <string name="staff_title">कर्मचारी और पहुँच</string>
     <string name="staff_add">कर्मचारी जोड़ें</string>
-    <string name="access_restricted">अनुमति प्रतिबंधित</string>
-    <string name="access_restricted_desc">इस मॉड्यूल के लिए स्टोर मैनेजर या स्वामी से संपर्क करें।</string>
 
     <!-- Wave 5 Power-User Controls & Diagnostics -->
     <string name="menu_sync_log">सिंक कतार और लॉग</string>
@@ -101,4 +84,43 @@
     <string name="menu_error_logs_desc">Downloads/NexusPOS में स्वतः सहेजा गया</string>
     <string name="kds_serve_all">सभी परोसें</string>
     <string name="dash_insights">इनसाइट्स</string>
+
+    <!-- Checkout & Payment -->
+    <string name="checkout_title">चेकआउट और भुगतान</string>
+    <string name="checkout_save_document">दस्तावेज़ सहेजें</string>
+    <string name="checkout_complete_sale">बिक्री पूरी करें</string>
+    <string name="checkout_saving">सहेजा जा रहा है&#8230;</string>
+    <string name="checkout_payable">देय राशि</string>
+    <string name="checkout_remaining_due">शेष बकाया</string>
+    <string name="checkout_cash_change">लौटाने योग्य छुट्टे</string>
+    <string name="checkout_exact_matched">सटीक राशि मिल गई</string>
+    <string name="checkout_walk_in">वॉक-इन ग्राहक</string>
+    <string name="checkout_credit_label">उधार</string>
+    <string name="pos_customer_search_placeholder">वॉक-इन · ग्राहक खोजें या चुनें</string>
+    <string name="pos_customer_switch_cd">ग्राहक बदलें</string>
+    <string name="pos_customer_clear_cd">जुड़ा ग्राहक हटाएँ</string>
+    <string name="pos_customer_clear_search_cd">ग्राहक खोज साफ़ करें</string>
+    <string name="pos_customer_close_picker_cd">ग्राहक सूची बंद करें</string>
+    <string name="pos_customer_open_picker_cd">ग्राहक सूची खोलें</string>
+
+    <!-- Held Bills -->
+    <string name="held_bill_discard_title">रोका गया बिल हटाएँ?</string>
+    <string name="held_bill_discard_body">%2$s के लिए &quot;%1$s&quot; हटाएँ? इसे वापस नहीं लाया जा सकता।</string>
+    <string name="held_bill_keep">रखें</string>
+    <string name="held_bill_discard">हटाएँ</string>
+
+    <!-- Settings Thermal Paper Width -->
+    <string name="settings_thermal_width_title">थर्मल पेपर चौड़ाई</string>
+    <string name="settings_thermal_width_desc">ब्लूटूथ थर्मल रसीद और प्रीव्यू के लिए डिफ़ॉल्ट चौड़ाई के रूप में सहेजा गया।</string>
+    <string name="settings_thermal_58mm">58mm (32 अक्षर)</string>
+    <string name="settings_thermal_80mm">80mm (48 अक्षर)</string>
+
+    <!-- Khata Ageing -->
+    <string name="ageing_total_receivable">कुल प्राप्य</string>
+    <string name="ageing_overdue_due">अतिदेय बकाया</string>
+    <string name="ageing_past_due_subtitle">तय देय तिथि के बाद</string>
+    <string name="ageing_active_accounts">%1$d सक्रिय उधार खाते</string>
+    <string name="ageing_buckets_header">एजिंग बकेट (FIFO मिलान)</string>
+    <string name="ageing_outstanding_header">बकाया खाते</string>
+    <string name="ageing_settled_empty">सभी ग्राहक उधार खाते चुकता हैं। अतिदेय और एजिंग शेष यहाँ स्वतः दिखेंगे।</string>
 </resources>

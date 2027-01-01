@@ -63,11 +63,23 @@ class Phase8RegressionAndMigrationTest {
         val helper = FrameworkSQLiteOpenHelperFactory().create(config)
         val sqlite = helper.writableDatabase
 
-        // Apply every explicit migration sequentially in order (v1 -> v16)
-        assertEquals(15, RetailCoreDatabase.ALL_MIGRATIONS.size)
+        // Apply every explicit migration sequentially in order (v1 -> v18)
+        assertEquals(17, RetailCoreDatabase.ALL_MIGRATIONS.size)
         for (migration in RetailCoreDatabase.ALL_MIGRATIONS) {
             migration.migrate(sqlite)
         }
+
+        val heldBillCols = mutableSetOf<String>()
+        sqlite.query("PRAGMA table_info(`held_bills`)").use { c ->
+            while (c.moveToNext()) heldBillCols.add(c.getString(1))
+        }
+        assertTrue(heldBillCols.contains("updated_at_ms"))
+
+        val heldBillIndexes = mutableSetOf<String>()
+        sqlite.query("PRAGMA index_list(`held_bills`)").use { c ->
+            while (c.moveToNext()) heldBillIndexes.add(c.getString(1))
+        }
+        assertTrue(heldBillIndexes.contains("index_held_bills_org_id_updated_at_ms"))
 
         val variantIndexes = mutableSetOf<String>()
         sqlite.query("PRAGMA index_list(`product_variants`)").use { c ->
@@ -184,6 +196,26 @@ class Phase8RegressionAndMigrationTest {
         assertTrue(poItemCols.contains("uom"))
         assertTrue(poItemCols.contains("conversion_factor"))
         assertTrue(poItemCols.contains("stock_qty"))
+        assertTrue(poItemCols.contains("variant_id"))
+        assertTrue(poItemCols.contains("variant_name"))
+
+        // v18 tables & columns
+        assertTrue("Missing migrated table: cash_drawer_movements", "cash_drawer_movements" in tableNames)
+        val drawerCols = mutableSetOf<String>()
+        sqlite.query("PRAGMA table_info(`cash_drawer_sessions`)").use { c ->
+            while (c.moveToNext()) drawerCols.add(c.getString(1))
+        }
+        assertTrue(drawerCols.contains("cash_supplier_payments"))
+        assertTrue(drawerCols.contains("cash_in"))
+        assertTrue(drawerCols.contains("cash_out"))
+
+        assertTrue(poCols.contains("supplier_invoice_no"))
+        assertTrue(poCols.contains("tax_amount"))
+        assertTrue(poCols.contains("discount_amount"))
+        assertTrue(creditLedgerCols.contains("reference_no"))
+        assertTrue(supplierLedgerCols.contains("po_number"))
+        assertTrue(supplierLedgerCols.contains("reference_no"))
+        assertTrue(supplierLedgerCols.contains("due_date_ms"))
 
         helper.close()
         SQLiteDatabase.deleteDatabase(ctx.getDatabasePath(dbName))

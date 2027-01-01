@@ -65,33 +65,8 @@ import com.example.ui.components.MorphingFilterTriggerButton
 import com.example.ui.theme.LocalNexusSemanticColors
 import com.example.ui.theme.NexusRadius
 import com.example.ui.theme.TabularNumberStyle
-import java.text.SimpleDateFormat
-import java.util.Calendar
-import java.util.Date
-import java.util.Locale
-
-private fun saleDayKey(cal: Calendar): Int =
-    cal.get(Calendar.YEAR) * 1000 + cal.get(Calendar.DAY_OF_YEAR)
-
-private fun groupSalesByDate(sales: List<SaleEntity>): List<Pair<String, List<SaleEntity>>> {
-    val now = Calendar.getInstance()
-    val todayKey = saleDayKey(now)
-    val yesterdayCal = (now.clone() as Calendar).apply { add(Calendar.DAY_OF_YEAR, -1) }
-    val yesterdayKey = saleDayKey(yesterdayCal)
-    val dateFormat = SimpleDateFormat("EEE, d MMM", Locale.getDefault())
-
-    return sales
-        .groupBy { s ->
-            val cal = Calendar.getInstance().apply { timeInMillis = s.createdAtMs }
-            when (saleDayKey(cal)) {
-                todayKey -> "Today"
-                yesterdayKey -> "Yesterday"
-                else -> dateFormat.format(Date(s.createdAtMs))
-            }
-        }
-        .entries
-        .map { it.key to it.value }
-}
+private fun groupSalesByDate(sales: List<SaleEntity>): List<Pair<String, List<SaleEntity>>> =
+    NexusFormatters.groupByDateHeader(sales) { it.createdAtMs }
 
 private fun saleMoneyKind(doc: SaleEntity): MoneyKind = when (DocStatus.fromCode(doc.docstatus)) {
     DocStatus.CANCELLED -> MoneyKind.EXPENSE

@@ -51,8 +51,16 @@ object NexusFormatters {
         SimpleDateFormat("EEE", Locale.US)
     }
 
+    private val dayOfWeekDateUsFmt: ThreadLocal<SimpleDateFormat> = ThreadLocal.withInitial {
+        SimpleDateFormat("EEE d", Locale.US)
+    }
+
     private val monthShortUsFmt: ThreadLocal<SimpleDateFormat> = ThreadLocal.withInitial {
         SimpleDateFormat("MMM", Locale.US)
+    }
+
+    private val monthYearShortUsFmt: ThreadLocal<SimpleDateFormat> = ThreadLocal.withInitial {
+        SimpleDateFormat("MMM yy", Locale.US)
     }
 
     private val hourBucketUsFmt: ThreadLocal<SimpleDateFormat> = ThreadLocal.withInitial {
@@ -130,9 +138,17 @@ object NexusFormatters {
     fun formatDayOfWeek(timeMs: Long): String =
         dayOfWeekUsFmt.get()!!.format(Date(timeMs))
 
+    /** Format example: "Fri 1" (Locale.US collision-free weekly bucket label) */
+    fun formatDayOfWeekDate(timeMs: Long): String =
+        dayOfWeekDateUsFmt.get()!!.format(Date(timeMs))
+
     /** Format example: "Dec" (Locale.US chart label) */
     fun formatMonthShort(timeMs: Long): String =
         monthShortUsFmt.get()!!.format(Date(timeMs))
+
+    /** Format example: "Jan 27" (Locale.US collision-free 12-month bucket label) */
+    fun formatMonthYearShort(timeMs: Long): String =
+        monthYearShortUsFmt.get()!!.format(Date(timeMs))
 
     /** Format example: "18h" (Locale.US hourly analytics bucket) */
     fun formatHourBucket(timeMs: Long): String =
@@ -184,6 +200,34 @@ object NexusFormatters {
             return "Yesterday"
         }
         return formatDateFull(timeMs)
+    }
+
+    /** Integer local calendar day key (`year * 1000 + dayOfYear`) using a cached thread-local Calendar. */
+    fun localDayKey(timeMs: Long): Int {
+        val cal = calEntry.get()!!.apply { timeInMillis = timeMs }
+        return cal.get(Calendar.YEAR) * 1000 + cal.get(Calendar.DAY_OF_YEAR)
+    }
+
+    /**
+     * Groups items by exact local calendar day (preventing cross-year collisions)
+     * and formats each section header once ("Today", "Yesterday", or "25 Dec 2026").
+     */
+    fun <T> groupByDateHeader(
+        items: List<T>,
+        nowMs: Long = System.currentTimeMillis(),
+        timestampSelector: (T) -> Long
+    ): List<Pair<String, List<T>>> {
+        if (items.isEmpty()) return emptyList()
+        val cal = calEntry.get()!!
+        val byDay = LinkedHashMap<Int, MutableList<T>>()
+        for (item in items) {
+            cal.timeInMillis = timestampSelector(item)
+            val key = cal.get(Calendar.YEAR) * 1000 + cal.get(Calendar.DAY_OF_YEAR)
+            byDay.getOrPut(key) { ArrayList() }.add(item)
+        }
+        return byDay.values.map { dayItems ->
+            formatDateHeader(timestampSelector(dayItems.first()), nowMs) to dayItems
+        }
     }
 
     /** Formats a monetary value with 2 decimal places and the currency symbol (e.g., "₹1250.00"). */

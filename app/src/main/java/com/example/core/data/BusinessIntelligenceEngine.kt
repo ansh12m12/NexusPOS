@@ -149,13 +149,14 @@ object BusinessIntelligenceEngine {
         products: List<ProductEntity>,
         customers: List<CustomerEntity>,
         creditEntriesAsc: List<CreditLedgerEntity>,
-        includeProfit: Boolean = true
+        includeProfit: Boolean = true,
+        writeOffLoss: Double = 0.0
     ): BusinessInsightsSnapshot {
         val windowStartMs = period.startTimestampMs(nowMs)
         val durationMs = (nowMs - windowStartMs).coerceAtLeast(DAY_MS)
         val previousWindowStartMs = windowStartMs - durationMs
 
-        val currentNetProfit = round2(currentMetrics.grossProfit - currentExpenses)
+        val currentNetProfit = round2(currentMetrics.grossProfit - currentExpenses - writeOffLoss)
         val previousNetProfit = round2(previousMetrics.grossProfit - previousExpenses)
 
         val revenueDelta = buildDelta("Revenue", currentMetrics.grossSales, previousMetrics.grossSales)
@@ -429,6 +430,7 @@ object BusinessIntelligenceEngine {
         creditEntriesAsc: List<CreditLedgerEntity>,
         nowMs: Long
     ): Triple<List<ReceivablesAgingBucket>, Double, Int> {
+        val customerById = customers.associateBy { it.id }
         val activeCustomerIds = customers.asSequence().filter { it.status == "ACTIVE" }.map { it.id }.toSet()
         val entriesByCustomer = creditEntriesAsc
             .filter { activeCustomerIds.isEmpty() || it.customerId in activeCustomerIds }
@@ -445,27 +447,35 @@ object BusinessIntelligenceEngine {
         var total = 0.0
         var overdueCount = 0
 
-        for ((_, entries) in entriesByCustomer) {
+        for ((custId, rawEntries) in entriesByCustomer) {
+            val entries = CreditAgeingCalculator.netReversals(rawEntries)
             val balance = round2(entries.sumOf { safeFinite(it.debit) - safeFinite(it.credit) })
             if (balance <= 0.01) continue
             total += balance
 
-            // Approximate age from the oldest unpaid charge using FIFO against total payments.
+            val custDueDays = (customerById[custId]?.defaultDueDays ?: 30).coerceAtLeast(0)
             val totalCredit = entries.sumOf { safeFinite(it.credit) }
             var remainingCredit = totalCredit
             var oldestUnpaidMs = entries.last().createdAtMs
+            var isOverdue = false
             for (e in entries) {
                 val debit = safeFinite(e.debit)
                 if (debit <= 0.0) continue
                 if (remainingCredit >= debit) {
                     remainingCredit -= debit
                 } else {
-                    oldestUnpaidMs = e.createdAtMs
+                    if (oldestUnpaidMs == entries.last().createdAtMs && e.createdAtMs <= oldestUnpaidMs) {
+                        oldestUnpaidMs = e.createdAtMs
+                    }
+                    val dueMs = if (e.dueDateMs > 0L) e.dueDateMs else e.createdAtMs + custDueDays * DAY_MS
+                    if (nowMs > dueMs) {
+                        isOverdue = true
+                    }
                     break
                 }
             }
             val ageDays = ((nowMs - oldestUnpaidMs).coerceAtLeast(0L) / DAY_MS).toInt()
-            if (ageDays > 30) {
+            if (isOverdue || ageDays > maxOf(custDueDays, 30)) {
                 overdueCount += 1
             }
 

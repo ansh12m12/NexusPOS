@@ -2,6 +2,7 @@ package com.example.core.data
 
 import androidx.room.withTransaction
 import com.example.core.database.AuditLogEntity
+import com.example.core.database.CashDrawerMovementEntity
 import com.example.core.database.CashDrawerSessionEntity
 import com.example.core.database.ExpenseCategoryTotal
 import com.example.core.database.ExpenseEntity
@@ -54,10 +55,15 @@ data class LiveCashSnapshot(
     val cashSales: Double,
     val cashRefunds: Double,
     val cashCollections: Double,
-    val cashExpenses: Double
+    val cashExpenses: Double,
+    val cashSupplierPayments: Double = 0.0,
+    val cashIn: Double = 0.0,
+    val cashOut: Double = 0.0
 ) {
     val expectedCash: Double
-        get() = round2(openingFloat + cashSales - cashRefunds + cashCollections - cashExpenses)
+        get() = round2(
+            openingFloat + cashSales - cashRefunds + cashCollections - cashExpenses - cashSupplierPayments + cashIn - cashOut
+        )
 }
 
 data class AnalyticsSnapshot(
@@ -67,9 +73,13 @@ data class AnalyticsSnapshot(
     val expenseCategories: List<ExpenseCategoryTotal>,
     val paymentSplits: List<PaymentSplitSummary>,
     val topProducts: List<TopProductStat>,
-    val trend: List<TrendBucket>
+    val trend: List<TrendBucket>,
+    val writeOffLoss: Double = 0.0,
+    val khataCollections: List<PaymentSplitSummary> = emptyList(),
+    val branchId: String = ""
 ) {
-    val netProfit: Double get() = round2(metrics.grossProfit - totalExpenses)
+    val netProfit: Double get() = round2(metrics.grossProfit - totalExpenses - writeOffLoss)
+    val totalKhataCollected: Double get() = round2(khataCollections.sumOf { it.total })
 }
 
 class FinanceRepository(private val db: RetailCoreDatabase) {
@@ -80,11 +90,14 @@ class FinanceRepository(private val db: RetailCoreDatabase) {
     fun observeTodayExpensesTotal(orgId: String): Flow<Double> =
         db.expenseDao().observeTotalSince(orgId, PosRepository.startOfTodayMs())
 
-    fun observeDrawerSessions(orgId: String): Flow<List<CashDrawerSessionEntity>> =
-        db.cashDrawerDao().observeSessions(orgId)
+    fun observeDrawerSessions(orgId: String, branchId: String = ""): Flow<List<CashDrawerSessionEntity>> =
+        db.cashDrawerDao().observeSessions(orgId, branchId)
 
     fun observeOpenDrawer(orgId: String, branchId: String): Flow<CashDrawerSessionEntity?> =
         db.cashDrawerDao().observeOpenSession(orgId, branchId)
+
+    fun observeDrawerMovements(orgId: String, sessionId: String): Flow<List<CashDrawerMovementEntity>> =
+        db.cashDrawerDao().observeMovementsForSession(orgId, sessionId)
 
     suspend fun recordExpense(
         orgId: String,
@@ -128,6 +141,47 @@ class FinanceRepository(private val db: RetailCoreDatabase) {
             )
         }
         entity
+    }
+
+    suspend fun updateExpense(
+        orgId: String,
+        branchId: String,
+        actor: EmployeeEntityProxy,
+        expenseId: String,
+        category: String,
+        title: String,
+        amount: Double,
+        paymentMode: String,
+        vendorName: String = "",
+        referenceNo: String = "",
+        note: String = "",
+        incurredAtMs: Long? = null
+    ): Result<ExpenseEntity> = runGuarded {
+        requirePermission(actor.role, Permission.CASH_RECONCILIATION)
+        val cleanTitle = title.trim()
+        require(cleanTitle.length >= 2) { "Enter a short expense title." }
+        ValidationGuards.requireFinitePositive(amount, "Expense amount")
+        val now = System.currentTimeMillis()
+        db.withTransaction {
+            val existing = db.expenseDao().getById(expenseId) ?: error("Expense not found.")
+            ValidationGuards.requireSameOrg(existing.orgId, orgId, "Expense")
+            val updated = existing.copy(
+                category = category.uppercase(),
+                title = cleanTitle,
+                amount = round2(amount),
+                paymentMode = paymentMode.uppercase(),
+                vendorName = vendorName.trim(),
+                referenceNo = referenceNo.trim(),
+                note = note.trim(),
+                incurredAtMs = incurredAtMs ?: existing.incurredAtMs
+            )
+            db.expenseDao().update(updated)
+            appendAudit(
+                orgId, branchId, actor, "EXPENSE_UPDATED", "EXPENSE", updated.id,
+                "Updated ${updated.category}: ${updated.title} (${updated.amount} via ${updated.paymentMode})", now
+            )
+            updated
+        }
     }
 
     suspend fun deleteExpense(
@@ -180,17 +234,64 @@ class FinanceRepository(private val db: RetailCoreDatabase) {
         }
     }
 
+    suspend fun recordDrawerMovement(
+        orgId: String,
+        branchId: String,
+        actor: EmployeeEntityProxy,
+        movementType: String, // CASH_IN or CASH_OUT
+        amount: Double,
+        reason: String,
+        referenceNo: String = "",
+        nowMs: Long = System.currentTimeMillis()
+    ): Result<CashDrawerMovementEntity> = runGuarded {
+        requirePermission(actor.role, Permission.CASH_RECONCILIATION)
+        val type = movementType.uppercase()
+        require(type == "CASH_IN" || type == "CASH_OUT") { "Movement type must be Cash In or Cash Out." }
+        ValidationGuards.requireFinitePositive(amount, "Amount")
+        val cleanReason = reason.trim()
+        require(cleanReason.length >= 2) { "Enter a brief reason for this drawer movement." }
+        db.withTransaction {
+            val open = db.cashDrawerDao().getOpenSession(orgId, branchId)
+                ?: error("Open a cash drawer session before recording Cash In/Out.")
+            val movement = CashDrawerMovementEntity(
+                id = "cdm_${UUID.randomUUID().toString().replace("-", "").take(12)}",
+                orgId = orgId,
+                branchId = branchId,
+                sessionId = open.id,
+                movementType = type,
+                amount = round2(amount),
+                reason = cleanReason,
+                referenceNo = referenceNo.trim(),
+                employeeId = actor.id,
+                employeeName = actor.displayName,
+                createdAtMs = nowMs
+            )
+            db.cashDrawerDao().insertMovement(movement)
+            appendAudit(
+                orgId, branchId, actor, "DRAWER_$type", "CASH_DRAWER", open.id,
+                "${if (type == "CASH_IN") "Cash In" else "Cash Out"} ${movement.amount}: $cleanReason", nowMs
+            )
+            movement
+        }
+    }
+
     suspend fun computeLiveCashSnapshot(session: CashDrawerSessionEntity): LiveCashSnapshot {
         val sales = db.cashDrawerDao().sumCashSalesSince(session.orgId, session.branchId, session.openedAtMs)
         val refunds = db.cashDrawerDao().sumCashRefundsSince(session.orgId, session.branchId, session.openedAtMs)
         val collections = db.cashDrawerDao().sumCashCreditCollectionsSince(session.orgId, session.branchId, session.openedAtMs)
         val expenses = db.expenseDao().getCashExpensesSince(session.orgId, session.branchId, session.openedAtMs)
+        val supplierPayments = db.cashDrawerDao().sumCashSupplierPaymentsSince(session.orgId, session.branchId, session.openedAtMs)
+        val cashIn = db.cashDrawerDao().sumMovementsByType(session.orgId, session.id, "CASH_IN")
+        val cashOut = db.cashDrawerDao().sumMovementsByType(session.orgId, session.id, "CASH_OUT")
         return LiveCashSnapshot(
             openingFloat = session.openingFloat,
             cashSales = round2(sales),
             cashRefunds = round2(refunds),
             cashCollections = round2(collections),
-            cashExpenses = round2(expenses)
+            cashExpenses = round2(expenses),
+            cashSupplierPayments = round2(supplierPayments),
+            cashIn = round2(cashIn),
+            cashOut = round2(cashOut)
         )
     }
 
@@ -216,6 +317,9 @@ class FinanceRepository(private val db: RetailCoreDatabase) {
                 cashRefunds = snap.cashRefunds,
                 cashCollections = snap.cashCollections,
                 cashExpenses = snap.cashExpenses,
+                cashSupplierPayments = snap.cashSupplierPayments,
+                cashIn = snap.cashIn,
+                cashOut = snap.cashOut,
                 expectedCash = expected,
                 countedCash = round2(countedCash),
                 variance = variance,
@@ -232,22 +336,30 @@ class FinanceRepository(private val db: RetailCoreDatabase) {
         }
     }
 
-    suspend fun loadAnalytics(orgId: String, period: ReportPeriod, nowMs: Long = System.currentTimeMillis()): AnalyticsSnapshot {
+    suspend fun loadAnalytics(
+        orgId: String,
+        period: ReportPeriod,
+        nowMs: Long = System.currentTimeMillis(),
+        branchId: String = ""
+    ): AnalyticsSnapshot {
         val startMs = period.startTimestampMs(nowMs)
-        val metrics = db.cashDrawerDao().getSalesMetricsSince(orgId, startMs)
-        val totalExpenses = round2(db.expenseDao().getTotalSince(orgId, startMs))
-        val expCats = db.expenseDao().getCategoryTotalsSince(orgId, startMs)
-        val splits = db.cashDrawerDao().getPaymentSplitsSince(orgId, startMs)
-        val topProducts = db.cashDrawerDao().getTopProductsSince(orgId, startMs, 10)
-        val salesAsc = db.cashDrawerDao().getSalesSinceAsc(orgId, startMs)
+        val metrics = db.cashDrawerDao().getSalesMetricsSince(orgId, startMs, branchId)
+        val totalExpenses = round2(db.expenseDao().getTotalSince(orgId, startMs, branchId))
+        val expCats = db.expenseDao().getCategoryTotalsSince(orgId, startMs, branchId)
+        val splits = db.cashDrawerDao().getPaymentSplitsSince(orgId, startMs, branchId)
+        val khataCollections = db.cashDrawerDao().getCreditCollectionsByModeSince(orgId, startMs, branchId)
+            .filter { kotlin.math.abs(it.total) > 0.005 }
+        val writeOffLoss = round2(db.cashDrawerDao().sumWriteOffLossSince(orgId, startMs, branchId))
+        val topProducts = db.cashDrawerDao().getTopProductsSince(orgId, startMs, 10, branchId)
+        val salesAsc = db.cashDrawerDao().getSalesSinceAsc(orgId, startMs, branchId)
 
         val buckets = linkedMapOf<String, Double>()
         for (s in salesAsc) {
             val key = when (period) {
                 ReportPeriod.TODAY -> NexusFormatters.formatHourBucket(s.createdAtMs)
-                ReportPeriod.WEEK -> NexusFormatters.formatDayOfWeek(s.createdAtMs)
+                ReportPeriod.WEEK -> NexusFormatters.formatDayOfWeekDate(s.createdAtMs)
                 ReportPeriod.MONTH -> NexusFormatters.formatDayMonthUs(s.createdAtMs)
-                ReportPeriod.YEAR -> NexusFormatters.formatMonthShort(s.createdAtMs)
+                ReportPeriod.YEAR -> NexusFormatters.formatMonthYearShort(s.createdAtMs)
             }
             buckets[key] = round2((buckets[key] ?: 0.0) + s.grandTotal)
         }
@@ -260,7 +372,10 @@ class FinanceRepository(private val db: RetailCoreDatabase) {
             expenseCategories = expCats,
             paymentSplits = splits,
             topProducts = topProducts,
-            trend = trend
+            trend = trend,
+            writeOffLoss = writeOffLoss,
+            khataCollections = khataCollections,
+            branchId = branchId
         )
     }
 
@@ -270,24 +385,26 @@ class FinanceRepository(private val db: RetailCoreDatabase) {
         period: ReportPeriod,
         currencySymbol: String,
         includeProfit: Boolean = true,
-        nowMs: Long = System.currentTimeMillis()
+        nowMs: Long = System.currentTimeMillis(),
+        branchId: String = ""
     ): BusinessInsightsSnapshot {
         val windowStartMs = period.startTimestampMs(nowMs)
         val durationMs = (nowMs - windowStartMs).coerceAtLeast(BusinessIntelligenceEngine.DAY_MS)
         val prevStartMs = windowStartMs - durationMs
         val last30StartMs = nowMs - (BusinessIntelligenceEngine.VELOCITY_WINDOW_DAYS * BusinessIntelligenceEngine.DAY_MS)
 
-        val currentMetrics = db.cashDrawerDao().getSalesMetricsSince(orgId, windowStartMs)
-        val previousMetrics = db.cashDrawerDao().getSalesMetricsBetween(orgId, prevStartMs, windowStartMs)
-        val currentExpenses = round2(db.expenseDao().getTotalSince(orgId, windowStartMs))
-        val previousExpenses = round2(db.expenseDao().getTotalBetween(orgId, prevStartMs, windowStartMs))
-        val periodSales = db.cashDrawerDao().getSalesSinceAsc(orgId, windowStartMs)
-        val periodLineRows = db.cashDrawerDao().getSalesLineRowsSince(orgId, windowStartMs)
+        val currentMetrics = db.cashDrawerDao().getSalesMetricsSince(orgId, windowStartMs, branchId)
+        val previousMetrics = db.cashDrawerDao().getSalesMetricsBetween(orgId, prevStartMs, windowStartMs, branchId)
+        val currentExpenses = round2(db.expenseDao().getTotalSince(orgId, windowStartMs, branchId))
+        val previousExpenses = round2(db.expenseDao().getTotalBetween(orgId, prevStartMs, windowStartMs, branchId))
+        val periodSales = db.cashDrawerDao().getSalesSinceAsc(orgId, windowStartMs, branchId)
+        val periodLineRows = db.cashDrawerDao().getSalesLineRowsSince(orgId, windowStartMs, branchId)
         val last30LineRows = if (last30StartMs >= windowStartMs) {
             periodLineRows
         } else {
-            db.cashDrawerDao().getSalesLineRowsSince(orgId, last30StartMs)
+            db.cashDrawerDao().getSalesLineRowsSince(orgId, last30StartMs, branchId)
         }
+        val writeOffLoss = round2(db.cashDrawerDao().sumWriteOffLossSince(orgId, windowStartMs, branchId))
         val products = db.productDao().getAllActive(orgId)
         val customers = db.customerDao().getAllActive(orgId)
         val creditEntries = db.creditLedgerDao().getAllAsc(orgId)
@@ -307,7 +424,8 @@ class FinanceRepository(private val db: RetailCoreDatabase) {
             products = products,
             customers = customers,
             creditEntriesAsc = creditEntries,
-            includeProfit = includeProfit
+            includeProfit = includeProfit,
+            writeOffLoss = writeOffLoss
         )
     }
 
@@ -315,17 +433,24 @@ class FinanceRepository(private val db: RetailCoreDatabase) {
         val sb = StringBuilder()
         sb.appendLine("Period,${snap.period.label}")
         sb.appendLine("Gross Sales,${round2(snap.metrics.grossSales)}")
+        sb.appendLine("Discount Total,${round2(snap.metrics.discountTotal)}")
         sb.appendLine("Tax Total,${round2(snap.metrics.taxTotal)}")
         sb.appendLine("Cost of Goods,${round2(snap.metrics.costTotal)}")
         sb.appendLine("Gross Profit,${round2(snap.metrics.grossProfit)}")
         sb.appendLine("Expenses,${round2(snap.totalExpenses)}")
+        sb.appendLine("Write-off Loss,${round2(snap.writeOffLoss)}")
         sb.appendLine("Net Profit,${snap.netProfit}")
         sb.appendLine("Bill Count,${snap.metrics.billCount}")
         sb.appendLine()
-        sb.appendLine("Payment Method,Amount")
+        sb.appendLine("Sale Payment Method,Amount")
         snap.paymentSplits.forEach { sb.appendLine("${csvEsc(it.method)},${round2(it.total)}") }
+        if (snap.khataCollections.isNotEmpty()) {
+            sb.appendLine()
+            sb.appendLine("Khata Collection Method,Amount")
+            snap.khataCollections.forEach { sb.appendLine("${csvEsc(it.method)},${round2(it.total)}") }
+        }
         sb.appendLine()
-        sb.appendLine("Top Product,Qty Sold,Revenue")
+        sb.appendLine("Top Product,Qty Sold,Net Revenue")
         snap.topProducts.forEach {
             sb.appendLine("${csvEsc(it.productName)},${round2(it.qtySold)},${round2(it.revenue)}")
         }

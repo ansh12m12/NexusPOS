@@ -43,6 +43,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableDoubleStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -57,8 +58,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.core.data.GrnLineInput
 import com.example.core.data.PoLineDraft
 import com.example.core.database.ProductEntity
+import com.example.core.database.ProductVariantEntity
 import com.example.core.database.PurchaseOrderEntity
 import com.example.core.database.PurchaseOrderItemEntity
 import com.example.core.database.SupplierEntity
@@ -108,7 +111,11 @@ fun PurchaseOrdersSection(
     onSubmitPo: (PurchaseOrderEntity) -> Unit = {},
     onCancelPo: (PurchaseOrderEntity, String) -> Unit = { _, _ -> },
     onAmendPo: (PurchaseOrderEntity) -> Unit = {},
-    onOpenTimeline: ((PurchaseOrderEntity) -> Unit)? = null
+    onOpenTimeline: ((PurchaseOrderEntity) -> Unit)? = null,
+    variantsByProductId: Map<String, List<ProductVariantEntity>> = emptyMap(),
+    onCreatePoDetailed: ((SupplierEntity, List<PoLineDraft>, String, String, Double, Double) -> Unit)? = null,
+    onUpdatePoDetailed: ((PurchaseOrderEntity, SupplierEntity, List<PoLineDraft>, String, String, Double, Double) -> Unit)? = null,
+    onReceivePoDetailed: ((PurchaseOrderEntity, List<GrnLineInput>, String) -> Unit)? = null
 ) {
     val semantics = LocalNexusSemanticColors.current
     val scope = rememberCoroutineScope()
@@ -116,6 +123,7 @@ fun PurchaseOrdersSection(
     var editingPo by remember { mutableStateOf<PurchaseOrderEntity?>(null) }
     var editingLines by remember { mutableStateOf<List<PoLineDraft>>(emptyList()) }
     var cancelTarget by remember { mutableStateOf<PurchaseOrderEntity?>(null) }
+    var grnTarget by remember { mutableStateOf<Pair<PurchaseOrderEntity, List<PurchaseOrderItemEntity>>?>(null) }
     var expandedPoId by remember { mutableStateOf<String?>(null) }
 
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -258,6 +266,28 @@ fun PurchaseOrdersSection(
                         }
                     },
                     expandedContent = {
+                        val balanceDue = (po.totalAmount - po.paidAmount).coerceAtLeast(0.0)
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            val metaParts = buildList {
+                                if (po.supplierInvoiceNo.isNotBlank()) add("Inv ${po.supplierInvoiceNo}")
+                                if (po.taxAmount > 0.005) add("Tax ${NexusFormatters.formatMoney(currencySymbol, po.taxAmount)}")
+                                if (po.discountAmount > 0.005) add("Disc ${NexusFormatters.formatMoney(currencySymbol, po.discountAmount)}")
+                            }
+                            if (metaParts.isNotEmpty()) {
+                                Text(
+                                    metaParts.joinToString(" · "),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            if (po.status == "RECEIVED" || po.status == "PARTIAL" || po.paidAmount > 0.005) {
+                                Text(
+                                    "Paid ${NexusFormatters.formatMoney(currencySymbol, po.paidAmount)} · Balance ${NexusFormatters.formatMoney(currencySymbol, balanceDue)}",
+                                    style = MaterialTheme.typography.labelSmall.merge(TabularNumberStyle),
+                                    color = if (balanceDue > 0.01) semantics.expense else semantics.income
+                                )
+                            }
+                        }
                         if (po.notes.isNotBlank()) {
                             Text(
                                 po.notes,
@@ -301,7 +331,9 @@ fun PurchaseOrdersSection(
                                                             batchNumber = item.batchNumber,
                                                             expiryDateMs = item.expiryDateMs,
                                                             uom = item.uom,
-                                                            conversionFactor = if (item.conversionFactor > 0.0) item.conversionFactor else 1.0
+                                                            conversionFactor = if (item.conversionFactor > 0.0) item.conversionFactor else 1.0,
+                                                            variantId = item.variantId,
+                                                            variantName = item.variantName
                                                         )
                                                     }
                                                     editingPo = po
@@ -312,13 +344,26 @@ fun PurchaseOrdersSection(
                                 }
                                 if (canEdit && isOpen) {
                                     Button(
-                                        onClick = { onReceivePo(po) },
+                                        onClick = {
+                                            if (onReceivePoDetailed != null) {
+                                                scope.launch {
+                                                    val rawItems = onLoadPoItems(po.id)
+                                                    if (rawItems.isNotEmpty()) {
+                                                        grnTarget = po to rawItems
+                                                    } else {
+                                                        onReceivePo(po)
+                                                    }
+                                                }
+                                            } else {
+                                                onReceivePo(po)
+                                            }
+                                        },
                                         shape = RoundedCornerShape(NexusRadius.md),
                                         modifier = Modifier.heightIn(min = 48.dp)
                                     ) {
                                         Icon(Icons.Rounded.Inventory, contentDescription = null, modifier = Modifier.size(18.dp))
                                         Spacer(Modifier.width(4.dp))
-                                        Text("Receive GRN")
+                                        Text(if (po.status == "PARTIAL") "Receive Balance" else "Receive GRN")
                                     }
                                     if (isOrdered) {
                                         PoTonalPillAction(
@@ -359,10 +404,11 @@ fun PurchaseOrdersSection(
         }
     }
 
-    if (showCreate) {
+    if (showCreate && suppliers.isNotEmpty() && products.isNotEmpty()) {
         CreatePoDialog(
             suppliers = suppliers,
             products = products,
+            variantsByProductId = variantsByProductId,
             uomIndex = uomIndex,
             currencySymbol = currencySymbol,
             existingPo = null,
@@ -371,14 +417,22 @@ fun PurchaseOrdersSection(
             onCreate = { sup, lines, notes ->
                 showCreate = false
                 onCreatePo(sup, lines, notes)
+            },
+            onCreateDetailed = onCreatePoDetailed?.let { cb ->
+                { sup, lines, notes, invNo, tax, disc ->
+                    showCreate = false
+                    cb(sup, lines, notes, invNo, tax, disc)
+                }
             }
         )
     }
 
     editingPo?.let { po ->
+        if (suppliers.isEmpty() || products.isEmpty()) return@let
         CreatePoDialog(
             suppliers = suppliers,
             products = products,
+            variantsByProductId = variantsByProductId,
             uomIndex = uomIndex,
             currencySymbol = currencySymbol,
             existingPo = po,
@@ -388,12 +442,31 @@ fun PurchaseOrdersSection(
                 editingPo = null
                 onUpdatePo(po, sup, lines, notes)
             },
+            onCreateDetailed = onUpdatePoDetailed?.let { cb ->
+                { sup, lines, notes, invNo, tax, disc ->
+                    editingPo = null
+                    cb(po, sup, lines, notes, invNo, tax, disc)
+                }
+            },
             onCancelExistingPo = if (DocStatus.fromCode(po.docstatus) == DocStatus.SUBMITTED) {
                 {
                     editingPo = null
                     cancelTarget = po
                 }
             } else null
+        )
+    }
+
+    grnTarget?.let { (po, items) ->
+        ReceiveGrnDialog(
+            po = po,
+            items = items,
+            currencySymbol = currencySymbol,
+            onConfirm = { lines, invNo ->
+                grnTarget = null
+                onReceivePoDetailed?.invoke(po, lines, invNo)
+            },
+            onDismiss = { grnTarget = null }
         )
     }
 
@@ -421,8 +494,11 @@ fun CreatePoDialog(
     initialLines: List<PoLineDraft> = emptyList(),
     onDismiss: () -> Unit,
     onCreate: (SupplierEntity, List<PoLineDraft>, String) -> Unit,
-    onCancelExistingPo: (() -> Unit)? = null
+    onCancelExistingPo: (() -> Unit)? = null,
+    variantsByProductId: Map<String, List<ProductVariantEntity>> = emptyMap(),
+    onCreateDetailed: ((SupplierEntity, List<PoLineDraft>, String, String, Double, Double) -> Unit)? = null
 ) {
+    if (suppliers.isEmpty() || products.isEmpty()) return
     val semantics = LocalNexusSemanticColors.current
     val initialSupplier = remember(existingPo, suppliers) {
         if (existingPo != null) suppliers.firstOrNull { it.id == existingPo.supplierId } ?: suppliers.first()
@@ -431,16 +507,25 @@ fun CreatePoDialog(
     var selectedSup by remember(initialSupplier) { mutableStateOf(initialSupplier) }
     var productSearch by remember { mutableStateOf("") }
     var selectedProd by remember { mutableStateOf(products.first()) }
+    val selectedProdVariants = variantsByProductId[selectedProd.id].orEmpty()
+    var selectedVariant by remember(selectedProd.id, selectedProdVariants) { mutableStateOf(selectedProdVariants.firstOrNull()) }
     var selectedUom by remember(selectedProd) { mutableStateOf(selectedProd.unit.uppercase().ifBlank { "PCS" }) }
-    var selectedFactor by remember(selectedProd) { mutableStateOf(1.0) }
+    var selectedFactor by remember(selectedProd) { mutableDoubleStateOf(1.0) }
     var qtyText by remember { mutableStateOf("10") }
-    var costText by remember { mutableStateOf(selectedProd.purchasePrice.toString()) }
+    var costText by remember { mutableStateOf((selectedVariant?.purchasePrice ?: selectedProd.purchasePrice).toString()) }
     var batchText by remember { mutableStateOf(selectedProd.batchNumber) }
     var expiryDaysText by remember {
         val d = selectedProd.expiryDateMs.takeIf { it > 0L }?.let {
             ((it - System.currentTimeMillis()) / 86_400_000L).coerceAtLeast(0L).toString()
         }.orEmpty()
         mutableStateOf(d)
+    }
+    var supplierInvoiceNo by remember(existingPo) { mutableStateOf(existingPo?.supplierInvoiceNo.orEmpty()) }
+    var taxText by remember(existingPo) {
+        mutableStateOf(if ((existingPo?.taxAmount ?: 0.0) > 0.0) existingPo!!.taxAmount.toString() else "")
+    }
+    var discountText by remember(existingPo) {
+        mutableStateOf(if ((existingPo?.discountAmount ?: 0.0) > 0.0) existingPo!!.discountAmount.toString() else "")
     }
     var notes by remember(existingPo) { mutableStateOf(existingPo?.notes.orEmpty()) }
     val lines = remember(existingPo, initialLines) {
@@ -466,9 +551,21 @@ fun CreatePoDialog(
     }
 
     val totalQty = lines.sumOf { it.orderedQty }
-    val grandTotal = lines.sumOf { it.orderedQty * it.unitCost }
+    val subtotal = lines.sumOf { it.orderedQty * it.unitCost }
+    val taxParsed = if (taxText.isBlank()) 0.0 else taxText.toDoubleOrNull()
+    val discParsed = if (discountText.isBlank()) 0.0 else discountText.toDoubleOrNull()
+    val taxError = if (taxParsed == null || taxParsed < 0.0) "Enter a valid non-negative tax amount." else null
+    val discError = if (discParsed == null || discParsed < 0.0) "Enter a valid non-negative discount." else null
+    val taxVal = taxParsed?.coerceAtLeast(0.0) ?: 0.0
+    val discVal = discParsed?.coerceAtLeast(0.0) ?: 0.0
+    val grandTotal = (subtotal - discVal + taxVal).coerceAtLeast(0.0)
+    val initialTaxText = if ((existingPo?.taxAmount ?: 0.0) > 0.0) existingPo!!.taxAmount.toString() else ""
+    val initialDiscText = if ((existingPo?.discountAmount ?: 0.0) > 0.0) existingPo!!.discountAmount.toString() else ""
     val isDirty = selectedSup.id != initialSupplier.id ||
         notes != existingPo?.notes.orEmpty() ||
+        supplierInvoiceNo != existingPo?.supplierInvoiceNo.orEmpty() ||
+        taxText != initialTaxText ||
+        discountText != initialDiscText ||
         lines.toList() != initialLines
 
     fun attemptBack() {
@@ -476,10 +573,12 @@ fun CreatePoDialog(
     }
 
     fun selectProduct(p: ProductEntity) {
+        val firstVar = variantsByProductId[p.id]?.firstOrNull()
         selectedProd = p
+        selectedVariant = firstVar
         selectedUom = p.unit.uppercase().ifBlank { "PCS" }
         selectedFactor = 1.0
-        costText = p.purchasePrice.toString()
+        costText = (firstVar?.purchasePrice ?: p.purchasePrice).toString()
         batchText = p.batchNumber
         expiryDaysText = p.expiryDateMs.takeIf { it > 0L }?.let {
             ((it - System.currentTimeMillis()) / 86_400_000L).coerceAtLeast(0L).toString()
@@ -501,7 +600,11 @@ fun CreatePoDialog(
         val expMs = expiryDaysText.toLongOrNull()?.takeIf { it > 0L }?.let {
             System.currentTimeMillis() + it * 86_400_000L
         } ?: selectedProd.expiryDateMs
-        val existingIdx = lines.indexOfFirst { it.productId == selectedProd.id && it.uom.equals(selectedUom, true) }
+        val vId = selectedVariant?.id.orEmpty()
+        val vName = selectedVariant?.variantName.orEmpty()
+        val existingIdx = lines.indexOfFirst {
+            it.productId == selectedProd.id && it.variantId == vId && it.uom.equals(selectedUom, true)
+        }
         if (existingIdx >= 0) {
             val prev = lines[existingIdx]
             lines[existingIdx] = prev.copy(
@@ -520,7 +623,9 @@ fun CreatePoDialog(
                     batchNumber = batchText.trim(),
                     expiryDateMs = expMs,
                     uom = selectedUom,
-                    conversionFactor = selectedFactor
+                    conversionFactor = selectedFactor,
+                    variantId = vId,
+                    variantName = vName
                 )
             )
         }
@@ -573,10 +678,16 @@ fun CreatePoDialog(
                         text = if (existingPo == null) "Create PO" else "Update PO",
                         fullWidth = false,
                         height = 50.dp,
-                        enabled = lines.isNotEmpty(),
+                        enabled = lines.isNotEmpty() && taxError == null && discError == null,
                         onClick = {
                             if (lines.isEmpty()) error = "Add at least one product line."
-                            else onCreate(selectedSup, lines.toList(), notes)
+                            else if (taxError != null) error = taxError
+                            else if (discError != null) error = discError
+                            else if (onCreateDetailed != null) {
+                                onCreateDetailed(selectedSup, lines.toList(), notes, supplierInvoiceNo.trim(), taxVal, discVal)
+                            } else {
+                                onCreate(selectedSup, lines.toList(), notes)
+                            }
                         },
                         modifier = Modifier.testTag("save_po_button")
                     )
@@ -609,6 +720,43 @@ fun CreatePoDialog(
                         onClick = { selectedSup = sup }
                     )
                 }
+            }
+            NexusTextField(
+                value = supplierInvoiceNo,
+                onValueChange = { supplierInvoiceNo = it.uppercase() },
+                label = "Supplier Invoice # (optional)",
+                infoText = "Vendor bill or challan number linked to this purchase order.",
+                infoExample = "INV-2026-441",
+                modifier = Modifier.fillMaxWidth()
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                NexusTextField(
+                    value = taxText,
+                    onValueChange = { taxText = it; error = null },
+                    label = "PO Tax ($currencySymbol)",
+                    infoText = "Optional GST / tax added on top of line subtotal.",
+                    infoExample = "180.00",
+                    isError = taxError != null,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    modifier = Modifier.weight(1f)
+                )
+                NexusTextField(
+                    value = discountText,
+                    onValueChange = { discountText = it; error = null },
+                    label = "Discount ($currencySymbol)",
+                    infoText = "Optional trade discount deducted from line subtotal.",
+                    infoExample = "50.00",
+                    isError = discError != null,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    modifier = Modifier.weight(1f)
+                )
+            }
+            if (taxError != null || discError != null) {
+                Text(
+                    text = taxError ?: discError.orEmpty(),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.error
+                )
             }
             NexusTextField(
                 value = notes,
@@ -651,6 +799,24 @@ fun CreatePoDialog(
                             label = p.name,
                             selected = selectedProd.id == p.id,
                             onClick = { selectProduct(p) }
+                        )
+                    }
+                }
+            }
+            if (selectedProdVariants.isNotEmpty()) {
+                Text("Variant", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Row(
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    selectedProdVariants.forEach { v ->
+                        CapsuleFilterChip(
+                            label = v.variantName,
+                            selected = selectedVariant?.id == v.id,
+                            onClick = {
+                                selectedVariant = v
+                                costText = v.purchasePrice.toString()
+                            }
                         )
                     }
                 }
@@ -723,7 +889,12 @@ fun CreatePoDialog(
                 )
             }
             NexusPrimaryButton(
-                text = if (lines.any { it.productId == selectedProd.id }) "Add to Existing Line" else "Add Line Item",
+                text = if (lines.any {
+                        it.productId == selectedProd.id &&
+                            it.variantId == selectedVariant?.id.orEmpty() &&
+                            it.uom.equals(selectedUom, true)
+                    }
+                ) "Add to Existing Line" else "Add Line Item",
                 onClick = ::addOrMergeLine,
                 height = 48.dp,
                 modifier = Modifier.testTag("po_add_line_button")
@@ -814,7 +985,7 @@ fun CreatePoDialog(
                             ) {
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
-                                        line.productName,
+                                        if (line.variantName.isNotBlank()) "${line.productName} (${line.variantName})" else line.productName,
                                         style = MaterialTheme.typography.titleSmall,
                                         fontWeight = FontWeight.SemiBold,
                                         maxLines = 2,
@@ -1023,6 +1194,190 @@ private fun PoTonalPillAction(
                 color = fg,
                 maxLines = 1
             )
+        }
+    }
+}
+
+@Composable
+private fun ReceiveGrnDialog(
+    po: PurchaseOrderEntity,
+    items: List<PurchaseOrderItemEntity>,
+    currencySymbol: String,
+    onConfirm: (lines: List<GrnLineInput>, supplierInvoiceNo: String) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val openItems = remember(items) { items.filter { it.orderedQty - it.receivedQty > 0.0001 } }
+    val qtyTexts = remember(openItems) {
+        androidx.compose.runtime.mutableStateMapOf<String, String>().apply {
+            openItems.forEach { put(it.id, NexusFormatters.formatQty(it.orderedQty - it.receivedQty)) }
+        }
+    }
+    val costTexts = remember(openItems) {
+        androidx.compose.runtime.mutableStateMapOf<String, String>().apply {
+            openItems.forEach { put(it.id, NexusFormatters.formatDecimal2(it.unitCost)) }
+        }
+    }
+    val batchTexts = remember(openItems) {
+        androidx.compose.runtime.mutableStateMapOf<String, String>().apply {
+            openItems.forEach { put(it.id, it.batchNumber) }
+        }
+    }
+    var invoiceNo by remember(po) { mutableStateOf(po.supplierInvoiceNo) }
+
+    val lineErrors = remember(qtyTexts.toMap(), costTexts.toMap(), openItems) {
+        buildMap<String, String> {
+            openItems.forEach { item ->
+                val rem = (item.orderedQty - item.receivedQty).coerceAtLeast(0.0)
+                val parsed = qtyTexts[item.id].orEmpty().trim().toDoubleOrNull()
+                val parsedCost = costTexts[item.id].orEmpty().trim().toDoubleOrNull()
+                when {
+                    parsed == null || parsed < 0.0 -> put(item.id, "Invalid qty")
+                    parsed > rem + 0.0001 -> put(item.id, "Max ${NexusFormatters.formatQty(rem)}")
+                    parsed > 0.0 && (parsedCost == null || parsedCost < 0.0) -> put(item.id, "Invalid unit cost")
+                }
+            }
+        }
+    }
+    val orderedSubtotal = remember(items) { items.sumOf { it.orderedQty * it.unitCost } }
+    val priorBasis = remember(items) { items.sumOf { it.receivedQty * it.unitCost } }
+    val poNetAdj = remember(po) { com.example.core.data.round2(po.taxAmount - po.discountAmount) }
+    val rawGrnSubtotal = openItems.sumOf { item ->
+        val q = qtyTexts[item.id]?.toDoubleOrNull()?.coerceAtLeast(0.0) ?: 0.0
+        val c = costTexts[item.id]?.toDoubleOrNull()?.coerceAtLeast(0.0) ?: item.unitCost
+        q * c
+    }
+    val receivedBasis = openItems.sumOf { item ->
+        val q = qtyTexts[item.id]?.toDoubleOrNull()?.coerceAtLeast(0.0) ?: 0.0
+        q * item.unitCost
+    }
+    val allCompleting = openItems.all { item ->
+        val q = qtyTexts[item.id]?.toDoubleOrNull()?.coerceAtLeast(0.0) ?: 0.0
+        item.receivedQty + q + 0.0001 >= item.orderedQty
+    }
+    val proratedAdj = if (poNetAdj != 0.0 && orderedSubtotal > 0.0001 && receivedBasis > 0.0) {
+        val priorShare = com.example.core.data.round2(poNetAdj * (priorBasis / orderedSubtotal).coerceIn(0.0, 1.0))
+        val cumShare = if (allCompleting) poNetAdj else com.example.core.data.round2(
+            poNetAdj * ((priorBasis + receivedBasis) / orderedSubtotal).coerceIn(0.0, 1.0)
+        )
+        com.example.core.data.round2(cumShare - priorShare)
+    } else 0.0
+    val grnTotal = com.example.core.data.round2((rawGrnSubtotal + proratedAdj).coerceAtLeast(0.0))
+    val anyPositive = openItems.any { (qtyTexts[it.id]?.toDoubleOrNull() ?: 0.0) > 0.0 }
+
+    com.example.ui.components.NexusFormDialog(
+        title = "Receive GRN · ${po.poNumber}",
+        subtitle = "Enter actual received quantities (supports partial delivery)",
+        icon = Icons.Rounded.Inventory,
+        confirmLabel = "Post GRN",
+        confirmEnabled = lineErrors.isEmpty() && anyPositive,
+        onConfirm = {
+            val payload = openItems.mapNotNull { item ->
+                val q = qtyTexts[item.id]?.toDoubleOrNull() ?: 0.0
+                if (q <= 0.0) null
+                else GrnLineInput(
+                    itemId = item.id,
+                    receivedQty = q,
+                    unitCost = costTexts[item.id]?.toDoubleOrNull()?.coerceAtLeast(0.0) ?: item.unitCost,
+                    batchNumber = batchTexts[item.id].orEmpty().trim(),
+                    expiryDateMs = item.expiryDateMs
+                )
+            }
+            onConfirm(payload, invoiceNo.trim())
+        },
+        onDismiss = onDismiss
+    ) {
+        NexusTextField(
+            value = invoiceNo,
+            onValueChange = { invoiceNo = it.uppercase() },
+            label = "Supplier Invoice / Challan #",
+            infoText = "Recorded on the PO and supplier payable ledger entry.",
+            infoExample = "INV-2026-441",
+            modifier = Modifier.fillMaxWidth()
+        )
+        openItems.forEach { item ->
+            val rem = (item.orderedQty - item.receivedQty).coerceAtLeast(0.0)
+            val err = lineErrors[item.id]
+            Surface(
+                shape = RoundedCornerShape(10.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        if (item.variantName.isNotBlank()) "${item.productName} (${item.variantName})" else item.productName,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Text(
+                        "Ordered ${NexusFormatters.formatQty(item.orderedQty)} · Received ${NexusFormatters.formatQty(item.receivedQty)} · Remaining ${NexusFormatters.formatQty(rem)}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                        NexusTextField(
+                            value = qtyTexts[item.id].orEmpty(),
+                            onValueChange = { qtyTexts[item.id] = it },
+                            label = "Recv Qty",
+                            infoText = "Quantity physically arrived in this shipment (0 to ${NexusFormatters.formatQty(rem)}).",
+                            infoExample = NexusFormatters.formatQty(rem),
+                            isError = err != null,
+                            showClearButton = false,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                            modifier = Modifier.weight(1f)
+                        )
+                        NexusTextField(
+                            value = costTexts[item.id].orEmpty(),
+                            onValueChange = { costTexts[item.id] = it },
+                            label = "Unit Cost",
+                            infoText = "Actual billed cost per unit for weighted-average costing.",
+                            infoExample = NexusFormatters.formatDecimal2(item.unitCost),
+                            showClearButton = false,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                    NexusTextField(
+                        value = batchTexts[item.id].orEmpty(),
+                        onValueChange = { batchTexts[item.id] = it.uppercase() },
+                        label = "Batch # (optional)",
+                        infoText = "Lot or batch code received in this shipment.",
+                        infoExample = "B2601",
+                        showClearButton = false,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    if (err != null) {
+                        Text(err, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error)
+                    }
+                }
+            }
+        }
+        Surface(
+            shape = RoundedCornerShape(10.dp),
+            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column {
+                    Text("GRN Payable Value", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onPrimaryContainer)
+                    if (kotlin.math.abs(proratedAdj) > 0.005) {
+                        val adjPrefix = if (proratedAdj > 0) "+" else ""
+                        Text(
+                            "Incl. prorated tax/disc ($adjPrefix${NexusFormatters.formatMoney(currencySymbol, proratedAdj)})",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f)
+                        )
+                    }
+                }
+                Text(
+                    NexusFormatters.formatMoney(currencySymbol, grnTotal),
+                    style = MaterialTheme.typography.titleSmall.merge(TabularNumberStyle).copy(fontWeight = FontWeight.Bold),
+                    color = MaterialTheme.colorScheme.onPrimaryContainer
+                )
+            }
         }
     }
 }

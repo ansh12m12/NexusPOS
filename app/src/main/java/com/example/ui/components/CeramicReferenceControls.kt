@@ -84,6 +84,7 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -353,7 +354,7 @@ fun FloatingLabelCeramicField(
                         },
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.offset(y = labelOffsetY)
+                        modifier = Modifier.offset { IntOffset(0, labelOffsetY.roundToPx()) }
                     )
                     BasicTextField(
                         value = value,
@@ -755,7 +756,7 @@ fun ThermalReceiptPaperCard(
                     shape = RoundedCornerShape(6.dp)
                 ) {
                     Text(
-                        text = badgeText.uppercase(Locale.getDefault()),
+                        text = badgeText.uppercase(LocalLocale.current.platformLocale),
                         style = MonoTabularStyle.copy(
                             fontSize = 10.sp,
                             fontWeight = FontWeight.Bold,

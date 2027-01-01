@@ -37,6 +37,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         LoyaltyRewardEntity::class,
         ExpenseEntity::class,
         CashDrawerSessionEntity::class,
+        CashDrawerMovementEntity::class,
         BranchTransferEntity::class,
         BackupRecordEntity::class,
         SyncConflictEntity::class,
@@ -53,7 +54,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         ProductUomConversionEntity::class,
         RecordActivityEntity::class
     ],
-    version = 16,
+    version = 18,
     exportSchema = false
 )
 abstract class RetailCoreDatabase : RoomDatabase() {
@@ -1038,8 +1039,56 @@ abstract class RetailCoreDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_16_17 = object : Migration(16, 17) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `held_bills` ADD COLUMN `updated_at_ms` INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("UPDATE `held_bills` SET `updated_at_ms` = `created_at_ms`")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_held_bills_org_id_updated_at_ms` ON `held_bills` (`org_id`, `updated_at_ms`)")
+            }
+        }
+
+        val MIGRATION_17_18 = object : Migration(17, 18) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                // Cash drawer reconciliation additions & manual Cash-In/Cash-Out movements
+                db.execSQL("ALTER TABLE `cash_drawer_sessions` ADD COLUMN `cash_supplier_payments` REAL NOT NULL DEFAULT 0.0")
+                db.execSQL("ALTER TABLE `cash_drawer_sessions` ADD COLUMN `cash_in` REAL NOT NULL DEFAULT 0.0")
+                db.execSQL("ALTER TABLE `cash_drawer_sessions` ADD COLUMN `cash_out` REAL NOT NULL DEFAULT 0.0")
+                db.execSQL("""
+                    CREATE TABLE IF NOT EXISTS `cash_drawer_movements` (
+                        `id` TEXT NOT NULL,
+                        `org_id` TEXT NOT NULL,
+                        `branch_id` TEXT NOT NULL,
+                        `session_id` TEXT NOT NULL,
+                        `movement_type` TEXT NOT NULL,
+                        `amount` REAL NOT NULL,
+                        `reason` TEXT NOT NULL,
+                        `reference_no` TEXT NOT NULL DEFAULT '',
+                        `employee_id` TEXT NOT NULL,
+                        `employee_name` TEXT NOT NULL,
+                        `created_at_ms` INTEGER NOT NULL,
+                        PRIMARY KEY(`id`)
+                    )
+                """.trimIndent())
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_cash_drawer_movements_org_id_session_id_created_at_ms` ON `cash_drawer_movements` (`org_id`, `session_id`, `created_at_ms`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_cash_drawer_movements_org_id_branch_id_created_at_ms` ON `cash_drawer_movements` (`org_id`, `branch_id`, `created_at_ms`)")
+
+                // PO invoice, tax, discount & variant-level items
+                db.execSQL("ALTER TABLE `purchase_orders` ADD COLUMN `supplier_invoice_no` TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE `purchase_orders` ADD COLUMN `tax_amount` REAL NOT NULL DEFAULT 0.0")
+                db.execSQL("ALTER TABLE `purchase_orders` ADD COLUMN `discount_amount` REAL NOT NULL DEFAULT 0.0")
+                db.execSQL("ALTER TABLE `purchase_order_items` ADD COLUMN `variant_id` TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE `purchase_order_items` ADD COLUMN `variant_name` TEXT NOT NULL DEFAULT ''")
+
+                // Customer & supplier ledger reference/PO/due-date metadata
+                db.execSQL("ALTER TABLE `credit_ledger` ADD COLUMN `reference_no` TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE `supplier_ledger` ADD COLUMN `po_number` TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE `supplier_ledger` ADD COLUMN `reference_no` TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE `supplier_ledger` ADD COLUMN `due_date_ms` INTEGER NOT NULL DEFAULT 0")
+            }
+        }
+
         val ALL_MIGRATIONS: Array<Migration> = arrayOf(
-            MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16
+            MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17, MIGRATION_17_18
         )
 
         fun build(context: Context): RetailCoreDatabase =

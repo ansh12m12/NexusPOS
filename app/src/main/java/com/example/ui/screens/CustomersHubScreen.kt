@@ -213,7 +213,7 @@ fun CustomersHubScreen(
 
     val lastEntryByCustomerId by remember(allLedgerAsc) {
         derivedStateOf {
-            allLedgerAsc.groupBy { it.customerId }.mapValues { (_, list) -> list.maxByOrNull { it.createdAtMs } }
+            allLedgerAsc.groupBy { it.customerId }.mapValues { (_, list) -> list.lastOrNull() }
         }
     }
 
@@ -1103,7 +1103,8 @@ fun CustomersHubScreen(
                             note = note,
                             attachmentPath = attachPath,
                             attachmentLabel = attachLabel,
-                            createdAtMs = createdAtMs
+                            createdAtMs = createdAtMs,
+                            referenceNo = refNo
                         ) { newBal ->
                             manualEntryTarget = null
                             receiptShareData = Triple(cust, amount, mode to newBal)
@@ -1135,6 +1136,11 @@ fun CustomersHubScreen(
             customer = cust,
             onSubmit = { type, isDebit, amt, note ->
                 vm.recordAdjustment(branchId, actor, cust, type, isDebit, amt, note) {
+                    adjustTarget = null
+                }
+            },
+            onSubmitWithMode = { type, isDebit, amt, note, mode ->
+                vm.recordAdjustment(branchId, actor, cust, type, isDebit, amt, note, paymentMode = mode) {
                     adjustTarget = null
                 }
             },
@@ -1195,7 +1201,7 @@ fun CustomersHubScreen(
     singleOverdueTarget?.let { cust ->
         val freshCust = customers.firstOrNull { it.id == cust.id } ?: cust
         val entries = remember(allLedgerAsc, freshCust.id) {
-            allLedgerAsc.filter { it.customerId == freshCust.id }.sortedBy { it.createdAtMs }
+            allLedgerAsc.filter { it.customerId == freshCust.id }
         }
         val preview = remember(freshCust, entries, automationSettings) {
             OverdueChargeCalculator.previewForCustomer(freshCust, entries, automationSettings)

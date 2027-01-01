@@ -78,9 +78,6 @@ import com.example.ui.theme.LocalNexusStyleTokens
 import com.example.ui.theme.NexusRadius
 import com.example.ui.theme.TabularNumberStyle
 import com.example.ui.theme.adaptiveHeroGradient
-import java.text.SimpleDateFormat
-import java.util.Calendar
-import java.util.Date
 import java.util.Locale
 import kotlin.math.abs
 
@@ -650,23 +647,7 @@ internal fun DashboardActivityGroup(
     entries: List<AuditLogEntity>
 ) {
     val grouped = remember(entries) {
-        val now = Calendar.getInstance()
-        val todayKey = dayKey(now)
-        val yesterdayCal = (now.clone() as Calendar).apply { add(Calendar.DAY_OF_YEAR, -1) }
-        val yesterdayKey = dayKey(yesterdayCal)
-        val dateFormat = SimpleDateFormat("EEE, d MMM", Locale.getDefault())
-
-        entries
-            .groupBy { entry ->
-                val cal = Calendar.getInstance().apply { timeInMillis = entry.createdAtMs }
-                when (dayKey(cal)) {
-                    todayKey -> "Today"
-                    yesterdayKey -> "Yesterday"
-                    else -> dateFormat.format(Date(entry.createdAtMs))
-                }
-            }
-            .entries
-            .toList()
+        NexusFormatters.groupByDateHeader(entries) { it.createdAtMs }
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -695,9 +676,6 @@ internal fun DashboardActivityGroup(
         }
     }
 }
-
-private fun dayKey(cal: Calendar): Int =
-    cal.get(Calendar.YEAR) * 1000 + cal.get(Calendar.DAY_OF_YEAR)
 
 private fun auditKindFor(action: String): MoneyKind {
     val upper = action.uppercase(Locale.ROOT)

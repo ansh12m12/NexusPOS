@@ -21,8 +21,14 @@ interface CustomerDao {
     @Query("SELECT * FROM customers WHERE org_id = :orgId AND status = 'ACTIVE' ORDER BY name ASC")
     suspend fun getAllActive(orgId: String): List<CustomerEntity>
 
+    @Query("SELECT * FROM customers WHERE org_id = :orgId ORDER BY name ASC")
+    suspend fun getAllByOrg(orgId: String): List<CustomerEntity>
+
     @Query("SELECT * FROM customers WHERE org_id = :orgId ORDER BY updated_at_ms ASC")
     suspend fun getAllForSync(orgId: String): List<CustomerEntity>
+
+    @Query("SELECT * FROM customers WHERE org_id = :orgId AND updated_at_ms >= :sinceMs ORDER BY updated_at_ms ASC")
+    suspend fun getChangedSince(orgId: String, sinceMs: Long): List<CustomerEntity>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertFromSync(customer: CustomerEntity)
@@ -50,6 +56,9 @@ interface CustomerDao {
 
     @Query("UPDATE customers SET status = 'ARCHIVED', updated_at_ms = :updatedAtMs WHERE id = :customerId")
     suspend fun archive(customerId: String, updatedAtMs: Long)
+
+    @Query("UPDATE customers SET status = 'ACTIVE', updated_at_ms = :updatedAtMs WHERE id = :customerId")
+    suspend fun restore(customerId: String, updatedAtMs: Long)
 
     @Query("UPDATE customers SET photo_path = :photoPath, updated_at_ms = :updatedAtMs WHERE id = :customerId")
     suspend fun updatePhotoPath(customerId: String, photoPath: String, updatedAtMs: Long)
@@ -107,6 +116,15 @@ interface CreditLedgerDao {
 
     @Query("SELECT * FROM credit_ledger WHERE org_id = :orgId ORDER BY created_at_ms ASC")
     suspend fun getAllForSync(orgId: String): List<CreditLedgerEntity>
+
+    @Query("SELECT * FROM credit_ledger WHERE org_id = :orgId AND created_at_ms >= :sinceMs ORDER BY created_at_ms ASC")
+    suspend fun getChangedSince(orgId: String, sinceMs: Long): List<CreditLedgerEntity>
+
+    @Query("SELECT * FROM credit_ledger WHERE org_id = :orgId AND customer_id = :customerId ORDER BY created_at_ms DESC LIMIT :limit")
+    suspend fun getRecentByCustomer(orgId: String, customerId: String, limit: Int): List<CreditLedgerEntity>
+
+    @Query("SELECT * FROM credit_ledger WHERE org_id = :orgId AND (bill_sale_id = :saleId OR ref_id = :saleId) ORDER BY created_at_ms ASC")
+    suspend fun getByBillSaleOrRef(orgId: String, saleId: String): List<CreditLedgerEntity>
 
     @Query("SELECT EXISTS(SELECT 1 FROM credit_ledger WHERE id = :id OR idempotency_key = :key)")
     suspend fun existsByIdOrKey(id: String, key: String): Boolean

@@ -417,7 +417,9 @@ fun PosHubScreen(
         cartLines.groupBy { it.productId }.mapValues { (_, list) -> list.sumOf { it.qty } }
     }
     val cartQtyByVariantId = remember(cartLines) {
-        cartLines.filter { it.variantId.isNotBlank() }.associate { it.variantId to it.qty }
+        cartLines.filter { it.variantId.isNotBlank() }
+            .groupBy { it.variantId }
+            .mapValues { (_, list) -> list.sumOf { it.qty } }
     }
 
     val filteredProducts = remember(products, searchQuery, selectedCategory) {

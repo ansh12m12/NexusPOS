@@ -49,6 +49,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableDoubleStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -138,7 +139,7 @@ fun ProductEditorDialog(
     var sellingPrice by remember { mutableStateOf(existing?.sellingPrice?.toString() ?: "") }
     var mrp by remember { mutableStateOf(existing?.mrp?.toString() ?: "") }
     var wholesalePrice by remember { mutableStateOf(existing?.wholesalePrice?.toString() ?: "") }
-    var taxRate by remember { mutableStateOf(existing?.taxRatePercent ?: 0.0) }
+    var taxRate by remember { mutableDoubleStateOf(existing?.taxRatePercent ?: 0.0) }
     var hsn by remember { mutableStateOf(existing?.hsnCode.orEmpty()) }
     var unit by remember { mutableStateOf(existing?.unit ?: "PCS") }
     var minStock by remember { mutableStateOf(existing?.minStock?.toString() ?: "5") }
@@ -421,12 +422,14 @@ fun ProductEditorDialog(
         val buy = purchasePrice.toDoubleOrNull() ?: existing?.purchasePrice ?: 0.0
         val expDays = expiryDaysInput.toLongOrNull()
         val resolvedSku = cleanSku.ifBlank { generateAutoSku(name) }
+        val parsedMrp = mrp.toDoubleOrNull() ?: 0.0
         when {
             name.trim().length < 2 -> error = "Enter product name (at least 2 characters)."
             duplicateSku != null -> error = "SKU '${cleanSku.uppercase()}' is already used by '${duplicateSku.name}'."
             duplicateBarcode != null -> error = "Barcode '$cleanBarcode' is already assigned to '${duplicateBarcode.name}'."
             sell == null || sell < 0 -> error = "Enter a valid selling price."
             buy < 0 -> error = "Cost price cannot be negative."
+            parsedMrp > 0.0 && sell > parsedMrp + 0.005 -> error = "Selling price cannot exceed MRP (${NexusFormatters.formatMoney(currencySymbol, parsedMrp)})."
             pharmacyMode && batchNumber.isBlank() -> error = "Pharmacy mode requires a batch number."
             pharmacyMode && (expDays == null || expDays <= 0) -> error = "Pharmacy mode requires expiry days."
             else -> {
@@ -749,6 +752,13 @@ fun ProductEditorDialog(
                     modifier = Modifier.weight(1f)
                 )
             }
+            if (existing != null && variantRows.isEmpty()) {
+                Text(
+                    text = "Current stock: ${WeightUnitHelper.formatQtyWithUnit(existing.stockQty, unit)}. Opening balance is locked after creation — use Adjust Stock to record changes.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
         }
 
         // Optional Section 1: SKU, MRP, Wholesale & Tax
@@ -800,6 +810,13 @@ fun ProductEditorDialog(
                     infoExample = "415.00",
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     modifier = Modifier.weight(1f)
+                )
+            }
+            val mrpParsed = mrp.toDoubleOrNull() ?: 0.0
+            if (mrpParsed > 0.0 && sellParsed != null && sellParsed > mrpParsed + 0.005) {
+                DuplicateWarningBadge(
+                    message = "Selling price (${NexusFormatters.formatMoney(currencySymbol, sellParsed)}) exceeds MRP (${NexusFormatters.formatMoney(currencySymbol, mrpParsed)}).",
+                    isError = true
                 )
             }
             Text("Tax Rate (%)", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -1382,7 +1399,9 @@ fun StockAdjustDialog(
     onDismiss: () -> Unit,
     variants: List<ProductVariantEntity> = emptyList(),
     onAdjustVariant: ((variantId: String, variantName: String, refType: String, delta: Double, note: String) -> Unit)? = null,
-    uomOptions: List<UomOption> = emptyList()
+    uomOptions: List<UomOption> = emptyList(),
+    currencySymbol: String = "₹",
+    showCostImpact: Boolean = false
 ) {
     val types = listOf(
         "ADJUSTMENT_IN" to "Stock In (+)",
@@ -1527,12 +1546,34 @@ fun StockAdjustDialog(
             modifier = Modifier.fillMaxWidth()
         )
         val parsedQty = qtyText.toDoubleOrNull()
-        if (parsedQty != null && parsedQty > 0.0 && kotlin.math.abs(activeFactor - 1.0) > 0.0001) {
-            Text(
-                text = UomConversionHelper.formatConversionHint(parsedQty, activeUnit, activeFactor, baseUnit),
-                style = MaterialTheme.typography.labelSmall.merge(TabularNumberStyle),
-                color = MaterialTheme.colorScheme.primary
-            )
+        if (parsedQty != null && parsedQty > 0.0) {
+            val baseQtyPreview = UomConversionHelper.toStockQty(parsedQty, activeFactor)
+            if (kotlin.math.abs(activeFactor - 1.0) > 0.0001) {
+                Text(
+                    text = UomConversionHelper.formatConversionHint(parsedQty, activeUnit, activeFactor, baseUnit),
+                    style = MaterialTheme.typography.labelSmall.merge(TabularNumberStyle),
+                    color = MaterialTheme.colorScheme.primary
+                )
+            }
+            val isLossType = selectedType == "DAMAGE" || selectedType == "EXPIRED"
+            if (isLossType) {
+                val clampedLoss = baseQtyPreview.coerceAtMost(currentBal.coerceAtLeast(0.0))
+                if (baseQtyPreview > currentBal + 0.0001 && currentBal >= 0.0) {
+                    DuplicateWarningBadge(
+                        message = "Loss qty exceeds stock (${WeightUnitHelper.formatQtyWithUnit(currentBal, baseUnit)}). Recorded loss will clamp to 0."
+                    )
+                }
+                if (showCostImpact) {
+                    val unitCost = selectedVariant?.purchasePrice ?: product.purchasePrice
+                    if (unitCost > 0.0 && clampedLoss > 0.0) {
+                        Text(
+                            text = "Estimated write-off cost: ${NexusFormatters.formatMoney(currencySymbol, clampedLoss * unitCost)} (posted to P&L)",
+                            style = MaterialTheme.typography.labelSmall.merge(TabularNumberStyle),
+                            color = MaterialTheme.colorScheme.error
+                        )
+                    }
+                }
+            }
         }
         NexusTextField(
             value = note,

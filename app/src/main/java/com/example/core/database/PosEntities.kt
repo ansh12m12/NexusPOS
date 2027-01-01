@@ -122,7 +122,10 @@ data class SalePaymentEntity(
 
 @Entity(
     tableName = "held_bills",
-    indices = [Index(value = ["org_id", "created_at_ms"])]
+    indices = [
+        Index(value = ["org_id", "created_at_ms"]),
+        Index(value = ["org_id", "updated_at_ms"])
+    ]
 )
 data class HeldBillEntity(
     @PrimaryKey val id: String,
@@ -137,5 +140,6 @@ data class HeldBillEntity(
     @ColumnInfo(name = "tax_inclusive") val taxInclusive: Boolean = false,
     val notes: String = "",
     @ColumnInfo(name = "cashier_name") val cashierName: String,
-    @ColumnInfo(name = "created_at_ms") val createdAtMs: Long
+    @ColumnInfo(name = "created_at_ms") val createdAtMs: Long,
+    @ColumnInfo(name = "updated_at_ms") val updatedAtMs: Long = createdAtMs
 )

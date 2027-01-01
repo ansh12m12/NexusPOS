@@ -24,16 +24,24 @@ internal class CustomerFinanceSyncHandler(
     }
 
     suspend fun pushAllCustomers(orgId: String, sinceMs: Long = 0L): Int {
+        val customers = if (sinceMs > 0L) {
+            db.customerDao().getChangedSince(orgId, sinceMs)
+        } else {
+            db.customerDao().getAllForSync(orgId)
+        }
         var count = 0
-        for (c in db.customerDao().getAllForSync(orgId)) {
-            if (sinceMs > 0L && c.updatedAtMs < sinceMs) continue
+        for (c in customers) {
             if (cloud.pushCustomer(c).isSuccess) count++
         }
         return count
     }
 
     suspend fun pushLedgerForCustomer(orgId: String, customerId: String, limitRecent: Int = 5) {
-        val entries = db.creditLedgerDao().getCustomerAscOrFallback(orgId, customerId).takeLast(limitRecent)
+        val entries = if (customerId.isNotBlank()) {
+            db.creditLedgerDao().getRecentByCustomer(orgId, customerId, limitRecent).asReversed()
+        } else {
+            db.creditLedgerDao().getAllForSync(orgId).takeLast(limitRecent)
+        }
         for (entry in entries) {
             val q = enqueueEntity(orgId, "CREDIT_LEDGER", entry.id, "APPEND", entry.createdAtMs)
             finishQueueAttempt(q, cloud.pushCreditLedgerEntry(entry))
@@ -41,8 +49,7 @@ internal class CustomerFinanceSyncHandler(
     }
 
     suspend fun pushLedgerForSale(orgId: String, saleId: String) {
-        val entries = db.creditLedgerDao().getAllForSync(orgId)
-            .filter { it.billSaleId == saleId || it.refId == saleId }
+        val entries = db.creditLedgerDao().getByBillSaleOrRef(orgId, saleId)
         for (entry in entries) {
             val q = enqueueEntity(orgId, "CREDIT_LEDGER", entry.id, "APPEND", entry.createdAtMs)
             finishQueueAttempt(q, cloud.pushCreditLedgerEntry(entry))
@@ -50,9 +57,13 @@ internal class CustomerFinanceSyncHandler(
     }
 
     suspend fun pushAllLedger(orgId: String, sinceMs: Long = 0L): Int {
+        val entries = if (sinceMs > 0L) {
+            db.creditLedgerDao().getChangedSince(orgId, sinceMs)
+        } else {
+            db.creditLedgerDao().getAllForSync(orgId)
+        }
         var count = 0
-        for (entry in db.creditLedgerDao().getAllForSync(orgId)) {
-            if (sinceMs > 0L && entry.createdAtMs < sinceMs) continue
+        for (entry in entries) {
             if (cloud.pushCreditLedgerEntry(entry).isSuccess) count++
         }
         return count
@@ -71,9 +82,13 @@ internal class CustomerFinanceSyncHandler(
     }
 
     suspend fun pushAllExpenses(orgId: String, sinceMs: Long = 0L): Int {
+        val expenses = if (sinceMs > 0L) {
+            db.expenseDao().getChangedSince(orgId, sinceMs)
+        } else {
+            db.expenseDao().getAllForSync(orgId)
+        }
         var count = 0
-        for (exp in db.expenseDao().getAllForSync(orgId)) {
-            if (sinceMs > 0L && exp.createdAtMs < sinceMs) continue
+        for (exp in expenses) {
             if (cloud.pushExpense(exp).isSuccess) count++
         }
         return count
@@ -171,9 +186,3 @@ internal class CustomerFinanceSyncHandler(
         return changed
     }
 }
-
-private suspend fun com.example.core.database.CreditLedgerDao.getCustomerAscOrFallback(
-    orgId: String,
-    customerId: String
-): List<CreditLedgerEntity> =
-    if (customerId.isNotBlank()) getByCustomerAsc(orgId, customerId) else getAllForSync(orgId)

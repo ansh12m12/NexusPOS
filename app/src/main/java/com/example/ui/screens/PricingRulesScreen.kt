@@ -45,6 +45,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -577,8 +578,8 @@ private fun PricingRuleEditorDialog(
     }
     var priorityText by remember(existing) { mutableStateOf((existing?.priority ?: 10).toString()) }
     var allowStacking by remember(existing) { mutableStateOf(existing?.allowStacking ?: false) }
-    var validFromMs by remember(existing) { mutableStateOf(existing?.validFromMs ?: 0L) }
-    var validToMs by remember(existing) { mutableStateOf(existing?.validToMs ?: 0L) }
+    var validFromMs by remember(existing) { mutableLongStateOf(existing?.validFromMs ?: 0L) }
+    var validToMs by remember(existing) { mutableLongStateOf(existing?.validToMs ?: 0L) }
     var error by remember { mutableStateOf<String?>(null) }
 
     val dayMs = 86_400_000L

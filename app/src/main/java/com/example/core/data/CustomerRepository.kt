@@ -39,6 +39,7 @@ data class CustomerInput(
     val autoCreditSmsEnabled: Boolean = true,
     val creditSmsPresetId: String = "",
     val openingBalance: Double = 0.0,
+    val openingAdvance: Double = 0.0,
     val notes: String = ""
 )
 
@@ -73,18 +74,39 @@ data class CustomerAgeingSummary(
 object CreditAgeingCalculator {
     private const val DAY_MS = 86_400_000L
 
+    /**
+     * Filters out matched original + REVERSAL entry pairs (keeping append-only DB rows untouched)
+     * so reversing a payment restores the true age & due date of older unpaid bills.
+     */
+    fun netReversals(entriesAsc: List<CreditLedgerEntity>): List<CreditLedgerEntity> {
+        if (entriesAsc.isEmpty()) return emptyList()
+        val ids = entriesAsc.mapTo(HashSet()) { it.id }
+        val reversedIds = HashSet<String>()
+        val reversalRowIds = HashSet<String>()
+        for (e in entriesAsc) {
+            if (e.entryType == "REVERSAL" && e.refId.isNotBlank() && e.refId in ids) {
+                reversedIds.add(e.refId)
+                reversalRowIds.add(e.id)
+            }
+        }
+        return entriesAsc
+            .filter { it.id !in reversedIds && it.id !in reversalRowIds }
+            .sortedBy { it.createdAtMs }
+    }
+
     fun compute(
         entriesAsc: List<CreditLedgerEntity>,
         nowMs: Long = System.currentTimeMillis()
     ): AgeingBuckets {
-        var remainingCredit = entriesAsc.sumOf { it.credit.coerceAtLeast(0.0) }
+        val netEntries = netReversals(entriesAsc)
+        var remainingCredit = netEntries.sumOf { it.credit.coerceAtLeast(0.0) }
         var b0 = 0.0
         var b31 = 0.0
         var b61 = 0.0
         var b90 = 0.0
         var overdue = 0.0
 
-        for (e in entriesAsc) {
+        for (e in netEntries) {
             if (e.debit <= 0.0) continue
             val covered = minOf(e.debit, remainingCredit)
             remainingCredit -= covered
@@ -124,7 +146,7 @@ object CreditAgeingCalculator {
         val summaries = mutableMapOf<String, CustomerAgeingSummary>()
 
         grouped.forEach { (custId, list) ->
-            val sorted = list.sortedBy { it.createdAtMs }
+            val sorted = netReversals(list)
             val buckets = compute(sorted, nowMs)
             b0 += buckets.days0To30
             b31 += buckets.days31To60
@@ -223,6 +245,10 @@ class CustomerRepository(
         ValidationGuards.requireFiniteNonNegative(input.creditLimit, "Credit limit")
         ValidationGuards.requireFiniteInRange(input.defaultDiscountPercent, 0.0, 100.0, "Discount")
         ValidationGuards.requireFiniteNonNegative(input.openingBalance, "Opening balance")
+        ValidationGuards.requireFiniteNonNegative(input.openingAdvance, "Opening advance")
+        require(!(input.openingBalance > 0.0 && input.openingAdvance > 0.0)) {
+            "Enter either an opening receivable or an opening advance, not both."
+        }
         require(input.defaultDueDays >= 0) { "Due days cannot be negative." }
 
         val now = System.currentTimeMillis()
@@ -233,10 +259,11 @@ class CustomerRepository(
         db.withTransaction {
             val excludeId = input.existingId.orEmpty()
             if (cleanPhoneDigits.length >= 6) {
-                val phoneDup = db.customerDao().getAllActive(orgId)
+                val phoneDup = db.customerDao().getAllByOrg(orgId)
                     .firstOrNull { it.id != excludeId && normalizePhoneDigits(it.phone) == cleanPhoneDigits }
                 require(phoneDup == null) {
-                    "Mobile '$cleanPhone' is already registered to '${phoneDup?.name}' (${phoneDup?.customerCode})."
+                    val hint = if (phoneDup?.status == "ARCHIVED") " (archived — restore instead)" else ""
+                    "Mobile '$cleanPhone' is already registered to '${phoneDup?.name}' (${phoneDup?.customerCode})$hint."
                 }
             }
 
@@ -303,6 +330,27 @@ class CustomerRepository(
                             paymentMode = "",
                             dueDateMs = dueMs,
                             note = "Opening credit balance",
+                            employeeId = actor.id,
+                            employeeName = actor.displayName,
+                            createdAtMs = now
+                        )
+                    )
+                } else if (input.openingAdvance > 0.0) {
+                    db.creditLedgerDao().append(
+                        CreditLedgerEntity(
+                            id = "cl_${UUID.randomUUID().toString().replace("-", "").take(14)}",
+                            idempotencyKey = "cust_open_adv_$custId",
+                            orgId = orgId,
+                            branchId = branchId,
+                            customerId = custId,
+                            customerName = customer.name,
+                            entryType = "ADVANCE",
+                            refId = code,
+                            debit = 0.0,
+                            credit = input.openingAdvance,
+                            paymentMode = "OPENING",
+                            dueDateMs = 0L,
+                            note = "Opening prepaid advance",
                             employeeId = actor.id,
                             employeeName = actor.displayName,
                             createdAtMs = now
@@ -375,6 +423,22 @@ class CustomerRepository(
         }
     }
 
+    suspend fun restoreCustomer(
+        orgId: String,
+        branchId: String,
+        actor: EmployeeEntityProxy,
+        customerId: String
+    ): Result<Unit> = runGuarded {
+        requirePermission(actor.role, Permission.CREDIT_LIMIT_OVERRIDE)
+        val now = System.currentTimeMillis()
+        db.withTransaction {
+            val existing = db.customerDao().getById(customerId) ?: error("Customer not found.")
+            ValidationGuards.requireSameOrg(existing.orgId, orgId, "Customer")
+            db.customerDao().restore(customerId, now)
+            appendAudit(orgId, branchId, actor, "CUSTOMER_RESTORED", "CUSTOMER", customerId, "Restored '${existing.name}' (${existing.customerCode})", now)
+        }
+    }
+
     /**
      * Records a credit sale debit enforcing the customer's credit limit unless actor has CREDIT_LIMIT_OVERRIDE
      * and explicitly overrides it.
@@ -399,6 +463,9 @@ class CustomerRepository(
         db.withTransaction {
             val customer = db.customerDao().getById(customerId) ?: error("Customer not found.")
             ValidationGuards.requireSameOrg(customer.orgId, orgId, "Customer")
+            check(customer.status == "ACTIVE") {
+                "Customer '${customer.name}' is archived. Restore them before recording a credit sale."
+            }
             val currentBal = db.creditLedgerDao().getCustomerBalance(orgId, customerId)
             val projected = currentBal + amount
             if (customer.creditLimit > 0.0 && projected > customer.creditLimit) {
@@ -463,7 +530,8 @@ class CustomerRepository(
         idempotencyKey: String = "pay_${customerId}_${UUID.randomUUID().toString().take(10)}",
         createdAtMs: Long = System.currentTimeMillis(),
         attachmentPath: String = "",
-        attachmentLabel: String = ""
+        attachmentLabel: String = "",
+        referenceNo: String = ""
     ): Result<Double> = runGuarded {
         requirePermission(actor.role, Permission.CREDIT_SALE_AND_COLLECT)
         ValidationGuards.requireFinitePositive(amount, "Payment amount")
@@ -471,6 +539,7 @@ class CustomerRepository(
             val customer = db.customerDao().getById(customerId) ?: error("Customer not found.")
             ValidationGuards.requireSameOrg(customer.orgId, orgId, "Customer")
             val entryType = if (isAdvance) "ADVANCE" else "PAYMENT"
+            val cleanRef = referenceNo.trim()
             db.creditLedgerDao().append(
                 CreditLedgerEntity(
                     id = "cl_${UUID.randomUUID().toString().replace("-", "").take(14)}",
@@ -480,10 +549,11 @@ class CustomerRepository(
                     customerId = customerId,
                     customerName = customer.name,
                     entryType = entryType,
-                    refId = idempotencyKey,
+                    refId = cleanRef.ifBlank { idempotencyKey },
                     debit = 0.0,
                     credit = amount,
                     paymentMode = paymentMode,
+                    referenceNo = cleanRef,
                     dueDateMs = 0L,
                     note = note.trim().ifBlank { "${entryType.lowercase().replaceFirstChar { it.uppercase() }} via $paymentMode" },
                     attachmentPath = attachmentPath,
@@ -527,7 +597,8 @@ class CustomerRepository(
         note: String,
         attachmentPath: String = "",
         attachmentLabel: String = "",
-        createdAtMs: Long = System.currentTimeMillis()
+        createdAtMs: Long = System.currentTimeMillis(),
+        paymentMode: String = ""
     ): Result<Double> = runGuarded {
         requirePermission(actor.role, Permission.CREDIT_LIMIT_OVERRIDE)
         ValidationGuards.requireFinitePositive(amount, "Amount")
@@ -535,6 +606,9 @@ class CustomerRepository(
         db.withTransaction {
             val customer = db.customerDao().getById(customerId) ?: error("Customer not found.")
             ValidationGuards.requireSameOrg(customer.orgId, orgId, "Customer")
+            val resolvedMode = paymentMode.trim().uppercase().ifBlank {
+                if (entryType == "REFUND") "CREDIT_NOTE" else "ADJUST"
+            }
             db.creditLedgerDao().append(
                 CreditLedgerEntity(
                     id = "cl_${UUID.randomUUID().toString().replace("-", "").take(14)}",
@@ -547,7 +621,7 @@ class CustomerRepository(
                     refId = "MANUAL",
                     debit = if (isDebit) amount else 0.0,
                     credit = if (isDebit) 0.0 else amount,
-                    paymentMode = if (entryType == "REFUND") "CREDIT_NOTE" else "ADJUST",
+                    paymentMode = resolvedMode,
                     dueDateMs = 0L,
                     note = note.trim(),
                     attachmentPath = attachmentPath,

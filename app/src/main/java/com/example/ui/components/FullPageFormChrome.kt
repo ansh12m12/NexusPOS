@@ -48,7 +48,9 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -75,7 +77,7 @@ fun FullPageFormScaffold(
     bottomBar: @Composable () -> Unit,
     content: @Composable ColumnScope.() -> Unit
 ) {
-    val scrolled = scrollState.value > 4
+    val scrolled by remember(scrollState) { derivedStateOf { scrollState.value > 4 } }
     val topBarColor by animateColorAsState(
         targetValue = if (scrolled) MaterialTheme.colorScheme.surfaceContainerLow else MaterialTheme.colorScheme.background,
         label = "form_topbar_bg"

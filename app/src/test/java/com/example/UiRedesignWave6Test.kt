@@ -14,6 +14,7 @@ import androidx.compose.material.icons.rounded.People
 import androidx.compose.material.icons.rounded.PointOfSale
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.test.assertIsDisplayed
@@ -98,7 +99,7 @@ class UiRedesignWave6Test {
         val items = listOf("Basmati Rice", "Brown Sugar", "Olive Oil")
         var picked = ""
         composeRule.setContent {
-            var q by mutableStateOf("")
+            var q by remember { mutableStateOf("") }
             RetailCoreTheme(darkTheme = false, palette = ThemePalette.WARM_CERAMIC) {
                 CeramicComboboxSearch(
                     query = q,

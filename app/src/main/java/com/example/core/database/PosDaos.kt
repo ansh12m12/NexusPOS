@@ -49,8 +49,14 @@ interface SaleDao {
     @Query("SELECT * FROM sale_items WHERE sale_id = :saleId ORDER BY id ASC")
     suspend fun getItemsForSale(saleId: String): List<SaleItemEntity>
 
+    @Query("SELECT * FROM sale_items WHERE sale_id IN (:saleIds) ORDER BY sale_id ASC, id ASC")
+    suspend fun getItemsForSales(saleIds: List<String>): List<SaleItemEntity>
+
     @Query("SELECT * FROM sale_payments WHERE sale_id = :saleId ORDER BY created_at_ms ASC")
     suspend fun getPaymentsForSale(saleId: String): List<SalePaymentEntity>
+
+    @Query("SELECT * FROM sale_payments WHERE sale_id IN (:saleIds) ORDER BY sale_id ASC, created_at_ms ASC")
+    suspend fun getPaymentsForSales(saleIds: List<String>): List<SalePaymentEntity>
 
     @Query("""
         SELECT COUNT(*) FROM sales
@@ -112,6 +118,12 @@ interface SaleDao {
 
     @Query("SELECT * FROM sales WHERE org_id = :orgId ORDER BY updated_at_ms ASC")
     suspend fun getAllForSync(orgId: String): List<SaleEntity>
+
+    @Query("SELECT * FROM sales WHERE org_id = :orgId AND updated_at_ms >= :sinceMs ORDER BY updated_at_ms ASC")
+    suspend fun getChangedSince(orgId: String, sinceMs: Long): List<SaleEntity>
+
+    @Query("SELECT COUNT(*) FROM sales WHERE org_id = :orgId")
+    suspend fun countByOrg(orgId: String): Int
 
     @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insertSale(sale: SaleEntity)
@@ -188,14 +200,17 @@ interface HeldBillDao {
     @Query("DELETE FROM held_bills WHERE id = :id")
     suspend fun deleteById(id: String)
 
-    @Query("UPDATE held_bills SET label = :label, notes = :notes WHERE id = :id")
-    suspend fun updateMeta(id: String, label: String, notes: String)
+    @Query("UPDATE held_bills SET label = :label, notes = :notes, updated_at_ms = :updatedAtMs WHERE id = :id")
+    suspend fun updateMeta(id: String, label: String, notes: String, updatedAtMs: Long)
 
     @Query("SELECT * FROM held_bills WHERE id = :id LIMIT 1")
     suspend fun getById(id: String): HeldBillEntity?
 
     @Query("SELECT * FROM held_bills WHERE org_id = :orgId ORDER BY created_at_ms DESC")
     suspend fun getAllForOrg(orgId: String): List<HeldBillEntity>
+
+    @Query("SELECT * FROM held_bills WHERE org_id = :orgId AND updated_at_ms >= :sinceMs ORDER BY updated_at_ms ASC")
+    suspend fun getChangedSince(orgId: String, sinceMs: Long): List<HeldBillEntity>
 
     @Query("DELETE FROM held_bills WHERE org_id = :orgId")
     suspend fun deleteAllForOrg(orgId: String)

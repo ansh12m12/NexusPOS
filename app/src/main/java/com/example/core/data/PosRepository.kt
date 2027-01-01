@@ -519,6 +519,9 @@ class PosRepository(
                     requirePermission(actor.role, Permission.CREDIT_SALE_AND_COLLECT)
                     val customer = db.customerDao().getById(customerId) ?: error("Selected customer not found.")
                     ValidationGuards.requireSameOrg(customer.orgId, orgId, "Customer")
+                    check(customer.status == "ACTIVE") {
+                        "Customer '${customer.name}' is archived. Restore them before billing on credit."
+                    }
                     val currentBal = db.creditLedgerDao().getCustomerBalance(orgId, customerId)
                     val projected = round2(currentBal + creditTotal)
                     if (customer.creditLimit > 0.0 && projected > customer.creditLimit) {
@@ -891,8 +894,35 @@ class PosRepository(
                 val remaining = items.associate { it.id to (it.qty - it.returnedQty).coerceAtLeast(0.0) }
                     .filterValues { it > 0.0001 }
                 if (remaining.isNotEmpty()) {
-                    val refundMethod = if (sale.creditTotal > 0.0 && sale.paidTotal <= 0.01) "CREDIT_LEDGER" else "CASH"
-                    returnOrVoidInTx(orgId, branchId, actor, sale, items, remaining, refundMethod, reason, nowMs)
+                    val existingPayments = db.saleDao().getPaymentsForSale(saleId)
+                    val netByMethod = existingPayments
+                        .groupBy { it.method.uppercase() }
+                        .mapValues { (_, list) -> list.sumOf { it.amount } }
+                        .filterValues { it > 0.005 }
+                    val cancelRefundTarget = round2(
+                        items.sumOf { item ->
+                            val rem = remaining[item.id] ?: 0.0
+                            if (item.qty > 0.0) item.lineTotal * (rem / item.qty) else 0.0
+                        }
+                    )
+                    val allocations = buildCancelRefundAllocations(
+                        sale = sale,
+                        netByMethod = netByMethod,
+                        refundTarget = cancelRefundTarget
+                    )
+                    val primaryMethod = allocations.maxByOrNull { it.second }?.first ?: "CASH"
+                    returnOrVoidInTx(
+                        orgId = orgId,
+                        branchId = branchId,
+                        actor = actor,
+                        sale = sale,
+                        items = items,
+                        returnQtysByItemId = remaining,
+                        refundMethod = primaryMethod,
+                        reason = reason,
+                        nowMs = nowMs,
+                        splitRefundAllocations = allocations
+                    )
                 }
                 db.saleDao().updateSaleLifecycle(saleId, "CANCELLED", DocStatus.CANCELLED.code, nowMs)
                 appendAudit(orgId, branchId, actor, "INVOICE_CANCELLED", "SALE", saleId, "Cancelled ${sale.invoiceNo}: ${reason.trim()}", nowMs)
@@ -1023,7 +1053,8 @@ class PosRepository(
         returnQtysByItemId: Map<String, Double>,
         refundMethod: String,
         reason: String,
-        nowMs: Long
+        nowMs: Long,
+        splitRefundAllocations: List<Pair<String, Double>>? = null
     ): Double {
             val saleId = sale.id
             var refundTotal = 0.0
@@ -1139,16 +1170,43 @@ class PosRepository(
             val updatedTax = if (allReturned) 0.0 else round2((sale.taxTotal - refundTax).coerceAtLeast(0.0))
             val updatedCost = if (allReturned) 0.0 else round2((sale.costTotal - refundCost).coerceAtLeast(0.0))
             val cleanRefundMethod = refundMethod.uppercase()
-            val isCreditRefund = (cleanRefundMethod == "CREDIT_LEDGER" || cleanRefundMethod == "CREDIT") && sale.customerId.isNotBlank()
-            val updatedPaid = if (allReturned) 0.0 else if (isCreditRefund) {
-                sale.paidTotal.coerceAtMost(updatedGrand)
-            } else {
-                round2((sale.paidTotal - refundTotal).coerceAtLeast(0.0))
+            val effectiveSplits = splitRefundAllocations?.let {
+                normalizeRefundAllocations(it, refundTotal, sale.customerId.isNotBlank())
             }
-            val updatedCredit = if (allReturned) 0.0 else if (isCreditRefund) {
-                round2((sale.creditTotal - refundTotal).coerceAtLeast(0.0))
+            val updatedPaid: Double
+            val updatedCredit: Double
+            if (effectiveSplits != null) {
+                val creditRefunded = round2(effectiveSplits.filter { it.first == "CREDIT" }.sumOf { it.second })
+                val paidRefunded = round2((refundTotal - creditRefunded).coerceAtLeast(0.0))
+                require(creditRefunded <= sale.creditTotal + 0.01) {
+                    "Credit refund (${round2(creditRefunded)}) exceeds remaining credit portion (${round2(sale.creditTotal)})."
+                }
+                require(paidRefunded <= sale.paidTotal + 0.01) {
+                    "Cash/non-credit refund (${round2(paidRefunded)}) exceeds remaining paid portion (${round2(sale.paidTotal)})."
+                }
+                updatedPaid = if (allReturned) 0.0 else round2((sale.paidTotal - paidRefunded).coerceAtLeast(0.0))
+                updatedCredit = if (allReturned) 0.0 else round2((sale.creditTotal - creditRefunded).coerceAtLeast(0.0))
             } else {
-                sale.creditTotal.coerceAtMost(updatedGrand)
+                val isCreditRefund = (cleanRefundMethod == "CREDIT_LEDGER" || cleanRefundMethod == "CREDIT") && sale.customerId.isNotBlank()
+                if (isCreditRefund) {
+                    require(refundTotal <= sale.creditTotal + 0.01) {
+                        "Credit ledger refund (${round2(refundTotal)}) exceeds remaining credit on this bill (${round2(sale.creditTotal)}). Use a paid refund method for the remaining ${round2((refundTotal - sale.creditTotal).coerceAtLeast(0.0))}."
+                    }
+                } else {
+                    require(refundTotal <= sale.paidTotal + 0.01) {
+                        "Refund of ${round2(refundTotal)} via $cleanRefundMethod exceeds remaining paid amount (${round2(sale.paidTotal)}). Refund the credit portion (${round2((refundTotal - sale.paidTotal).coerceAtLeast(0.0))}) to Credit Ledger."
+                    }
+                }
+                updatedPaid = if (allReturned) 0.0 else if (isCreditRefund) {
+                    sale.paidTotal.coerceAtMost(updatedGrand)
+                } else {
+                    round2((sale.paidTotal - refundTotal).coerceAtLeast(0.0))
+                }
+                updatedCredit = if (allReturned) 0.0 else if (isCreditRefund) {
+                    round2((sale.creditTotal - refundTotal).coerceAtLeast(0.0))
+                } else {
+                    sale.creditTotal.coerceAtMost(updatedGrand)
+                }
             }
 
             db.saleDao().updateSaleAfterReturn(
@@ -1162,7 +1220,49 @@ class PosRepository(
                 creditTotal = updatedCredit,
                 updatedAtMs = nowMs
             )
-            if ((cleanRefundMethod == "CREDIT_LEDGER" || cleanRefundMethod == "CREDIT") && sale.customerId.isNotBlank()) {
+            val auditMethodSummary: String
+            if (effectiveSplits != null) {
+                for ((method, amount) in effectiveSplits) {
+                    if (method == "CREDIT" && sale.customerId.isNotBlank()) {
+                        db.creditLedgerDao().append(
+                            CreditLedgerEntity(
+                                id = "cl_${UUID.randomUUID().toString().replace("-", "").take(14)}",
+                                idempotencyKey = "ret_cr_${saleId}_${nowMs}_${UUID.randomUUID().toString().take(8)}",
+                                orgId = orgId,
+                                branchId = branchId,
+                                customerId = sale.customerId,
+                                customerName = sale.customerName,
+                                entryType = "REFUND",
+                                refId = sale.invoiceNo,
+                                debit = 0.0,
+                                credit = amount,
+                                paymentMode = "CREDIT_NOTE",
+                                dueDateMs = 0L,
+                                note = "Return ${sale.invoiceNo}: ${reason.trim()}",
+                                billSaleId = sale.id,
+                                billInvoiceNo = sale.invoiceNo,
+                                attachmentLabel = "Return Bill ${sale.invoiceNo}",
+                                employeeId = actor.id,
+                                employeeName = actor.displayName,
+                                createdAtMs = nowMs
+                            )
+                        )
+                    }
+                    db.saleDao().insertPayment(
+                        SalePaymentEntity(
+                            id = "retpay_${UUID.randomUUID().toString().replace("-", "").take(12)}",
+                            saleId = saleId,
+                            orgId = orgId,
+                            branchId = branchId,
+                            method = method,
+                            amount = -amount,
+                            reference = "RETURN",
+                            createdAtMs = nowMs
+                        )
+                    )
+                }
+                auditMethodSummary = effectiveSplits.joinToString("+") { "${it.first}:${round2(it.second)}" }
+            } else if ((cleanRefundMethod == "CREDIT_LEDGER" || cleanRefundMethod == "CREDIT") && sale.customerId.isNotBlank()) {
                 db.creditLedgerDao().append(
                     CreditLedgerEntity(
                         id = "cl_${UUID.randomUUID().toString().replace("-", "").take(14)}",
@@ -1198,6 +1298,7 @@ class PosRepository(
                         createdAtMs = nowMs
                     )
                 )
+                auditMethodSummary = cleanRefundMethod
             } else {
                 db.saleDao().insertPayment(
                     SalePaymentEntity(
@@ -1211,6 +1312,7 @@ class PosRepository(
                         createdAtMs = nowMs
                     )
                 )
+                auditMethodSummary = cleanRefundMethod
             }
 
             appendAudit(
@@ -1220,11 +1322,71 @@ class PosRepository(
                 action = if (allReturned) "SALE_RETURNED" else "SALE_PARTIAL_RETURN",
                 entityType = "SALE",
                 entityId = saleId,
-                details = "${sale.invoiceNo} refunded $refundTotal via $cleanRefundMethod: ${reason.trim()}",
+                details = "${sale.invoiceNo} refunded $refundTotal via $auditMethodSummary: ${reason.trim()}",
                 now = nowMs
             )
 
             return refundTotal
+    }
+
+    private fun buildCancelRefundAllocations(
+        sale: SaleEntity,
+        netByMethod: Map<String, Double>,
+        refundTarget: Double
+    ): List<Pair<String, Double>> {
+        val hasCustomer = sale.customerId.isNotBlank()
+        if (netByMethod.isEmpty()) {
+            val fallback = if (sale.creditTotal > 0.01 && sale.paidTotal <= 0.01 && hasCustomer) {
+                "CREDIT"
+            } else {
+                "CASH"
+            }
+            return listOf(fallback to round2(refundTarget))
+        }
+        val merged = LinkedHashMap<String, Double>()
+        for ((rawMethod, amount) in netByMethod) {
+            val mapped = when (rawMethod.uppercase()) {
+                "CREDIT", "CREDIT_LEDGER" -> if (hasCustomer) "CREDIT" else "CASH"
+                "CASH", "UPI", "CARD", "BANK" -> rawMethod.uppercase()
+                else -> "CASH"
+            }
+            merged[mapped] = round2((merged[mapped] ?: 0.0) + amount)
+        }
+        return merged.entries.map { it.key to it.value }
+    }
+
+    private fun normalizeRefundAllocations(
+        rawAllocations: List<Pair<String, Double>>,
+        refundTotal: Double,
+        hasCustomer: Boolean
+    ): List<Pair<String, Double>> {
+        val positive = rawAllocations
+            .mapNotNull { (rawMethod, amt) ->
+                if (amt <= 0.005) return@mapNotNull null
+                val mapped = when (rawMethod.uppercase()) {
+                    "CREDIT", "CREDIT_LEDGER" -> if (hasCustomer) "CREDIT" else "CASH"
+                    "CASH", "UPI", "CARD", "BANK" -> rawMethod.uppercase()
+                    else -> "CASH"
+                }
+                mapped to amt
+            }
+            .groupBy { it.first }
+            .mapValues { (_, list) -> list.sumOf { it.second } }
+        val sum = positive.values.sum()
+        if (positive.isEmpty() || sum <= 0.005 || refundTotal <= 0.005) {
+            return listOf("CASH" to round2(refundTotal.coerceAtLeast(0.0)))
+        }
+        val scaled = positive.entries.map { (m, amt) ->
+            m to round2(refundTotal * (amt / sum))
+        }.toMutableList()
+        val scaledSum = round2(scaled.sumOf { it.second })
+        val diff = round2(refundTotal - scaledSum)
+        if (kotlin.math.abs(diff) > 0.0001) {
+            val maxIdx = scaled.indices.maxByOrNull { scaled[it].second } ?: 0
+            val (m, amt) = scaled[maxIdx]
+            scaled[maxIdx] = m to round2((amt + diff).coerceAtLeast(0.0))
+        }
+        return scaled.filter { it.second > 0.005 }
     }
 
     suspend fun holdBill(
@@ -1256,7 +1418,8 @@ class PosRepository(
             taxInclusive = taxInclusive,
             notes = notes.trim(),
             cashierName = actor.displayName,
-            createdAtMs = now
+            createdAtMs = now,
+            updatedAtMs = now
         )
         db.heldBillDao().upsert(bill)
         bill
@@ -1270,7 +1433,8 @@ class PosRepository(
         db.heldBillDao().updateMeta(
             id = id,
             label = label.trim().ifBlank { "Held Bill" },
-            notes = notes.trim()
+            notes = notes.trim(),
+            updatedAtMs = System.currentTimeMillis()
         )
     }
 

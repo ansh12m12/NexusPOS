@@ -637,7 +637,8 @@ internal class FirebaseMultiDeviceSyncOps(
             taxInclusive = (data["taxInclusive"] as? Boolean) ?: false,
             notes = (data["notes"] as? String).orEmpty(),
             cashierName = (data["cashierName"] as? String).orEmpty().ifBlank { "Cashier" },
-            createdAtMs = createdAtMs
+            createdAtMs = createdAtMs,
+            updatedAtMs = authoritativeUpdated
         )
         return RemoteHeldBillRecord(
             bill = bill,

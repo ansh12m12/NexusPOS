@@ -34,10 +34,12 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Bolt
+import androidx.compose.material.icons.rounded.CalendarToday
 import androidx.compose.material.icons.rounded.Campaign
 import androidx.compose.material.icons.rounded.Category
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.Handyman
 import androidx.compose.material.icons.rounded.Home
@@ -62,6 +64,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -192,15 +195,17 @@ fun FinanceHubScreen(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val period by vm.selectedPeriod.collectAsStateWithLifecycle()
+    val selectedBranchId by vm.selectedBranchId.collectAsStateWithLifecycle()
     val analytics by vm.analytics.collectAsStateWithLifecycle()
     val insights by vm.insights.collectAsStateWithLifecycle()
     val expenses by vm.expenses.collectAsStateWithLifecycle()
     val openDrawer by vm.openDrawer.collectAsStateWithLifecycle()
+    val drawerMovements by vm.drawerMovements.collectAsStateWithLifecycle()
     val liveCash by vm.liveCash.collectAsStateWithLifecycle()
     val sessions by vm.drawerSessions.collectAsStateWithLifecycle()
     val closedSessions = remember(sessions) { sessions.filter { it.status == "CLOSED" } }
 
-    LaunchedEffect(openDrawer) {
+    LaunchedEffect(openDrawer, drawerMovements.size) {
         vm.refreshLiveCash(openDrawer)
     }
 
@@ -226,8 +231,10 @@ fun FinanceHubScreen(
     var selectedTab by remember(initialTab) { mutableIntStateOf(initialTab.coerceIn(0, 3)) }
     var expenseFilter by remember { mutableStateOf("ALL") }
     var showAddExpense by remember { mutableStateOf(false) }
+    var editingExpense by remember { mutableStateOf<ExpenseEntity?>(null) }
     var showOpenDrawer by remember { mutableStateOf(false) }
     var showCloseDrawer by remember { mutableStateOf(false) }
+    var drawerMovementType by remember { mutableStateOf<String?>(null) }
 
     val pdfLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")) { uri ->
         val snap = analytics
@@ -302,10 +309,13 @@ fun FinanceHubScreen(
             when (selectedTab) {
                 0 -> AnalyticsTab(
                     period = period,
+                    selectedBranchId = selectedBranchId,
+                    currentBranchId = vm.branchId,
                     snapshot = analytics,
                     canSeeProfit = canSeeProfit,
                     currencySymbol = currencySymbol,
                     onSelectPeriod = vm::selectPeriod,
+                    onSelectBranchFilter = vm::selectBranchFilter,
                     onExportPdf = { pdfLauncher.launch("nexuspos_report_${period.shortLabel.lowercase()}.pdf") },
                     onExportCsv = { csvLauncher.launch("nexuspos_report_${period.shortLabel.lowercase()}.csv") },
                     modifier = Modifier.weight(1f)
@@ -548,6 +558,18 @@ fun FinanceHubScreen(
                                                             maxLines = 1,
                                                             overflow = TextOverflow.Ellipsis
                                                         )
+                                                        if (e.referenceNo.isNotBlank() || e.vendorName.isNotBlank()) {
+                                                            Text(
+                                                                text = listOfNotNull(
+                                                                    e.vendorName.takeIf { it.isNotBlank() },
+                                                                    e.referenceNo.takeIf { it.isNotBlank() }?.let { "Ref $it" }
+                                                                ).joinToString(" · "),
+                                                                style = MaterialTheme.typography.labelSmall,
+                                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                                maxLines = 1,
+                                                                overflow = TextOverflow.Ellipsis
+                                                            )
+                                                        }
                                                         if (e.note.isNotBlank()) {
                                                             Text(
                                                                 text = e.note,
@@ -565,6 +587,16 @@ fun FinanceHubScreen(
                                                         showSign = true,
                                                         style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)
                                                     )
+                                                    IconButton(
+                                                        onClick = { editingExpense = e },
+                                                        modifier = Modifier.testTag("edit_expense_${e.id}")
+                                                    ) {
+                                                        Icon(
+                                                            Icons.Rounded.Edit,
+                                                            contentDescription = "Edit expense",
+                                                            tint = MaterialTheme.colorScheme.primary
+                                                        )
+                                                    }
                                                     if (canDeleteExpense) {
                                                         IconButton(
                                                             onClick = {
@@ -672,15 +704,80 @@ fun FinanceHubScreen(
                                                     InsetRowDivider(startIndent = 0.dp, endIndent = 0.dp)
                                                     CashRow("Cash Expenses", lc.cashExpenses, currencySymbol, MoneyKind.EXPENSE, showSign = true)
                                                     InsetRowDivider(startIndent = 0.dp, endIndent = 0.dp)
+                                                    CashRow("Supplier Payments", lc.cashSupplierPayments, currencySymbol, MoneyKind.EXPENSE, showSign = true)
+                                                    if (lc.cashIn > 0.005 || lc.cashOut > 0.005) {
+                                                        InsetRowDivider(startIndent = 0.dp, endIndent = 0.dp)
+                                                        CashRow("Cash In (Manual)", lc.cashIn, currencySymbol, MoneyKind.INCOME, showSign = true)
+                                                        InsetRowDivider(startIndent = 0.dp, endIndent = 0.dp)
+                                                        CashRow("Cash Out (Manual)", lc.cashOut, currencySymbol, MoneyKind.EXPENSE, showSign = true)
+                                                    }
+                                                    InsetRowDivider(startIndent = 0.dp, endIndent = 0.dp)
                                                     CashRow("Expected in Drawer", lc.expectedCash, currencySymbol, MoneyKind.NEUTRAL, bold = true)
+                                                }
+                                            }
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                            ) {
+                                                OutlinedButton(
+                                                    onClick = { drawerMovementType = "CASH_IN" },
+                                                    shape = RoundedCornerShape(NexusRadius.md),
+                                                    modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("drawer_cash_in_button")
+                                                ) {
+                                                    Text("+ Cash In", fontWeight = FontWeight.SemiBold, maxLines = 1)
+                                                }
+                                                OutlinedButton(
+                                                    onClick = { drawerMovementType = "CASH_OUT" },
+                                                    shape = RoundedCornerShape(NexusRadius.md),
+                                                    modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("drawer_cash_out_button")
+                                                ) {
+                                                    Text("− Cash Out", fontWeight = FontWeight.SemiBold, maxLines = 1)
                                                 }
                                             }
                                             Button(
                                                 onClick = { showCloseDrawer = true },
                                                 shape = RoundedCornerShape(NexusRadius.md),
-                                                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                                                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("drawer_close_button")
                                             ) {
                                                 Text("Close & Reconcile Register", fontWeight = FontWeight.SemiBold)
+                                            }
+                                            if (drawerMovements.isNotEmpty()) {
+                                                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                                    Text(
+                                                        "Recent Drawer Drops / Float Adjustments",
+                                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                    )
+                                                    drawerMovements.take(5).forEach { m ->
+                                                        val isIn = m.movementType == "CASH_IN"
+                                                        Row(
+                                                            modifier = Modifier.fillMaxWidth(),
+                                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                                            verticalAlignment = Alignment.CenterVertically
+                                                        ) {
+                                                            Column(modifier = Modifier.weight(1f)) {
+                                                                Text(
+                                                                    m.reason + if (m.referenceNo.isNotBlank()) " · Ref ${m.referenceNo}" else "",
+                                                                    style = MaterialTheme.typography.bodySmall,
+                                                                    maxLines = 1,
+                                                                    overflow = TextOverflow.Ellipsis
+                                                                )
+                                                                Text(
+                                                                    "${if (isIn) "Cash In" else "Cash Out"} · ${m.employeeName} · ${NexusFormatters.formatTimeOnly(m.createdAtMs)}",
+                                                                    style = MaterialTheme.typography.labelSmall,
+                                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                                )
+                                                            }
+                                                            MoneyAmountText(
+                                                                amount = if (isIn) m.amount else -m.amount,
+                                                                currencySymbol = currencySymbol,
+                                                                kind = if (isIn) MoneyKind.INCOME else MoneyKind.EXPENSE,
+                                                                showSign = true,
+                                                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold)
+                                                            )
+                                                        }
+                                                    }
+                                                }
                                             }
                                         } else {
                                             Text(
@@ -792,18 +889,49 @@ fun FinanceHubScreen(
         }
     }
 
-    if (showAddExpense) {
+    if (showAddExpense || editingExpense != null) {
+        val target = editingExpense
         AddExpenseDialog(
             currencySymbol = currencySymbol,
-            onSave = { cat, title, amt, mode, vendor, note ->
-                vm.recordExpense(actor, cat, title, amt, mode, vendor, note) { res ->
+            existing = target,
+            onSave = { cat, title, amt, mode, vendor, refNo, note, incurredAtMs ->
+                if (target == null) {
+                    vm.recordExpense(actor, cat, title, amt, mode, vendor, note, refNo, incurredAtMs) { res ->
+                        res.onSuccess {
+                            showAddExpense = false
+                            onShowMessage("Recorded expense '$title'")
+                        }.onFailure { onShowMessage(it.message ?: "Failed") }
+                    }
+                } else {
+                    vm.updateExpense(actor, target.id, cat, title, amt, mode, vendor, note, refNo, incurredAtMs) { res ->
+                        res.onSuccess {
+                            editingExpense = null
+                            onShowMessage("Updated expense '$title'")
+                        }.onFailure { onShowMessage(it.message ?: "Failed") }
+                    }
+                }
+            },
+            onDismiss = {
+                showAddExpense = false
+                editingExpense = null
+            }
+        )
+    }
+
+    drawerMovementType?.let { type ->
+        val isIn = type == "CASH_IN"
+        DrawerMovementDialog(
+            isCashIn = isIn,
+            currencySymbol = currencySymbol,
+            onConfirm = { amt, reason, refNo ->
+                vm.recordDrawerMovement(actor, type, amt, reason, refNo) { res ->
                     res.onSuccess {
-                        showAddExpense = false
-                        onShowMessage("Recorded expense '$title'")
+                        drawerMovementType = null
+                        onShowMessage(if (isIn) "Recorded Cash In" else "Recorded Cash Out")
                     }.onFailure { onShowMessage(it.message ?: "Failed") }
                 }
             },
-            onDismiss = { showAddExpense = false }
+            onDismiss = { drawerMovementType = null }
         )
     }
 
@@ -829,6 +957,8 @@ fun FinanceHubScreen(
             title = "Close & Reconcile Register",
             label = "Actual Counted Cash ($currencySymbol)",
             subtitle = liveCash?.let { "Expected cash: ${fmtMoney(currencySymbol, it.expectedCash)}" },
+            expectedCash = liveCash?.expectedCash,
+            currencySymbol = currencySymbol,
             confirmLabel = "Close Register",
             onConfirm = { amt, notes ->
                 vm.closeDrawer(actor, amt, notes) { res ->
@@ -846,10 +976,13 @@ fun FinanceHubScreen(
 @Composable
 private fun AnalyticsTab(
     period: ReportPeriod,
+    selectedBranchId: String,
+    currentBranchId: String,
     snapshot: AnalyticsSnapshot?,
     canSeeProfit: Boolean,
     currencySymbol: String,
     onSelectPeriod: (ReportPeriod) -> Unit,
+    onSelectBranchFilter: (String) -> Unit,
     onExportPdf: () -> Unit,
     onExportCsv: () -> Unit,
     modifier: Modifier = Modifier
@@ -861,12 +994,26 @@ private fun AnalyticsTab(
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         item {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
-                ReportPeriod.entries.forEach { p ->
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
+                    ReportPeriod.entries.forEach { p ->
+                        CapsuleFilterChip(
+                            label = p.shortLabel,
+                            selected = period == p,
+                            onClick = { onSelectPeriod(p) }
+                        )
+                    }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
                     CapsuleFilterChip(
-                        label = p.shortLabel,
-                        selected = period == p,
-                        onClick = { onSelectPeriod(p) }
+                        label = "All Branches",
+                        selected = selectedBranchId.isBlank(),
+                        onClick = { onSelectBranchFilter("") }
+                    )
+                    CapsuleFilterChip(
+                        label = "This Branch",
+                        selected = selectedBranchId == currentBranchId,
+                        onClick = { onSelectBranchFilter(currentBranchId) }
                     )
                 }
             }
@@ -988,7 +1135,11 @@ private fun AnalyticsTab(
                                         color = Color(0xFFD1FAE5)
                                     )
                                     Text(
-                                        text = "Expenses ${fmtMoney(currencySymbol, snapshot.totalExpenses)}",
+                                        text = if (snapshot.writeOffLoss > 0.005) {
+                                            "Exp ${fmtMoney(currencySymbol, snapshot.totalExpenses)} · Loss ${fmtMoney(currencySymbol, snapshot.writeOffLoss)}"
+                                        } else {
+                                            "Expenses ${fmtMoney(currencySymbol, snapshot.totalExpenses)}"
+                                        },
                                         style = MaterialTheme.typography.labelSmall.merge(TabularNumberStyle),
                                         color = Color(0xFFFFE4E6)
                                     )
@@ -1089,6 +1240,36 @@ private fun AnalyticsTab(
                                 }
                             }
                             if (idx < snapshot.paymentSplits.lastIndex) {
+                                InsetRowDivider(startIndent = 14.dp, endIndent = 14.dp)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        if (snapshot.khataCollections.isNotEmpty()) {
+            item {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    InsetSectionHeader("Khata Credit Collections (${fmtMoney(currencySymbol, snapshot.totalKhataCollected)})")
+                    InsetSectionCard {
+                        snapshot.khataCollections.forEachIndexed { idx, kc ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 14.dp, vertical = 11.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(kc.method, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold))
+                                MoneyAmountText(
+                                    amount = kc.total,
+                                    currencySymbol = currencySymbol,
+                                    kind = MoneyKind.INCOME,
+                                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold)
+                                )
+                            }
+                            if (idx < snapshot.khataCollections.lastIndex) {
                                 InsetRowDivider(startIndent = 14.dp, endIndent = 14.dp)
                             }
                         }
@@ -1261,24 +1442,64 @@ private fun CashRow(
 @Composable
 private fun AddExpenseDialog(
     currencySymbol: String,
-    onSave: (cat: String, title: String, amount: Double, mode: String, vendor: String, note: String) -> Unit,
+    existing: ExpenseEntity? = null,
+    onSave: (
+        cat: String,
+        title: String,
+        amount: Double,
+        mode: String,
+        vendor: String,
+        refNo: String,
+        note: String,
+        incurredAtMs: Long
+    ) -> Unit,
     onDismiss: () -> Unit
 ) {
-    var category by remember { mutableStateOf("SUPPLIES") }
-    var title by remember { mutableStateOf("") }
-    var amountText by remember { mutableStateOf("") }
-    var mode by remember { mutableStateOf("CASH") }
-    var vendor by remember { mutableStateOf("") }
-    var note by remember { mutableStateOf("") }
-    var showExtras by remember { mutableStateOf(false) }
+    val context = LocalContext.current
+    var category by remember(existing) { mutableStateOf(existing?.category ?: "SUPPLIES") }
+    var title by remember(existing) { mutableStateOf(existing?.title.orEmpty()) }
+    var amountText by remember(existing) {
+        mutableStateOf(existing?.amount?.let { NexusFormatters.formatDecimal2(it) }.orEmpty())
+    }
+    var mode by remember(existing) { mutableStateOf(existing?.paymentMode ?: "CASH") }
+    var vendor by remember(existing) { mutableStateOf(existing?.vendorName.orEmpty()) }
+    var referenceNo by remember(existing) { mutableStateOf(existing?.referenceNo.orEmpty()) }
+    var note by remember(existing) { mutableStateOf(existing?.note.orEmpty()) }
+    var incurredAtMs by remember(existing) { mutableLongStateOf(existing?.incurredAtMs ?: System.currentTimeMillis()) }
+    var showExtras by remember(existing) {
+        mutableStateOf(
+            existing != null && (existing.vendorName.isNotBlank() || existing.referenceNo.isNotBlank() || existing.note.isNotBlank())
+        )
+    }
+
+    val parsedAmount = amountText.toDoubleOrNull()
+    val amountError = if (amountText.isNotBlank() && (parsedAmount == null || parsedAmount <= 0.0)) {
+        "Enter a positive amount greater than 0."
+    } else null
+
+    fun openDatePicker() {
+        val cal = java.util.Calendar.getInstance().apply { timeInMillis = incurredAtMs }
+        android.app.DatePickerDialog(
+            context,
+            { _, year, month, day ->
+                cal.set(java.util.Calendar.YEAR, year)
+                cal.set(java.util.Calendar.MONTH, month)
+                cal.set(java.util.Calendar.DAY_OF_MONTH, day)
+                incurredAtMs = cal.timeInMillis
+            },
+            cal.get(java.util.Calendar.YEAR),
+            cal.get(java.util.Calendar.MONTH),
+            cal.get(java.util.Calendar.DAY_OF_MONTH)
+        ).show()
+    }
 
     NexusFormDialog(
-        title = "Record Expense",
+        title = if (existing == null) "Record Expense" else "Edit Expense",
         subtitle = "Track operating cost in P&L reports",
         icon = expenseCategoryIcon(category),
-        confirmLabel = "Save Expense",
-        confirmEnabled = title.trim().length >= 2 && (amountText.toDoubleOrNull() ?: 0.0) > 0.0,
-        onConfirm = { onSave(category, title, amountText.toDoubleOrNull() ?: 0.0, mode, vendor, note) },
+        confirmLabel = if (existing == null) "Save Expense" else "Update Expense",
+        confirmEnabled = title.trim().length >= 2 && (parsedAmount ?: 0.0) > 0.0,
+        onConfirm = { onSave(category, title, parsedAmount ?: 0.0, mode, vendor, referenceNo, note, incurredAtMs) },
         onDismiss = onDismiss
     ) {
         Text("Category", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -1305,9 +1526,13 @@ private fun AddExpenseDialog(
             label = "Amount * ($currencySymbol)",
             infoText = "Total expense amount paid out. Deducted from net profit.",
             infoExample = "1850.00",
+            isError = amountError != null,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
             modifier = Modifier.fillMaxWidth()
         )
+        if (amountError != null) {
+            Text(amountError, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error)
+        }
         Text("Payment Mode", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
             listOf("CASH", "UPI", "CARD", "BANK").forEach { m ->
@@ -1318,10 +1543,32 @@ private fun AddExpenseDialog(
                 )
             }
         }
+        Surface(
+            onClick = ::openDatePicker,
+            shape = RoundedCornerShape(NexusRadius.md),
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("Incurred Date", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Icon(Icons.Rounded.CalendarToday, contentDescription = "Pick expense date", modifier = Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary)
+                    Text(
+                        NexusFormatters.formatDateFull(incurredAtMs),
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                }
+            }
+        }
         CollapsibleFormSection(
             icon = Icons.Rounded.Category,
-            title = "Vendor & Note",
-            summary = listOf(vendor, note).filter { it.isNotBlank() }.joinToString(" · ").ifBlank { "Optional payee or bill reference" },
+            title = "Vendor, Bill Ref & Note",
+            summary = listOf(vendor, referenceNo, note).filter { it.isNotBlank() }.joinToString(" · ").ifBlank { "Optional payee or bill reference" },
             expanded = showExtras,
             onToggle = { showExtras = !showExtras }
         ) {
@@ -1334,14 +1581,76 @@ private fun AddExpenseDialog(
                 modifier = Modifier.fillMaxWidth()
             )
             NexusTextField(
+                value = referenceNo,
+                onValueChange = { referenceNo = it.uppercase() },
+                label = "Reference / Bill #",
+                infoText = "Invoice, receipt, or UTR reference number for bookkeeping.",
+                infoExample = "INV-OCT-2026",
+                modifier = Modifier.fillMaxWidth()
+            )
+            NexusTextField(
                 value = note,
                 onValueChange = { note = it },
-                label = "Note / Bill Ref",
-                infoText = "Optional bill number or payment reference for bookkeeping.",
-                infoExample = "Bill #OCT-2026",
+                label = "Note",
+                infoText = "Optional memo for this operating expense.",
+                infoExample = "Paid for main shop floor",
                 modifier = Modifier.fillMaxWidth()
             )
         }
+    }
+}
+
+@Composable
+private fun DrawerMovementDialog(
+    isCashIn: Boolean,
+    currencySymbol: String,
+    onConfirm: (amount: Double, reason: String, refNo: String) -> Unit,
+    onDismiss: () -> Unit
+) {
+    var amtText by remember { mutableStateOf("") }
+    var reason by remember { mutableStateOf("") }
+    var refNo by remember { mutableStateOf("") }
+    val amt = amtText.toDoubleOrNull()
+    val amtErr = if (amtText.isNotBlank() && (amt == null || amt <= 0.0)) "Enter a positive amount." else null
+
+    NexusFormDialog(
+        title = if (isCashIn) "Cash In (Add to Drawer)" else "Cash Out (Remove from Drawer)",
+        subtitle = if (isCashIn) "Extra float, change top-up, or deposit" else "Safe drop, owner draw, or petty cash",
+        icon = Icons.Rounded.PointOfSale,
+        confirmLabel = if (isCashIn) "Record Cash In" else "Record Cash Out",
+        confirmEnabled = (amt ?: 0.0) > 0.0 && reason.trim().length >= 2,
+        onConfirm = { onConfirm(amt ?: 0.0, reason, refNo) },
+        onDismiss = onDismiss
+    ) {
+        NexusTextField(
+            value = amtText,
+            onValueChange = { amtText = it },
+            label = "Amount * ($currencySymbol)",
+            infoText = "Cash physically added to or taken out of this register session.",
+            infoExample = "1000.00",
+            isError = amtErr != null,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+            modifier = Modifier.fillMaxWidth()
+        )
+        if (amtErr != null) {
+            Text(amtErr, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error)
+        }
+        NexusTextField(
+            value = reason,
+            onValueChange = { reason = it },
+            label = "Reason *",
+            infoText = "Required description saved in the cash drawer audit log.",
+            infoExample = if (isCashIn) "Added small change notes" else "Evening safe drop",
+            modifier = Modifier.fillMaxWidth()
+        )
+        NexusTextField(
+            value = refNo,
+            onValueChange = { refNo = it.uppercase() },
+            label = "Slip / Ref # (optional)",
+            infoText = "Optional drop bag or voucher number.",
+            infoExample = "DROP-104",
+            modifier = Modifier.fillMaxWidth()
+        )
     }
 }
 
@@ -1350,19 +1659,25 @@ private fun SingleAmountDialog(
     title: String,
     label: String,
     subtitle: String? = null,
+    expectedCash: Double? = null,
+    currencySymbol: String = "₹",
     confirmLabel: String,
     onConfirm: (Double, String) -> Unit,
     onDismiss: () -> Unit
 ) {
+    val semantics = LocalNexusSemanticColors.current
     var amtText by remember { mutableStateOf("") }
     var notes by remember { mutableStateOf("") }
+    val parsedAmt = amtText.toDoubleOrNull()
+    val amtErr = if (amtText.isNotBlank() && (parsedAmt == null || parsedAmt < 0.0)) "Enter a valid non-negative amount." else null
+
     NexusFormDialog(
         title = title,
         subtitle = subtitle,
         icon = Icons.Rounded.PointOfSale,
         confirmLabel = confirmLabel,
-        confirmEnabled = (amtText.toDoubleOrNull() ?: -1.0) >= 0.0,
-        onConfirm = { onConfirm(amtText.toDoubleOrNull() ?: 0.0, notes) },
+        confirmEnabled = (parsedAmt ?: -1.0) >= 0.0,
+        onConfirm = { onConfirm(parsedAmt ?: 0.0, notes) },
         onDismiss = onDismiss
     ) {
         NexusTextField(
@@ -1371,9 +1686,39 @@ private fun SingleAmountDialog(
             label = label,
             infoText = "Cash amount counted or moved for the drawer shift log.",
             infoExample = "5000.00",
+            isError = amtErr != null,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
             modifier = Modifier.fillMaxWidth()
         )
+        if (amtErr != null) {
+            Text(amtErr, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error)
+        }
+        if (expectedCash != null && parsedAmt != null && parsedAmt >= 0.0) {
+            val variance = com.example.core.data.round2(parsedAmt - expectedCash)
+            val (badgeBg, badgeFg, statusText) = when {
+                variance < -0.01 -> Triple(semantics.expenseContainer, semantics.expense, "SHORT by ${fmtMoney(currencySymbol, abs(variance))}")
+                variance > 0.01 -> Triple(semantics.warningContainer, semantics.warning, "OVER by ${fmtMoney(currencySymbol, variance)}")
+                else -> Triple(semantics.incomeContainer, semantics.income, "BALANCED (0.00 variance)")
+            }
+            Surface(
+                shape = RoundedCornerShape(NexusRadius.md),
+                color = badgeBg,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 9.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("Live Variance", style = MaterialTheme.typography.labelMedium, color = badgeFg)
+                    Text(
+                        statusText,
+                        style = MaterialTheme.typography.labelLarge.merge(TabularNumberStyle).copy(fontWeight = FontWeight.Bold),
+                        color = badgeFg
+                    )
+                }
+            }
+        }
         NexusTextField(
             value = notes,
             onValueChange = { notes = it },

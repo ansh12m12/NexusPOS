@@ -31,12 +31,16 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AddCard
+import androidx.compose.material.icons.rounded.Archive
 import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.ArrowUpward
+import androidx.compose.material.icons.rounded.AssignmentReturn
 import androidx.compose.material.icons.rounded.Chat
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Inventory
 import androidx.compose.material.icons.rounded.Payments
 import androidx.compose.material.icons.rounded.ReceiptLong
+import androidx.compose.material.icons.rounded.RestoreFromTrash
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -71,7 +75,11 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.core.data.PurchaseReturnLineInput
+import com.example.core.data.SupplierAgeingSummary
 import com.example.core.data.SupplierInput
+import com.example.core.database.ProductEntity
+import com.example.core.database.ProductVariantEntity
 import com.example.core.database.PurchaseOrderEntity
 import com.example.core.database.PurchaseOrderItemEntity
 import com.example.core.database.SupplierEntity
@@ -128,12 +136,30 @@ fun SuppliersSection(
         attachmentLabel: String
     ) -> Unit = { _, _, _, _, _, _, _, _, _ -> },
     onLoadPoByRef: suspend (String) -> Pair<PurchaseOrderEntity, List<PurchaseOrderItemEntity>>? = { null },
-    onSendRestock: (String?) -> Unit = {}
+    onSendRestock: (String?) -> Unit = {},
+    archivedSuppliers: List<SupplierEntity> = emptyList(),
+    ageingMap: Map<String, SupplierAgeingSummary> = emptyMap(),
+    products: List<ProductEntity> = emptyList(),
+    variantsByProductId: Map<String, List<ProductVariantEntity>> = emptyMap(),
+    onArchiveSupplier: (SupplierEntity) -> Unit = {},
+    onRestoreSupplier: (String) -> Unit = {},
+    onReverseLedgerEntry: (entryId: String, reason: String) -> Unit = { _, _ -> },
+    onRecordPurchaseReturn: (
+        supplier: SupplierEntity,
+        lines: List<PurchaseReturnLineInput>,
+        reason: String,
+        poNumber: String,
+        refNo: String
+    ) -> Unit = { _, _, _, _, _ -> }
 ) {
     val semantics = LocalNexusSemanticColors.current
     val scope = rememberCoroutineScope()
 
     var showAdd by remember { mutableStateOf(false) }
+    var editingSupplier by remember { mutableStateOf<SupplierEntity?>(null) }
+    var archiveConfirmTarget by remember { mutableStateOf<SupplierEntity?>(null) }
+    var returnTarget by remember { mutableStateOf<SupplierEntity?>(null) }
+    var showArchived by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
     var filterMode by remember { mutableStateOf("ALL") }
     var ledgerSupplier by remember { mutableStateOf<SupplierEntity?>(null) }
@@ -377,6 +403,7 @@ fun SuppliersSection(
                                                 overflow = TextOverflow.Ellipsis,
                                                 modifier = Modifier.weight(1f, fill = false)
                                             )
+                                            val supAgeing = ageingMap[sup.id]
                                             Surface(shape = RoundedCornerShape(NexusRadius.pill), color = semantics.tonalSurface) {
                                                 Text(
                                                     text = "${sup.creditTermsDays}d",
@@ -384,6 +411,16 @@ fun SuppliersSection(
                                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                                     modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
                                                 )
+                                            }
+                                            if (supAgeing != null && supAgeing.overdueAmount > 0.01) {
+                                                Surface(shape = RoundedCornerShape(NexusRadius.pill), color = semantics.expenseContainer) {
+                                                    Text(
+                                                        text = "Overdue ${fmtLedgerMoney(currencySymbol, supAgeing.overdueAmount)}",
+                                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                                        color = semantics.expense,
+                                                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                                                    )
+                                                }
                                             }
                                         }
                                         Text(
@@ -449,6 +486,31 @@ fun SuppliersSection(
                                             fg = semantics.income,
                                             onClick = { manualEntryTarget = sup to false }
                                         )
+                                        if (products.isNotEmpty()) {
+                                            SupplierPillAction(
+                                                label = "Return",
+                                                icon = Icons.Rounded.AssignmentReturn,
+                                                bg = semantics.warningContainer,
+                                                fg = semantics.warning,
+                                                onClick = { returnTarget = sup }
+                                            )
+                                        }
+                                        SupplierPillAction(
+                                            label = "Edit",
+                                            icon = Icons.Rounded.Edit,
+                                            bg = semantics.tonalSurface,
+                                            fg = MaterialTheme.colorScheme.onSurface,
+                                            onClick = { editingSupplier = sup }
+                                        )
+                                        if (kotlin.math.abs(due) < 0.01) {
+                                            SupplierPillAction(
+                                                label = "Archive",
+                                                icon = Icons.Rounded.Archive,
+                                                bg = semantics.tonalSurface,
+                                                fg = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                onClick = { archiveConfirmTarget = sup }
+                                            )
+                                        }
                                     }
                                     SupplierPillAction(
                                         label = "Restock",
@@ -467,16 +529,82 @@ fun SuppliersSection(
                 }
             }
         }
+        if (archivedSuppliers.isNotEmpty()) {
+            CollapsibleFormSection(
+                icon = Icons.Rounded.Archive,
+                title = "Archived Suppliers (${archivedSuppliers.size})",
+                summary = "Restore previously archived vendors",
+                expanded = showArchived,
+                onToggle = { showArchived = !showArchived }
+            ) {
+                archivedSuppliers.forEach { sup ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(sup.name, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+                            if (sup.phone.isNotBlank()) {
+                                Text(sup.phone, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
+                        if (canEdit) {
+                            TextButton(onClick = { onRestoreSupplier(sup.id) }) {
+                                Icon(Icons.Rounded.RestoreFromTrash, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text("Restore")
+                            }
+                        }
+                    }
+                }
+            }
+        }
         Spacer(Modifier.height(84.dp))
     }
 
-    if (showAdd) {
+    if (showAdd || editingSupplier != null) {
+        val target = editingSupplier
         AddSupplierDialog(
-            onDismiss = { showAdd = false },
+            existing = target,
+            onDismiss = {
+                showAdd = false
+                editingSupplier = null
+            },
             onSave = {
                 showAdd = false
+                editingSupplier = null
                 onSaveSupplier(it)
             }
+        )
+    }
+
+    archiveConfirmTarget?.let { sup ->
+        AlertDialog(
+            onDismissRequest = { archiveConfirmTarget = null },
+            title = { Text("Archive Supplier?") },
+            text = { Text("Archive '${sup.name}'? Their past PO and ledger history stay preserved, and you can restore them anytime.") },
+            confirmButton = {
+                Button(onClick = {
+                    archiveConfirmTarget = null
+                    onArchiveSupplier(sup)
+                }) { Text("Archive") }
+            },
+            dismissButton = { TextButton(onClick = { archiveConfirmTarget = null }) { Text("Cancel") } }
+        )
+    }
+
+    returnTarget?.let { sup ->
+        PurchaseReturnDialog(
+            supplier = sup,
+            products = products,
+            variantsByProductId = variantsByProductId,
+            currencySymbol = currencySymbol,
+            onConfirm = { lines, reason, poNum, refNo ->
+                returnTarget = null
+                onRecordPurchaseReturn(sup, lines, reason, poNum, refNo)
+            },
+            onDismiss = { returnTarget = null }
         )
     }
 
@@ -488,6 +616,7 @@ fun SuppliersSection(
             ledgerFlow = observeLedger(sup.id),
             onAddDebitClick = { manualEntryTarget = sup to true },
             onAddCreditClick = { manualEntryTarget = sup to false },
+            onReverseEntry = onReverseLedgerEntry,
             onOpenPoBill = { refId ->
                 scope.launch {
                     val po = onLoadPoByRef(refId)
@@ -528,32 +657,48 @@ fun SuppliersSection(
 }
 
 @Composable
-private fun AddSupplierDialog(onDismiss: () -> Unit, onSave: (SupplierInput) -> Unit) {
-    var name by remember { mutableStateOf("") }
-    var phone by remember { mutableStateOf("") }
-    var contact by remember { mutableStateOf("") }
-    var gstin by remember { mutableStateOf("") }
-    var terms by remember { mutableStateOf("15") }
-    var opening by remember { mutableStateOf("0") }
-    var showMore by remember { mutableStateOf(false) }
+private fun AddSupplierDialog(
+    existing: SupplierEntity? = null,
+    onDismiss: () -> Unit,
+    onSave: (SupplierInput) -> Unit
+) {
+    var name by remember(existing) { mutableStateOf(existing?.name.orEmpty()) }
+    var phone by remember(existing) { mutableStateOf(existing?.phone.orEmpty()) }
+    var contact by remember(existing) { mutableStateOf(existing?.contactPerson.orEmpty()) }
+    var email by remember(existing) { mutableStateOf(existing?.email.orEmpty()) }
+    var address by remember(existing) { mutableStateOf(existing?.address.orEmpty()) }
+    var category by remember(existing) { mutableStateOf(existing?.category?.ifBlank { "General" } ?: "General") }
+    var gstin by remember(existing) { mutableStateOf(existing?.gstin.orEmpty()) }
+    var terms by remember(existing) { mutableStateOf(existing?.creditTermsDays?.toString() ?: "15") }
+    var opening by remember(existing) { mutableStateOf("0") }
+    var showMore by remember(existing) { mutableStateOf(existing != null) }
     var error by remember { mutableStateOf<String?>(null) }
 
     NexusFormDialog(
-        title = "Add Supplier",
-        subtitle = "Only name is needed to get started",
+        title = if (existing == null) "Add Supplier" else "Edit Supplier",
+        subtitle = if (existing == null) "Only name is needed to get started" else "Update vendor contact and credit terms",
         icon = Icons.Rounded.Inventory,
-        confirmLabel = "Save Supplier",
+        confirmLabel = if (existing == null) "Save Supplier" else "Update Supplier",
         errorMessage = error,
         onConfirm = {
-            if (name.trim().length < 2) {
-                error = "Enter supplier name (at least 2 characters)."
-            } else {
-                onSave(
+            val parsedTerms = terms.trim().ifBlank { "0" }.toIntOrNull()
+            val parsedOpening = opening.trim().ifBlank { "0" }.toDoubleOrNull()
+            when {
+                name.trim().length < 2 -> error = "Enter supplier name (at least 2 characters)."
+                parsedTerms == null || parsedTerms !in 0..365 -> error = "Credit days must be a number between 0 and 365."
+                existing == null && (parsedOpening == null || parsedOpening < 0.0) -> error = "Opening due must be a valid non-negative number."
+                else -> onSave(
                     SupplierInput(
-                        name = name, contactPerson = contact, phone = phone, email = "",
-                        address = "", gstin = gstin, category = "General",
-                        creditTermsDays = terms.toIntOrNull() ?: 0,
-                        openingBalance = opening.toDoubleOrNull() ?: 0.0
+                        existingId = existing?.id,
+                        name = name,
+                        contactPerson = contact,
+                        phone = phone,
+                        email = email,
+                        address = address,
+                        gstin = gstin,
+                        category = category.trim().ifBlank { "General" },
+                        creditTermsDays = parsedTerms,
+                        openingBalance = if (existing == null) (parsedOpening ?: 0.0) else 0.0
                     )
                 )
             }
@@ -576,12 +721,12 @@ private fun AddSupplierDialog(onDismiss: () -> Unit, onSave: (SupplierInput) -> 
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
             modifier = Modifier.fillMaxWidth()
         )
-        val extraCount = listOf(contact, gstin).count { it.isNotBlank() } +
-            (if ((opening.toDoubleOrNull() ?: 0.0) > 0.0) 1 else 0)
+        val extraCount = listOf(contact, email, address, gstin).count { it.isNotBlank() } +
+            (if (existing == null && (opening.toDoubleOrNull() ?: 0.0) > 0.0) 1 else 0)
         CollapsibleFormSection(
             icon = Icons.Rounded.ReceiptLong,
             title = "More Details (Optional)",
-            summary = if (extraCount > 0) "$extraCount filled · ${terms.ifBlank { "15" }}d terms" else "Contact, GSTIN, credit days & opening due",
+            summary = if (extraCount > 0) "$extraCount filled · ${terms.ifBlank { "15" }}d terms" else "Contact, email, address, GSTIN, category & terms",
             expanded = showMore,
             onToggle = { showMore = !showMore }
         ) {
@@ -590,6 +735,30 @@ private fun AddSupplierDialog(onDismiss: () -> Unit, onSave: (SupplierInput) -> 
                 label = "Contact Person",
                 infoText = "Account rep or sales manager name for quick follow-ups.",
                 infoExample = "Suresh Kumar",
+                modifier = Modifier.fillMaxWidth()
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                NexusTextField(
+                    category, { category = it },
+                    label = "Category",
+                    infoText = "Vendor category such as Grocery, Dairy, or Electronics.",
+                    infoExample = "Wholesale",
+                    modifier = Modifier.weight(1f)
+                )
+                NexusTextField(
+                    email, { email = it },
+                    label = "Email",
+                    infoText = "Optional vendor email for POs and statements.",
+                    infoExample = "orders@vendor.com",
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
+                    modifier = Modifier.weight(1f)
+                )
+            }
+            NexusTextField(
+                address, { address = it },
+                label = "Address",
+                infoText = "Optional warehouse or office address.",
+                infoExample = "Plot 14, MIDC Industrial Area",
                 modifier = Modifier.fillMaxWidth()
             )
             NexusTextField(
@@ -601,23 +770,171 @@ private fun AddSupplierDialog(onDismiss: () -> Unit, onSave: (SupplierInput) -> 
             )
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
                 NexusTextField(
-                    terms, { if (it.all(Char::isDigit)) terms = it.take(3) },
+                    terms, { terms = it.take(3); error = null },
                     label = "Credit Days",
-                    infoText = "Standard days allowed before payment is due.",
+                    infoText = "Standard days allowed before payment is due (0–365).",
                     infoExample = "15",
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     modifier = Modifier.weight(1f)
                 )
-                NexusTextField(
-                    opening, { opening = it },
-                    label = "Opening Due",
-                    infoText = "Existing unpaid balance carried over.",
-                    infoExample = "5000.00",
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                    modifier = Modifier.weight(1f)
+                if (existing == null) {
+                    NexusTextField(
+                        opening, { opening = it; error = null },
+                        label = "Opening Due",
+                        infoText = "Existing unpaid balance carried over.",
+                        infoExample = "5000.00",
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
+            if (existing != null) {
+                Text(
+                    "Opening payable balance is locked after creation. Use the supplier ledger to post adjustments.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
         }
+    }
+}
+
+@Composable
+private fun PurchaseReturnDialog(
+    supplier: SupplierEntity,
+    products: List<ProductEntity>,
+    variantsByProductId: Map<String, List<ProductVariantEntity>>,
+    currencySymbol: String,
+    onConfirm: (lines: List<PurchaseReturnLineInput>, reason: String, poNumber: String, refNo: String) -> Unit,
+    onDismiss: () -> Unit
+) {
+    var selectedProduct by remember(products) { mutableStateOf(products.firstOrNull()) }
+    val variants = selectedProduct?.let { variantsByProductId[it.id].orEmpty() }.orEmpty()
+    var selectedVariant by remember(selectedProduct?.id, variants) { mutableStateOf(variants.firstOrNull()) }
+    var qtyText by remember { mutableStateOf("1") }
+    var costText by remember(selectedProduct?.id, selectedVariant?.id) {
+        val c = selectedVariant?.purchasePrice ?: selectedProduct?.purchasePrice ?: 0.0
+        mutableStateOf(com.example.core.util.NexusFormatters.formatDecimal2(c))
+    }
+    var poNumber by remember { mutableStateOf("") }
+    var refNo by remember { mutableStateOf("") }
+    var reason by remember { mutableStateOf("") }
+
+    val availableStock = selectedVariant?.stockQty ?: selectedProduct?.stockQty ?: 0.0
+    val qty = qtyText.toDoubleOrNull()
+    val cost = costText.toDoubleOrNull()
+    val qtyError = when {
+        qtyText.isBlank() -> null
+        qty == null || qty <= 0.0 -> "Enter a positive quantity."
+        qty > availableStock + 0.0001 -> "Exceeds available stock (${com.example.core.util.NexusFormatters.formatQty(availableStock)})."
+        else -> null
+    }
+    val totalValue = if (qty != null && qty > 0.0 && cost != null && cost >= 0.0) qty * cost else 0.0
+
+    NexusFormDialog(
+        title = "Purchase Return / Debit Note",
+        subtitle = supplier.name,
+        icon = Icons.Rounded.AssignmentReturn,
+        confirmLabel = "Post Return",
+        confirmEnabled = selectedProduct != null && qtyError == null && (qty ?: 0.0) > 0.0 && (cost ?: -1.0) >= 0.0 && reason.trim().length >= 2,
+        onConfirm = {
+            val prod = selectedProduct ?: return@NexusFormDialog
+            onConfirm(
+                listOf(
+                    PurchaseReturnLineInput(
+                        productId = prod.id,
+                        variantId = selectedVariant?.id.orEmpty(),
+                        qty = qty ?: 0.0,
+                        unitCost = cost ?: 0.0,
+                        batchNumber = prod.batchNumber
+                    )
+                ),
+                reason,
+                poNumber,
+                refNo
+            )
+        },
+        onDismiss = onDismiss
+    ) {
+        Text("Product", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
+            products.take(25).forEach { p ->
+                CapsuleFilterChip(
+                    label = p.name,
+                    selected = selectedProduct?.id == p.id,
+                    onClick = { selectedProduct = p }
+                )
+            }
+        }
+        if (variants.isNotEmpty()) {
+            Text("Variant", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
+                variants.forEach { v ->
+                    CapsuleFilterChip(
+                        label = "${v.variantName} (${com.example.core.util.NexusFormatters.formatQty(v.stockQty)})",
+                        selected = selectedVariant?.id == v.id,
+                        onClick = { selectedVariant = v }
+                    )
+                }
+            }
+        }
+        Text(
+            "Available stock: ${com.example.core.util.NexusFormatters.formatQty(availableStock)}",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+            NexusTextField(
+                qtyText, { qtyText = it },
+                label = "Return Qty *",
+                infoText = "Quantity returned back to supplier.",
+                infoExample = "2",
+                isError = qtyError != null,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                modifier = Modifier.weight(1f)
+            )
+            NexusTextField(
+                costText, { costText = it },
+                label = "Unit Cost ($currencySymbol)",
+                infoText = "Debit note credit per returned unit.",
+                infoExample = "120.00",
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                modifier = Modifier.weight(1f)
+            )
+        }
+        if (qtyError != null) {
+            Text(qtyError, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error)
+        }
+        if (totalValue > 0.0) {
+            Text(
+                "Debit note credit: ${fmtLedgerMoney(currencySymbol, totalValue)}",
+                style = MaterialTheme.typography.labelLarge.merge(TabularNumberStyle),
+                color = MaterialTheme.colorScheme.primary
+            )
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+            NexusTextField(
+                poNumber, { poNumber = it.uppercase() },
+                label = "PO # (optional)",
+                infoText = "Original purchase order reference if known.",
+                infoExample = "PO-BR01-0001",
+                modifier = Modifier.weight(1f)
+            )
+            NexusTextField(
+                refNo, { refNo = it.uppercase() },
+                label = "Debit Note #",
+                infoText = "Optional debit note reference number.",
+                infoExample = "DN-204",
+                modifier = Modifier.weight(1f)
+            )
+        }
+        NexusTextField(
+            reason, { reason = it },
+            label = "Reason *",
+            infoText = "Required audit reason for returning goods.",
+            infoExample = "Damaged batch received",
+            modifier = Modifier.fillMaxWidth()
+        )
     }
 }
 
@@ -692,6 +1009,7 @@ fun SupplierLedgerDialog(
     ledgerFlow: Flow<List<SupplierLedgerEntity>>,
     onAddDebitClick: () -> Unit = {},
     onAddCreditClick: () -> Unit = {},
+    onReverseEntry: (entryId: String, reason: String) -> Unit = { _, _ -> },
     onOpenPoBill: (String) -> Unit = {},
     onDismiss: () -> Unit
 ) {
@@ -707,6 +1025,9 @@ fun SupplierLedgerDialog(
         }
     }
     val payableBalance = entriesWithBalance.lastOrNull()?.second ?: 0.0
+    val reversedEntryIds = remember(rawEntries) {
+        rawEntries.filter { it.entryType == "REVERSAL" && it.refId.isNotBlank() }.map { it.refId }.toSet()
+    }
 
     val listItems: List<LedgerTimelineItem<SupplierLedgerEntity>> = remember(entriesWithBalance, currencySymbol) {
         val grouped = linkedMapOf<String, MutableList<Pair<SupplierLedgerEntity, Double>>>()
@@ -742,6 +1063,8 @@ fun SupplierLedgerDialog(
     }
 
     var viewingPhoto by remember { mutableStateOf<Pair<String, String>?>(null) }
+    var reversingEntry by remember { mutableStateOf<SupplierLedgerEntity?>(null) }
+    var reversalReason by remember { mutableStateOf("") }
 
     Dialog(
         onDismissRequest = onDismiss,
@@ -905,6 +1228,12 @@ fun SupplierLedgerDialog(
                                         onOpenAttachmentPhoto = if (entry.attachmentPath.isNotBlank()) {
                                             { viewingPhoto = entry.attachmentPath to entry.attachmentLabel }
                                         } else null,
+                                        onReverseClick = if (canEdit && entry.entryType != "REVERSAL" && entry.id !in reversedEntryIds) {
+                                            {
+                                                reversalReason = ""
+                                                reversingEntry = entry
+                                            }
+                                        } else null,
                                         testTag = "supplier_ledger_bubble_${entry.entryType.lowercase()}"
                                     )
                                 }
@@ -972,6 +1301,44 @@ fun SupplierLedgerDialog(
             path = path,
             label = label,
             onDismiss = { viewingPhoto = null }
+        )
+    }
+
+    reversingEntry?.let { entry ->
+        AlertDialog(
+            onDismissRequest = { reversingEntry = null },
+            title = { Text("Reverse ${entry.entryType.replace("_", " ")}?") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        "An offsetting REVERSAL entry will be appended to keep the supplier ledger immutable.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    NexusTextField(
+                        value = reversalReason,
+                        onValueChange = { reversalReason = it },
+                        label = "Reason *",
+                        infoText = "Required audit reason for reversing this supplier ledger entry.",
+                        infoExample = "Duplicate payment posted",
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    enabled = reversalReason.trim().length >= 3,
+                    onClick = {
+                        val target = entry
+                        val r = reversalReason.trim()
+                        reversingEntry = null
+                        onReverseEntry(target.id, r)
+                    }
+                ) { Text("Reverse Entry") }
+            },
+            dismissButton = {
+                TextButton(onClick = { reversingEntry = null }) { Text("Cancel") }
+            }
         )
     }
 }

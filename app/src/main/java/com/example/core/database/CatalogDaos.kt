@@ -53,6 +53,12 @@ interface ProductDao {
     @Query("SELECT * FROM products WHERE org_id = :orgId ORDER BY updated_at_ms ASC")
     suspend fun getAllForSync(orgId: String): List<ProductEntity>
 
+    @Query("SELECT * FROM products WHERE org_id = :orgId AND updated_at_ms >= :sinceMs ORDER BY updated_at_ms ASC")
+    suspend fun getChangedSince(orgId: String, sinceMs: Long): List<ProductEntity>
+
+    @Query("SELECT COUNT(*) FROM products WHERE org_id = :orgId")
+    suspend fun countByOrg(orgId: String): Int
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertFromSync(product: ProductEntity)
 
@@ -96,6 +102,25 @@ interface ProductDao {
 
     @Query("UPDATE products SET stock_qty = :newQty, has_variants = :hasVariants, variant_summary = :variantSummary, updated_at_ms = :updatedAtMs WHERE id = :productId")
     suspend fun updateVariantSync(productId: String, newQty: Double, hasVariants: Boolean, variantSummary: String, updatedAtMs: Long)
+
+    @Query("UPDATE products SET stock_qty = :newQty, purchase_price = :purchasePrice, batch_number = :batchNumber, expiry_date_ms = :expiryDateMs, updated_at_ms = :updatedAtMs WHERE id = :productId")
+    suspend fun updateStockCostBatchExpiry(
+        productId: String,
+        newQty: Double,
+        purchasePrice: Double,
+        batchNumber: String,
+        expiryDateMs: Long,
+        updatedAtMs: Long
+    )
+
+    @Query("UPDATE products SET purchase_price = :purchasePrice, batch_number = :batchNumber, expiry_date_ms = :expiryDateMs, updated_at_ms = :updatedAtMs WHERE id = :productId")
+    suspend fun updateCostBatchExpiry(
+        productId: String,
+        purchasePrice: Double,
+        batchNumber: String,
+        expiryDateMs: Long,
+        updatedAtMs: Long
+    )
 }
 
 @Dao
@@ -130,6 +155,9 @@ interface ProductVariantDao {
     @Query("UPDATE product_variants SET stock_qty = :newQty, updated_at_ms = :updatedAtMs WHERE id = :variantId")
     suspend fun updateStockQty(variantId: String, newQty: Double, updatedAtMs: Long)
 
+    @Query("UPDATE product_variants SET stock_qty = :newQty, purchase_price = :purchasePrice, updated_at_ms = :updatedAtMs WHERE id = :variantId")
+    suspend fun updateStockAndCost(variantId: String, newQty: Double, purchasePrice: Double, updatedAtMs: Long)
+
     @Query("UPDATE product_variants SET active = 0, updated_at_ms = :updatedAtMs WHERE id = :variantId")
     suspend fun deactivate(variantId: String, updatedAtMs: Long)
 
@@ -154,6 +182,18 @@ interface StockMovementDao {
     @Query("SELECT * FROM stock_movements WHERE org_id = :orgId ORDER BY created_at_ms ASC")
     suspend fun getAllForSync(orgId: String): List<StockMovementEntity>
 
+    @Query("SELECT * FROM stock_movements WHERE org_id = :orgId AND created_at_ms >= :sinceMs ORDER BY created_at_ms ASC")
+    suspend fun getChangedSince(orgId: String, sinceMs: Long): List<StockMovementEntity>
+
+    @Query("SELECT COUNT(*) FROM stock_movements WHERE org_id = :orgId")
+    suspend fun countByOrg(orgId: String): Int
+
+    @Query("SELECT * FROM stock_movements WHERE org_id = :orgId AND ref_id = :refId ORDER BY created_at_ms ASC")
+    suspend fun getByRefId(orgId: String, refId: String): List<StockMovementEntity>
+
+    @Query("SELECT * FROM stock_movements WHERE org_id = :orgId AND product_id = :productId ORDER BY created_at_ms DESC LIMIT :limit")
+    suspend fun getRecentForProduct(orgId: String, productId: String, limit: Int): List<StockMovementEntity>
+
     @Query("SELECT * FROM stock_movements WHERE id = :id LIMIT 1")
     suspend fun getById(id: String): StockMovementEntity?
 
@@ -175,11 +215,23 @@ interface SupplierDao {
     @Query("SELECT * FROM suppliers WHERE org_id = :orgId AND status = 'ACTIVE' ORDER BY name ASC")
     suspend fun getAllActive(orgId: String): List<SupplierEntity>
 
+    @Query("SELECT * FROM suppliers WHERE org_id = :orgId ORDER BY name ASC")
+    suspend fun getAllByOrg(orgId: String): List<SupplierEntity>
+
+    @Query("SELECT * FROM suppliers WHERE org_id = :orgId ORDER BY status ASC, name ASC")
+    fun observeAllByOrg(orgId: String): Flow<List<SupplierEntity>>
+
     @Query("SELECT * FROM suppliers WHERE id = :supplierId LIMIT 1")
     suspend fun getById(supplierId: String): SupplierEntity?
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(supplier: SupplierEntity)
+
+    @Query("UPDATE suppliers SET status = 'ARCHIVED', updated_at_ms = :updatedAtMs WHERE id = :supplierId")
+    suspend fun archive(supplierId: String, updatedAtMs: Long)
+
+    @Query("UPDATE suppliers SET status = 'ACTIVE', updated_at_ms = :updatedAtMs WHERE id = :supplierId")
+    suspend fun restore(supplierId: String, updatedAtMs: Long)
 
     @Query("SELECT COALESCE(SUM(debit - credit), 0.0) FROM supplier_ledger WHERE org_id = :orgId")
     fun observeTotalPayables(orgId: String): Flow<Double>
@@ -189,6 +241,21 @@ interface SupplierDao {
 
     @Query("SELECT * FROM supplier_ledger WHERE org_id = :orgId AND supplier_id = :supplierId ORDER BY created_at_ms DESC")
     fun observeLedger(orgId: String, supplierId: String): Flow<List<SupplierLedgerEntity>>
+
+    @Query("SELECT * FROM supplier_ledger WHERE org_id = :orgId ORDER BY created_at_ms ASC")
+    fun observeAllLedgerAsc(orgId: String): Flow<List<SupplierLedgerEntity>>
+
+    @Query("SELECT * FROM supplier_ledger WHERE org_id = :orgId ORDER BY created_at_ms ASC")
+    suspend fun getAllLedgerAsc(orgId: String): List<SupplierLedgerEntity>
+
+    @Query("SELECT * FROM supplier_ledger WHERE org_id = :orgId AND supplier_id = :supplierId ORDER BY created_at_ms ASC")
+    suspend fun getLedgerBySupplierAsc(orgId: String, supplierId: String): List<SupplierLedgerEntity>
+
+    @Query("SELECT * FROM supplier_ledger WHERE id = :entryId LIMIT 1")
+    suspend fun getLedgerById(entryId: String): SupplierLedgerEntity?
+
+    @Query("SELECT EXISTS(SELECT 1 FROM supplier_ledger WHERE idempotency_key = :key)")
+    suspend fun existsLedgerByIdempotencyKey(key: String): Boolean
 
     @Query("SELECT COALESCE(SUM(debit - credit), 0.0) FROM supplier_ledger WHERE org_id = :orgId AND supplier_id = :supplierId")
     suspend fun getSupplierBalance(orgId: String, supplierId: String): Double
@@ -207,6 +274,12 @@ interface PurchaseOrderDao {
 
     @Query("SELECT * FROM purchase_orders WHERE org_id = :orgId AND po_number = :poNumber LIMIT 1")
     suspend fun getByPoNumber(orgId: String, poNumber: String): PurchaseOrderEntity?
+
+    @Query("SELECT * FROM purchase_orders WHERE org_id = :orgId AND supplier_id = :supplierId AND status IN ('ORDERED', 'PARTIAL', 'RECEIVED') AND paid_amount < total_amount ORDER BY created_at_ms ASC")
+    suspend fun getUnpaidPosForSupplierAsc(orgId: String, supplierId: String): List<PurchaseOrderEntity>
+
+    @Query("SELECT * FROM purchase_orders WHERE org_id = :orgId AND supplier_id = :supplierId AND paid_amount > 0.0 ORDER BY created_at_ms DESC")
+    suspend fun getPaidPosForSupplierDesc(orgId: String, supplierId: String): List<PurchaseOrderEntity>
 
     @Query("SELECT * FROM purchase_order_items WHERE po_id = :poId")
     suspend fun getItems(poId: String): List<PurchaseOrderItemEntity>
@@ -229,8 +302,21 @@ interface PurchaseOrderDao {
     @Query("DELETE FROM purchase_order_items WHERE po_id = :poId")
     suspend fun deleteItemsForPo(poId: String)
 
-    @Query("UPDATE purchase_orders SET supplier_id = :supplierId, supplier_name = :supplierName, total_amount = :totalAmount, notes = :notes, updated_at_ms = :updatedAtMs WHERE id = :poId")
-    suspend fun updatePoDetails(poId: String, supplierId: String, supplierName: String, totalAmount: Double, notes: String, updatedAtMs: Long)
+    @Query("UPDATE purchase_orders SET supplier_id = :supplierId, supplier_name = :supplierName, total_amount = :totalAmount, supplier_invoice_no = :supplierInvoiceNo, tax_amount = :taxAmount, discount_amount = :discountAmount, notes = :notes, updated_at_ms = :updatedAtMs WHERE id = :poId")
+    suspend fun updatePoDetails(
+        poId: String,
+        supplierId: String,
+        supplierName: String,
+        totalAmount: Double,
+        supplierInvoiceNo: String,
+        taxAmount: Double,
+        discountAmount: Double,
+        notes: String,
+        updatedAtMs: Long
+    )
+
+    @Query("UPDATE purchase_orders SET supplier_invoice_no = :supplierInvoiceNo, updated_at_ms = :updatedAtMs WHERE id = :poId")
+    suspend fun updateSupplierInvoiceNo(poId: String, supplierInvoiceNo: String, updatedAtMs: Long)
 
     @Query("UPDATE purchase_orders SET status = :status, updated_at_ms = :updatedAtMs WHERE id = :poId")
     suspend fun updateStatus(poId: String, status: String, updatedAtMs: Long)
@@ -244,9 +330,12 @@ interface PurchaseOrderDao {
     @Query("SELECT * FROM purchase_orders WHERE org_id = :orgId AND po_number = :poNumber LIMIT 1")
     suspend fun existsByPoNumber(orgId: String, poNumber: String): PurchaseOrderEntity?
 
-    @Query("UPDATE purchase_orders SET paid_amount = paid_amount + :amount, updated_at_ms = :updatedAtMs WHERE id = :poId")
+    @Query("UPDATE purchase_orders SET paid_amount = MAX(0.0, paid_amount + :amount), updated_at_ms = :updatedAtMs WHERE id = :poId")
     suspend fun addPaidAmount(poId: String, amount: Double, updatedAtMs: Long)
 
     @Query("UPDATE purchase_order_items SET received_qty = :receivedQty WHERE id = :itemId")
     suspend fun updateReceivedQty(itemId: String, receivedQty: Double)
+
+    @Query("UPDATE purchase_order_items SET received_qty = :receivedQty, unit_cost = :unitCost, batch_number = :batchNumber, expiry_date_ms = :expiryDateMs WHERE id = :itemId")
+    suspend fun updateItemReceipt(itemId: String, receivedQty: Double, unitCost: Double, batchNumber: String, expiryDateMs: Long)
 }

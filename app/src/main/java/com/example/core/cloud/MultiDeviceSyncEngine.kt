@@ -19,6 +19,9 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -26,7 +29,10 @@ import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import java.util.UUID
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * Coordinates real-time Firestore incremental listeners (`DocumentChange`),
@@ -202,15 +208,17 @@ class MultiDeviceSyncEngine(
                     customerFinance.pushLedgerForSale(orgId, ev.saleId)
                 } else if (ev is DomainEvent.SaleCancelled && ev.orgId == orgId) {
                     enqueueAndPushSale(orgId, ev.saleId)
+                    customerFinance.pushLedgerForSale(orgId, ev.saleId)
                 } else if (ev is DomainEvent.SaleReturned && ev.orgId == orgId) {
                     enqueueAndPushSale(orgId, ev.saleId)
+                    customerFinance.pushLedgerForSale(orgId, ev.saleId)
                 } else if (ev is DomainEvent.CustomerPaymentRecorded && ev.orgId == orgId) {
                     customerFinance.pushLedgerForCustomer(orgId, ev.customerId)
                 } else if (ev is DomainEvent.ProductTagsUpdated && ev.orgId == orgId) {
                     enqueueAndPushProduct(orgId, ev.productId)
                 } else if (ev is DomainEvent.PoReceived && ev.orgId == orgId) {
                     flushRetryQueue(orgId)
-                    pushRecentMovementsForOrg(orgId)
+                    pushRecentMovementsForOrg(orgId, refIdFilter = ev.poNumber)
                 }
             }
         }
@@ -383,9 +391,9 @@ class MultiDeviceSyncEngine(
     }
 
     suspend fun countLocalRecords(orgId: String): Triple<Int, Int, Int> = Triple(
-        db.productDao().getAllForSync(orgId).size,
-        db.stockMovementDao().getAllForSync(orgId).size,
-        db.saleDao().getAllForSync(orgId).size
+        db.productDao().countByOrg(orgId),
+        db.stockMovementDao().countByOrg(orgId),
+        db.saleDao().countByOrg(orgId)
     )
 
     fun enqueueAndPushProductIfEnabled(orgId: String, productId: String) {
@@ -489,9 +497,7 @@ class MultiDeviceSyncEngine(
         if (!_status.value.enabled || activeOrgId != orgId) return
         scope.launch {
             enqueueAndPushProduct(orgId, productId)
-            val recent = db.stockMovementDao().getAllForSync(orgId)
-                .filter { it.productId == productId }
-                .takeLast(5)
+            val recent = db.stockMovementDao().getRecentForProduct(orgId, productId, 5).asReversed()
             recent.forEach { mv ->
                 val queueItem = enqueueEntity(orgId, "STOCK_MOVEMENT", mv.id, "APPEND", mv.createdAtMs)
                 val pushed = cloud.pushStockMovement(mv)
@@ -516,7 +522,7 @@ class MultiDeviceSyncEngine(
         val queueItem = enqueueEntity(orgId, "SALE", sale.id, "UPSERT", sale.updatedAtMs)
         val pushed = cloud.pushSale(CloudSaleBundle(sale, items, payments))
         if (pushed.isSuccess) {
-            pushRecentMovementsForOrg(orgId, refIdFilter = saleId)
+            pushRecentMovementsForOrg(orgId, refIdFilter = sale.invoiceNo)
         }
         return finishQueueAttempt(queueItem, pushed)
     }
@@ -554,8 +560,11 @@ class MultiDeviceSyncEngine(
     }
 
     private suspend fun pushRecentMovementsForOrg(orgId: String, refIdFilter: String? = null) {
-        val movements = db.stockMovementDao().getAllForSync(orgId)
-            .filter { refIdFilter == null || it.refId == refIdFilter }
+        val movements = if (refIdFilter != null) {
+            db.stockMovementDao().getByRefId(orgId, refIdFilter)
+        } else {
+            db.stockMovementDao().getAllForSync(orgId)
+        }
         movements.forEach { mv ->
             val queueItem = enqueueEntity(orgId, "STOCK_MOVEMENT", mv.id, "APPEND", mv.createdAtMs)
             val pushed = cloud.pushStockMovement(mv)
@@ -586,31 +595,43 @@ class MultiDeviceSyncEngine(
             onProgress?.invoke("Sending local changes...")
             flushRetryQueue(orgId)
 
-            var pCount = 0
-            for (p in db.productDao().getAllForSync(orgId)) {
-                if (safePushSince > 0L && p.updatedAtMs < safePushSince) continue
-                if (cloud.pushProduct(p).isSuccess) pCount++
+            val changedProducts = if (safePushSince > 0L) {
+                db.productDao().getChangedSince(orgId, safePushSince)
+            } else {
+                db.productDao().getAllForSync(orgId)
             }
-            var mCount = 0
-            for (mv in db.stockMovementDao().getAllForSync(orgId)) {
-                if (safePushSince > 0L && mv.createdAtMs < safePushSince) continue
-                if (cloud.pushStockMovement(mv).isSuccess) mCount++
+            var pCount = pushConcurrently(changedProducts) { cloud.pushProduct(it).isSuccess }
+
+            val changedMovements = if (safePushSince > 0L) {
+                db.stockMovementDao().getChangedSince(orgId, safePushSince)
+            } else {
+                db.stockMovementDao().getAllForSync(orgId)
             }
-            var sCount = 0
-            for (sale in db.saleDao().getAllForSync(orgId)) {
-                if (safePushSince > 0L && sale.updatedAtMs < safePushSince) continue
-                val items = db.saleDao().getItemsForSale(sale.id)
-                val payments = db.saleDao().getPaymentsForSale(sale.id)
-                if (cloud.pushSale(CloudSaleBundle(sale, items, payments)).isSuccess) sCount++
+            var mCount = pushConcurrently(changedMovements) { cloud.pushStockMovement(it).isSuccess }
+
+            val changedSales = if (safePushSince > 0L) {
+                db.saleDao().getChangedSince(orgId, safePushSince)
+            } else {
+                db.saleDao().getAllForSync(orgId)
             }
+            var sCount = pushSalesBatched(changedSales)
+
             var cCount = customerFinance.pushAllCustomers(orgId, safePushSince)
             var lCount = customerFinance.pushAllLedger(orgId, safePushSince)
             var eCount = customerFinance.pushAllExpenses(orgId, safePushSince)
-            var hCount = 0
-            for (bill in db.heldBillDao().getAllForOrg(orgId)) {
-                if (safePushSince > 0L && bill.createdAtMs < safePushSince) continue
-                val rec = RemoteHeldBillRecord(bill = bill, status = RemoteHeldBillRecord.STATUS_ACTIVE, updatedAtMs = bill.createdAtMs)
-                if (cloud.pushHeldBill(rec).isSuccess) hCount++
+
+            val changedHeldBills = if (safePushSince > 0L) {
+                db.heldBillDao().getChangedSince(orgId, safePushSince)
+            } else {
+                db.heldBillDao().getAllForOrg(orgId)
+            }
+            var hCount = pushConcurrently(changedHeldBills) { bill ->
+                val rec = RemoteHeldBillRecord(
+                    bill = bill,
+                    status = RemoteHeldBillRecord.STATUS_ACTIVE,
+                    updatedAtMs = bill.updatedAtMs
+                )
+                cloud.pushHeldBill(rec).isSuccess
             }
             prefs.setSyncLastPushMs(orgId, pushStartMs)
 
@@ -694,29 +715,15 @@ class MultiDeviceSyncEngine(
 
         onProgress?.invoke("Uploading catalog items...")
         val localProducts = db.productDao().getAllForSync(orgId)
-        var pCount = 0
-        for (p in localProducts) {
-            val res = cloud.pushProduct(p)
-            if (res.isSuccess) pCount++
-        }
+        var pCount = pushConcurrently(localProducts) { cloud.pushProduct(it).isSuccess }
 
         onProgress?.invoke("Uploading stock movements...")
         val localMovements = db.stockMovementDao().getAllForSync(orgId)
-        var mCount = 0
-        for (mv in localMovements) {
-            val res = cloud.pushStockMovement(mv)
-            if (res.isSuccess) mCount++
-        }
+        var mCount = pushConcurrently(localMovements) { cloud.pushStockMovement(it).isSuccess }
 
         onProgress?.invoke("Uploading sales & receipts...")
         val localSales = db.saleDao().getAllForSync(orgId)
-        var sCount = 0
-        for (sale in localSales) {
-            val items = db.saleDao().getItemsForSale(sale.id)
-            val payments = db.saleDao().getPaymentsForSale(sale.id)
-            val res = cloud.pushSale(CloudSaleBundle(sale, items, payments))
-            if (res.isSuccess) sCount++
-        }
+        var sCount = pushSalesBatched(localSales)
 
         onProgress?.invoke("Uploading customers, khata & expenses...")
         var cCount = customerFinance.pushAllCustomers(orgId)
@@ -724,10 +731,14 @@ class MultiDeviceSyncEngine(
         var eCount = customerFinance.pushAllExpenses(orgId)
 
         onProgress?.invoke("Sharing held bills...")
-        var hCount = 0
-        for (bill in db.heldBillDao().getAllForOrg(orgId)) {
-            val rec = RemoteHeldBillRecord(bill = bill, status = RemoteHeldBillRecord.STATUS_ACTIVE, updatedAtMs = bill.createdAtMs)
-            if (cloud.pushHeldBill(rec).isSuccess) hCount++
+        val localHeldBills = db.heldBillDao().getAllForOrg(orgId)
+        var hCount = pushConcurrently(localHeldBills) { bill ->
+            val rec = RemoteHeldBillRecord(
+                bill = bill,
+                status = RemoteHeldBillRecord.STATUS_ACTIVE,
+                updatedAtMs = bill.updatedAtMs
+            )
+            cloud.pushHeldBill(rec).isSuccess
         }
         prefs.setSyncLastPushMs(orgId, pushStartMs)
 
@@ -1018,6 +1029,44 @@ class MultiDeviceSyncEngine(
             _status.update { it.copy(lastError = msg) }
             onBackgroundSyncNeeded?.invoke(item.orgId)
             Result.failure(result.exceptionOrNull() ?: IllegalStateException(msg))
+        }
+    }
+
+    private suspend fun <T> pushConcurrently(
+        items: List<T>,
+        concurrency: Int = 4,
+        block: suspend (T) -> Boolean
+    ): Int {
+        if (items.isEmpty()) return 0
+        if (items.size == 1) return if (block(items.first())) 1 else 0
+        val semaphore = Semaphore(concurrency)
+        val successCount = AtomicInteger(0)
+        coroutineScope {
+            items.map { item ->
+                async {
+                    semaphore.withPermit {
+                        if (block(item)) successCount.incrementAndGet()
+                    }
+                }
+            }.awaitAll()
+        }
+        return successCount.get()
+    }
+
+    private suspend fun pushSalesBatched(
+        sales: List<com.example.core.database.SaleEntity>
+    ): Int {
+        if (sales.isEmpty()) return 0
+        val itemsBySale = HashMap<String, MutableList<com.example.core.database.SaleItemEntity>>(sales.size)
+        val paymentsBySale = HashMap<String, MutableList<com.example.core.database.SalePaymentEntity>>(sales.size)
+        for (chunk in sales.map { it.id }.chunked(200)) {
+            db.saleDao().getItemsForSales(chunk).groupByTo(itemsBySale) { it.saleId }
+            db.saleDao().getPaymentsForSales(chunk).groupByTo(paymentsBySale) { it.saleId }
+        }
+        return pushConcurrently(sales) { sale ->
+            val items = itemsBySale[sale.id].orEmpty()
+            val payments = paymentsBySale[sale.id].orEmpty()
+            cloud.pushSale(CloudSaleBundle(sale, items, payments)).isSuccess
         }
     }
 

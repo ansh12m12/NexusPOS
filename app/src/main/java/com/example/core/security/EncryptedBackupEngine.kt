@@ -70,6 +70,7 @@ object EncryptedBackupEngine {
         "loyalty_rewards",
         "expenses",
         "cash_drawer_sessions",
+        "cash_drawer_movements",
         "branch_transfers",
         "pharmacy_dispense_logs",
         "settings",

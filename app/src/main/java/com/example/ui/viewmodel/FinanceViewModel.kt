@@ -8,20 +8,25 @@ import com.example.core.data.FinanceRepository
 import com.example.core.data.LiveCashSnapshot
 import com.example.core.data.ReportPeriod
 import com.example.core.data.toProxy
+import com.example.core.database.CashDrawerMovementEntity
 import com.example.core.database.CashDrawerSessionEntity
 import com.example.core.database.EmployeeEntity
 import com.example.core.database.ExpenseEntity
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
+@OptIn(ExperimentalCoroutinesApi::class)
 class FinanceViewModel(
     private val repo: FinanceRepository,
     private val orgId: String,
-    private val branchId: String,
+    val branchId: String,
     private val onExpenseRecorded: ((String) -> Unit)? = null,
     private val onExpenseDeleted: ((String) -> Unit)? = null
 ) : ViewModel() {
@@ -32,11 +37,21 @@ class FinanceViewModel(
     val todayExpensesTotal: StateFlow<Double> = repo.observeTodayExpensesTotal(orgId)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0.0)
 
-    val drawerSessions: StateFlow<List<CashDrawerSessionEntity>> = repo.observeDrawerSessions(orgId)
+    private val _selectedBranchId = MutableStateFlow("")
+    val selectedBranchId: StateFlow<String> = _selectedBranchId.asStateFlow()
+
+    val drawerSessions: StateFlow<List<CashDrawerSessionEntity>> = _selectedBranchId
+        .flatMapLatest { filterBranch -> repo.observeDrawerSessions(orgId, filterBranch) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val openDrawer: StateFlow<CashDrawerSessionEntity?> = repo.observeOpenDrawer(orgId, branchId)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+
+    val drawerMovements: StateFlow<List<CashDrawerMovementEntity>> = openDrawer
+        .flatMapLatest { session ->
+            if (session == null) flowOf(emptyList()) else repo.observeDrawerMovements(orgId, session.id)
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     private val _selectedPeriod = MutableStateFlow(ReportPeriod.WEEK)
     val selectedPeriod: StateFlow<ReportPeriod> = _selectedPeriod.asStateFlow()
@@ -64,9 +79,19 @@ class FinanceViewModel(
         refreshInsights()
     }
 
+    fun selectBranchFilter(filterBranchId: String) {
+        _selectedBranchId.value = filterBranchId
+        refreshAnalytics()
+        refreshInsights()
+    }
+
     fun refreshAnalytics() {
         viewModelScope.launch {
-            _analytics.value = repo.loadAnalytics(orgId, _selectedPeriod.value)
+            _analytics.value = repo.loadAnalytics(
+                orgId = orgId,
+                period = _selectedPeriod.value,
+                branchId = _selectedBranchId.value
+            )
         }
     }
 
@@ -84,7 +109,8 @@ class FinanceViewModel(
                 businessName = businessName,
                 period = _selectedPeriod.value,
                 currencySymbol = currencySymbol,
-                includeProfit = includeProfit
+                includeProfit = includeProfit,
+                branchId = _selectedBranchId.value
             )
         }
     }
@@ -103,10 +129,62 @@ class FinanceViewModel(
         paymentMode: String,
         vendor: String,
         note: String,
+        referenceNo: String = "",
+        incurredAtMs: Long = System.currentTimeMillis(),
         onResult: (Result<ExpenseEntity>) -> Unit
     ) {
         viewModelScope.launch {
-            val res = repo.recordExpense(orgId, branchId, actor.toProxy(), category, title, amount, paymentMode, vendor, "", note)
+            val res = repo.recordExpense(
+                orgId = orgId,
+                branchId = branchId,
+                actor = actor.toProxy(),
+                category = category,
+                title = title,
+                amount = amount,
+                paymentMode = paymentMode,
+                vendorName = vendor,
+                referenceNo = referenceNo,
+                note = note,
+                incurredAtMs = incurredAtMs
+            )
+            if (res.isSuccess) {
+                res.getOrNull()?.let { onExpenseRecorded?.invoke(it.id) }
+                refreshAnalytics()
+                refreshInsights()
+                refreshLiveCash(openDrawer.value)
+            }
+            onResult(res)
+        }
+    }
+
+    fun updateExpense(
+        actor: EmployeeEntity,
+        expenseId: String,
+        category: String,
+        title: String,
+        amount: Double,
+        paymentMode: String,
+        vendor: String,
+        note: String,
+        referenceNo: String = "",
+        incurredAtMs: Long? = null,
+        onResult: (Result<ExpenseEntity>) -> Unit
+    ) {
+        viewModelScope.launch {
+            val res = repo.updateExpense(
+                orgId = orgId,
+                branchId = branchId,
+                actor = actor.toProxy(),
+                expenseId = expenseId,
+                category = category,
+                title = title,
+                amount = amount,
+                paymentMode = paymentMode,
+                vendorName = vendor,
+                referenceNo = referenceNo,
+                note = note,
+                incurredAtMs = incurredAtMs
+            )
             if (res.isSuccess) {
                 res.getOrNull()?.let { onExpenseRecorded?.invoke(it.id) }
                 refreshAnalytics()
@@ -124,6 +202,31 @@ class FinanceViewModel(
                 onExpenseDeleted?.invoke(expenseId)
                 refreshAnalytics()
                 refreshInsights()
+                refreshLiveCash(openDrawer.value)
+            }
+            onResult(res)
+        }
+    }
+
+    fun recordDrawerMovement(
+        actor: EmployeeEntity,
+        movementType: String,
+        amount: Double,
+        reason: String,
+        referenceNo: String = "",
+        onResult: (Result<CashDrawerMovementEntity>) -> Unit
+    ) {
+        viewModelScope.launch {
+            val res = repo.recordDrawerMovement(
+                orgId = orgId,
+                branchId = branchId,
+                actor = actor.toProxy(),
+                movementType = movementType,
+                amount = amount,
+                reason = reason,
+                referenceNo = referenceNo
+            )
+            if (res.isSuccess) {
                 refreshLiveCash(openDrawer.value)
             }
             onResult(res)

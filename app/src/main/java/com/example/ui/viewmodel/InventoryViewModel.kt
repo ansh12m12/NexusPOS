@@ -2,9 +2,14 @@ package com.example.ui.viewmodel
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.core.data.AgeingBuckets
+import com.example.core.data.GrnLineInput
 import com.example.core.data.InventoryRepository
 import com.example.core.data.PoLineDraft
 import com.example.core.data.ProductInput
+import com.example.core.data.PurchaseReturnLineInput
+import com.example.core.data.SupplierAgeingCalculator
+import com.example.core.data.SupplierAgeingSummary
 import com.example.core.data.SupplierInput
 import com.example.core.data.WeightUnitHelper
 import com.example.core.database.EmployeeEntity
@@ -26,6 +31,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
@@ -73,6 +79,24 @@ class InventoryViewModel(
 
     val suppliers: StateFlow<List<SupplierEntity>> = repo.observeSuppliers(orgId)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
+
+    val allSuppliers: StateFlow<List<SupplierEntity>> = repo.observeAllSuppliers(orgId)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
+
+    val allSupplierLedgerAsc: StateFlow<List<SupplierLedgerEntity>> = repo.observeAllSupplierLedgerAsc(orgId)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
+
+    private val supplierAgeingComputation = combine(suppliers, allSupplierLedgerAsc) { sups, entries ->
+        SupplierAgeingCalculator.computePerSupplier(sups, entries)
+    }
+
+    val supplierAgeingBuckets: StateFlow<AgeingBuckets> = supplierAgeingComputation
+        .map { it.first }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), AgeingBuckets())
+
+    val supplierAgeingMap: StateFlow<Map<String, SupplierAgeingSummary>> = supplierAgeingComputation
+        .map { it.second }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyMap())
 
     val supplierBalances: StateFlow<Map<String, Double>> = repo.observeSupplierBalances(orgId)
         .map { list -> list.associate { it.supplierId to it.balance } }
@@ -169,6 +193,28 @@ class InventoryViewModel(
         }
     }
 
+    fun archiveSupplier(branchId: String, actor: EmployeeEntity, supplier: SupplierEntity, onDone: () -> Unit = {}) {
+        viewModelScope.launch {
+            repo.archiveSupplier(orgId, branchId, actor, supplier)
+                .onSuccess {
+                    _message.value = "Archived supplier '${supplier.name}'"
+                    onDone()
+                }
+                .onFailure { _message.value = it.message ?: "Unable to archive supplier" }
+        }
+    }
+
+    fun restoreSupplier(branchId: String, actor: EmployeeEntity, supplierId: String, onDone: () -> Unit = {}) {
+        viewModelScope.launch {
+            repo.restoreSupplier(orgId, branchId, actor, supplierId)
+                .onSuccess {
+                    _message.value = "Supplier restored"
+                    onDone()
+                }
+                .onFailure { _message.value = it.message ?: "Unable to restore supplier" }
+        }
+    }
+
     fun createPurchaseOrder(
         branchId: String,
         branchCode: String,
@@ -176,10 +222,24 @@ class InventoryViewModel(
         supplier: SupplierEntity,
         lines: List<PoLineDraft>,
         notes: String,
+        supplierInvoiceNo: String = "",
+        taxAmount: Double = 0.0,
+        discountAmount: Double = 0.0,
         onCreated: () -> Unit = {}
     ) {
         viewModelScope.launch {
-            repo.createPurchaseOrder(orgId, branchId, branchCode, actor, supplier, lines, notes)
+            repo.createPurchaseOrder(
+                orgId = orgId,
+                branchId = branchId,
+                branchCode = branchCode,
+                actor = actor,
+                supplier = supplier,
+                lines = lines,
+                notes = notes,
+                supplierInvoiceNo = supplierInvoiceNo,
+                taxAmount = taxAmount,
+                discountAmount = discountAmount
+            )
                 .onSuccess {
                     _message.value = "Created ${it.poNumber}"
                     onCreated()
@@ -197,10 +257,24 @@ class InventoryViewModel(
         supplier: SupplierEntity,
         lines: List<PoLineDraft>,
         notes: String,
+        supplierInvoiceNo: String = "",
+        taxAmount: Double = 0.0,
+        discountAmount: Double = 0.0,
         onUpdated: () -> Unit = {}
     ) {
         viewModelScope.launch {
-            repo.updatePurchaseOrder(orgId, branchId, actor, poId, supplier, lines, notes)
+            repo.updatePurchaseOrder(
+                orgId = orgId,
+                branchId = branchId,
+                actor = actor,
+                poId = poId,
+                supplier = supplier,
+                lines = lines,
+                notes = notes,
+                supplierInvoiceNo = supplierInvoiceNo,
+                taxAmount = taxAmount,
+                discountAmount = discountAmount
+            )
                 .onSuccess {
                     _message.value = "Updated ${it.poNumber}"
                     onUpdated()
@@ -236,10 +310,21 @@ class InventoryViewModel(
         }
     }
 
-    fun receivePurchaseOrder(branchId: String, actor: EmployeeEntity, po: PurchaseOrderEntity) {
+    fun receivePurchaseOrder(
+        branchId: String,
+        actor: EmployeeEntity,
+        po: PurchaseOrderEntity,
+        receiptLines: List<GrnLineInput>? = null,
+        supplierInvoiceNo: String = "",
+        onDone: () -> Unit = {}
+    ) {
         viewModelScope.launch {
-            repo.receivePurchaseOrder(orgId, branchId, actor, po.id)
-                .onSuccess { _message.value = "Received ${po.poNumber} into stock & supplier ledger" }
+            repo.receivePurchaseOrder(orgId, branchId, actor, po.id, receiptLines, supplierInvoiceNo)
+                .onSuccess {
+                    val label = if (receiptLines != null) "GRN posted for ${po.poNumber}" else "Received ${po.poNumber} into stock & supplier ledger"
+                    _message.value = label
+                    onDone()
+                }
                 .onFailure { _message.value = it.message ?: "GRN failed" }
         }
     }
@@ -259,6 +344,7 @@ class InventoryViewModel(
         createdAtMs: Long = System.currentTimeMillis(),
         refNo: String = "",
         entryType: String = "PAYMENT",
+        poNumber: String = "",
         onDone: () -> Unit = {}
     ) {
         viewModelScope.launch {
@@ -274,13 +360,51 @@ class InventoryViewModel(
                 attachmentLabel = attachmentLabel,
                 createdAtMs = createdAtMs,
                 refNo = refNo,
-                entryType = entryType
+                entryType = entryType,
+                poNumber = poNumber
             )
                 .onSuccess {
                     _message.value = "Credit entry recorded for ${supplier.name}"
                     onDone()
                 }
                 .onFailure { _message.value = it.message ?: "Payment failed" }
+        }
+    }
+
+    fun recordPurchaseReturn(
+        branchId: String,
+        actor: EmployeeEntity,
+        supplier: SupplierEntity,
+        lines: List<PurchaseReturnLineInput>,
+        reason: String,
+        poNumber: String = "",
+        refNo: String = "",
+        onDone: () -> Unit = {}
+    ) {
+        viewModelScope.launch {
+            repo.recordPurchaseReturn(orgId, branchId, actor, supplier, lines, reason, poNumber, refNo)
+                .onSuccess { total ->
+                    _message.value = "Purchase return posted (${com.example.core.util.NexusFormatters.formatDecimal2(total)}) for ${supplier.name}"
+                    onDone()
+                }
+                .onFailure { _message.value = it.message ?: "Purchase return failed" }
+        }
+    }
+
+    fun reverseSupplierLedgerEntry(
+        branchId: String,
+        actor: EmployeeEntity,
+        originalEntryId: String,
+        reason: String,
+        onDone: () -> Unit = {}
+    ) {
+        viewModelScope.launch {
+            repo.reverseSupplierLedgerEntry(orgId, branchId, actor, originalEntryId, reason)
+                .onSuccess {
+                    _message.value = "Reversal entry appended to supplier ledger"
+                    onDone()
+                }
+                .onFailure { _message.value = it.message ?: "Reversal failed" }
         }
     }
 
@@ -325,8 +449,16 @@ class InventoryViewModel(
 
     fun importCsv(branchId: String, actor: EmployeeEntity, csvContent: String) {
         viewModelScope.launch {
-            repo.importProductsCsv(orgId, branchId, actor, csvContent)
-                .onSuccess { count -> _message.value = "Imported $count new product(s) from CSV" }
+            repo.importProductsCsvDetailed(orgId, branchId, actor, csvContent)
+                .onSuccess { res ->
+                    val detail = if (res.skipped > 0) {
+                        val sample = res.reasons.take(2).joinToString("; ")
+                        "Imported ${res.imported}, skipped ${res.skipped}" + if (sample.isNotBlank()) " ($sample)" else ""
+                    } else {
+                        "Imported ${res.imported} new product(s) from CSV"
+                    }
+                    _message.value = detail
+                }
                 .onFailure { _message.value = it.message ?: "CSV import failed" }
         }
     }

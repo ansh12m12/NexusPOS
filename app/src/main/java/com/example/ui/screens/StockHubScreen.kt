@@ -162,6 +162,9 @@ fun StockHubScreen(
     val valuation by vm.valuation.collectAsStateWithLifecycle()
     val movements by vm.stockMovements.collectAsStateWithLifecycle()
     val suppliers by vm.suppliers.collectAsStateWithLifecycle()
+    val allSuppliers by vm.allSuppliers.collectAsStateWithLifecycle()
+    val archivedSuppliers = remember(allSuppliers) { allSuppliers.filter { it.status != "ACTIVE" } }
+    val supplierAgeingMap by vm.supplierAgeingMap.collectAsStateWithLifecycle()
     val supplierBalances by vm.supplierBalances.collectAsStateWithLifecycle()
     val purchaseOrders by vm.purchaseOrders.collectAsStateWithLifecycle()
     val vmMessage by vm.message.collectAsStateWithLifecycle()
@@ -517,8 +520,7 @@ fun StockHubScreen(
                                     listOf(p.sku, p.categoryName).filter { it.isNotBlank() }.joinToString(" · ")
                                 },
                                 itemTrailing = { p ->
-                                    val qtyTxt = if (p.stockQty % 1.0 == 0.0) p.stockQty.toInt().toString() else "%.1f".format(p.stockQty)
-                                    "$qtyTxt ${p.unit}"
+                                    "${NexusFormatters.formatQty1(p.stockQty)} ${p.unit}"
                                 },
                                 onSelect = { product ->
                                     editingProduct = product
@@ -924,6 +926,18 @@ fun StockHubScreen(
                                 onSendRestock = { supId ->
                                     restockSupplierId = supId
                                     showRestockSheet = true
+                                },
+                                archivedSuppliers = archivedSuppliers,
+                                ageingMap = supplierAgeingMap,
+                                products = products,
+                                variantsByProductId = variantsByProductId,
+                                onArchiveSupplier = { sup -> vm.archiveSupplier(branchId, actor, sup) },
+                                onRestoreSupplier = { supId -> vm.restoreSupplier(branchId, actor, supId) },
+                                onReverseLedgerEntry = { entryId, reason ->
+                                    vm.reverseSupplierLedgerEntry(branchId, actor, entryId, reason)
+                                },
+                                onRecordPurchaseReturn = { sup, lines, reason, poNum, refNo ->
+                                    vm.recordPurchaseReturn(branchId, actor, sup, lines, reason, poNum, refNo)
                                 }
                             )
                         }
@@ -977,7 +991,17 @@ fun StockHubScreen(
                                 onAmendPo = { po ->
                                     vm.amendPurchaseOrder(branchId, actor, po)
                                 },
-                                onOpenTimeline = if (activityRepo != null) { { po -> timelinePo = po } } else null
+                                onOpenTimeline = if (activityRepo != null) { { po -> timelinePo = po } } else null,
+                                variantsByProductId = variantsByProductId,
+                                onCreatePoDetailed = { sup, lines, notes, invNo, tax, disc ->
+                                    vm.createPurchaseOrder(branchId, branchCode, actor, sup, lines, notes, invNo, tax, disc)
+                                },
+                                onUpdatePoDetailed = { po, sup, lines, notes, invNo, tax, disc ->
+                                    vm.updatePurchaseOrder(branchId, actor, po.id, sup, lines, notes, invNo, tax, disc)
+                                },
+                                onReceivePoDetailed = { po, grnLines, invNo ->
+                                    vm.receivePurchaseOrder(branchId, actor, po, grnLines, invNo)
+                                }
                             )
                         }
                     }
@@ -1293,7 +1317,9 @@ fun StockHubScreen(
                     adjustingProduct = null
                 }
             },
-            onDismiss = { adjustingProduct = null }
+            onDismiss = { adjustingProduct = null },
+            currencySymbol = currencySymbol,
+            showCostImpact = canViewCost
         )
     }
 

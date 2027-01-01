@@ -489,7 +489,7 @@ fun CookbookAnimatedTabBar(
 
             Box(
                 modifier = Modifier
-                    .offset(x = thumbOffset)
+                    .offset { IntOffset(thumbOffset.roundToPx(), 0) }
                     .width(segWidth)
                     .height(40.dp)
                     .clip(RoundedCornerShape(NexusRadius.sm))
