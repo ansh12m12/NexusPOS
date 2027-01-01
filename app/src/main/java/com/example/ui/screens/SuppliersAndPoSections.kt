@@ -29,17 +29,17 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.AssignmentReturn
+import androidx.compose.material.icons.automirrored.rounded.Chat
+import androidx.compose.material.icons.automirrored.rounded.ReceiptLong
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AddCard
 import androidx.compose.material.icons.rounded.Archive
 import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.ArrowUpward
-import androidx.compose.material.icons.rounded.AssignmentReturn
-import androidx.compose.material.icons.rounded.Chat
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Inventory
 import androidx.compose.material.icons.rounded.Payments
-import androidx.compose.material.icons.rounded.ReceiptLong
 import androidx.compose.material.icons.rounded.RestoreFromTrash
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -227,17 +227,19 @@ fun SuppliersSection(
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.Top
                     ) {
-                        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                             Text(
                                 text = "TOTAL PAYABLE · SUPPLIERS",
                                 style = MaterialTheme.typography.labelSmall.copy(
                                     fontWeight = FontWeight.SemiBold,
                                     letterSpacing = 0.7.sp
                                 ),
-                                color = Color.White.copy(alpha = 0.78f)
+                                color = Color.White.copy(alpha = 0.78f),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                             Text(
                                 text = fmtLedgerMoney(currencySymbol, totalPayable),
@@ -245,7 +247,9 @@ fun SuppliersSection(
                                     fontSize = 31.sp,
                                     fontWeight = FontWeight.Bold
                                 ),
-                                color = Color.White
+                                color = Color.White,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                         Surface(
@@ -256,6 +260,7 @@ fun SuppliersSection(
                                 text = if (totalPayable > 0.01) "● $owingCount owing" else "● All settled",
                                 style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
                                 color = if (totalPayable > 0.01) Color(0xFFFECDD3) else Color(0xFFA7F3D0),
+                                maxLines = 1,
                                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
                             )
                         }
@@ -285,7 +290,7 @@ fun SuppliersSection(
                                     horizontalArrangement = Arrangement.Center,
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Icon(Icons.Rounded.Chat, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
+                                    Icon(Icons.AutoMirrored.Rounded.Chat, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
                                     Spacer(Modifier.width(6.dp))
                                     Text("Restock List", style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold), color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 }
@@ -418,6 +423,8 @@ fun SuppliersSection(
                                                         text = "Overdue ${fmtLedgerMoney(currencySymbol, supAgeing.overdueAmount)}",
                                                         style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
                                                         color = semantics.expense,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis,
                                                         modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
                                                     )
                                                 }
@@ -466,7 +473,7 @@ fun SuppliersSection(
                                 ) {
                                     SupplierPillAction(
                                         label = "Ledger Chat",
-                                        icon = Icons.Rounded.Chat,
+                                        icon = Icons.AutoMirrored.Rounded.Chat,
                                         bg = semantics.tonalSurface,
                                         fg = MaterialTheme.colorScheme.onSurface,
                                         onClick = { ledgerSupplier = sup }
@@ -489,7 +496,7 @@ fun SuppliersSection(
                                         if (products.isNotEmpty()) {
                                             SupplierPillAction(
                                                 label = "Return",
-                                                icon = Icons.Rounded.AssignmentReturn,
+                                                icon = Icons.AutoMirrored.Rounded.AssignmentReturn,
                                                 bg = semantics.warningContainer,
                                                 fg = semantics.warning,
                                                 onClick = { returnTarget = sup }
@@ -544,7 +551,7 @@ fun SuppliersSection(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
-                            Text(sup.name, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+                            Text(sup.name, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             if (sup.phone.isNotBlank()) {
                                 Text(sup.phone, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
@@ -724,7 +731,7 @@ private fun AddSupplierDialog(
         val extraCount = listOf(contact, email, address, gstin).count { it.isNotBlank() } +
             (if (existing == null && (opening.toDoubleOrNull() ?: 0.0) > 0.0) 1 else 0)
         CollapsibleFormSection(
-            icon = Icons.Rounded.ReceiptLong,
+            icon = Icons.AutoMirrored.Rounded.ReceiptLong,
             title = "More Details (Optional)",
             summary = if (extraCount > 0) "$extraCount filled · ${terms.ifBlank { "15" }}d terms" else "Contact, email, address, GSTIN, category & terms",
             expanded = showMore,
@@ -834,7 +841,7 @@ private fun PurchaseReturnDialog(
     NexusFormDialog(
         title = "Purchase Return / Debit Note",
         subtitle = supplier.name,
-        icon = Icons.Rounded.AssignmentReturn,
+        icon = Icons.AutoMirrored.Rounded.AssignmentReturn,
         confirmLabel = "Post Return",
         confirmEnabled = selectedProduct != null && qtyError == null && (qty ?: 0.0) > 0.0 && (cost ?: -1.0) >= 0.0 && reason.trim().length >= 2,
         onConfirm = {
@@ -1156,7 +1163,7 @@ fun SupplierLedgerDialog(
                                 modifier = Modifier.size(64.dp)
                             ) {
                                 Icon(
-                                    Icons.Rounded.ReceiptLong,
+                                    Icons.AutoMirrored.Rounded.ReceiptLong,
                                     contentDescription = null,
                                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                     modifier = Modifier.padding(16.dp)

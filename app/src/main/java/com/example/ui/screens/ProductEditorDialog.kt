@@ -29,8 +29,8 @@ import androidx.compose.material.icons.rounded.AddPhotoAlternate
 import androidx.compose.material.icons.rounded.AttachMoney
 import androidx.compose.material.icons.rounded.Category
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.automirrored.rounded.EventNote
 import androidx.compose.material.icons.rounded.DeleteOutline
-import androidx.compose.material.icons.rounded.EventNote
 import androidx.compose.material.icons.rounded.Inventory2
 import androidx.compose.material.icons.rounded.QrCode2
 import androidx.compose.material.icons.rounded.QrCodeScanner
@@ -1323,7 +1323,7 @@ fun ProductEditorDialog(
             }
         }
         CollapsibleFormSection(
-            icon = Icons.Rounded.EventNote,
+            icon = Icons.AutoMirrored.Rounded.EventNote,
             title = "Batch, Expiry & Note",
             summary = batchSummary,
             badgeText = if (pharmacyMode) "Required" else null,
@@ -1471,9 +1471,9 @@ fun StockAdjustDialog(
         ) {
             Text(
                 text = if (currentBal < 0.0) {
-                    "Current balance: ${WeightUnitHelper.formatQtyWithUnit(currentBal, activeUnit)} (oversold)"
+                    "Current balance: ${WeightUnitHelper.formatQtyWithUnit(currentBal, baseUnit)} (oversold)"
                 } else {
-                    "Current balance: ${WeightUnitHelper.formatQtyWithUnit(currentBal, activeUnit)}"
+                    "Current balance: ${WeightUnitHelper.formatQtyWithUnit(currentBal, baseUnit)}"
                 },
                 style = MaterialTheme.typography.bodyMedium.merge(TabularNumberStyle),
                 fontWeight = FontWeight.SemiBold,
@@ -1504,6 +1504,7 @@ fun StockAdjustDialog(
                         selected = false,
                         onClick = {
                             selectedType = "ADJUSTMENT_IN"
+                            selectedUom = uomOptions.firstOrNull { kotlin.math.abs(it.conversionFactor - 1.0) <= 0.0001 } ?: uomOptions.firstOrNull()
                             qtyText = WeightUnitHelper.formatQty(-currentBal)
                             note = "Reconcile unrecorded POS stock"
                         }

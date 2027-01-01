@@ -4,6 +4,18 @@ All notable changes to NexusPOS will be documented in this file.
 
 ## Unreleased
 
+## v1.12.8 (Build 11208)
+### UI & Accessibility Fixes
+- **Minimum 48dp Touch Targets:** Fixed Debit/Credit toggle buttons in the ledger manual-entry dialog so they keep full `48.dp` height instead of being clamped to `44.dp`.
+- **Expense Row Layout:** Reflowed expense rows so titles and amounts sit cleanly on the top line with metadata and Edit/Delete actions below, preventing narrow-screen title squeezing and uneven trailing padding.
+- **Stock Adjustment Units:** Fixed `StockAdjustDialog` to display current stock balance in the base unit instead of the selected entry UOM, and reset entry UOM to base when tapping **Reset to 0**.
+- **Overflow & Label Guards:** Added spacing and ellipsis guards on Finance Analytics hero (`Net Profit` / `Expenses · Loss`), Cash tab buttons, Suppliers hero/overdue badges, archived supplier rows, and Purchase Order headers/metadata; added `testTag`s on branch filter chips and export buttons.
+- **AutoMirrored Icons:** Replaced deprecated `Icons.Rounded.*` usages with `Icons.AutoMirrored.Rounded.*` across updated screens.
+### Accounting, Backup & Validation Fixes
+- **Encrypted Backup & Cash Drawer:** Included `cash_drawer_movements` in encrypted org backups and tightened cash drawer `REVERSAL` queries to only deduct reversals of `PAYMENT`/`ADVANCE` entries.
+- **GRN & Supplier Payables:** Prorated PO tax/discount across partial and full GRN deliveries and implemented multi-PO FIFO rollback when reversing supplier ledger entries.
+- **Returns, POs & Customer Forms:** Fixed remaining paid/credit totals and `round2` refund math in return dialogs, variance rounding in cash reconciliation, variant cost/tax/discount/duplicate-line checks in PO forms, reversal hiding on already-reversed vendor entries, and opening due/advance validation in customer forms.
+
 ## v1.12.0 (Build 11200)
 ### POS & Checkout
 - **Smart Customer Selector at Top of POS:** Added a smart search customer box at the top of the POS billing screen showing live Khata due balance, credit limit, loyalty tier, ranked search (name, phone, code, company), one-tap Walk-in reset, and quick customer creation.

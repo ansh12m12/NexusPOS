@@ -39,9 +39,9 @@ import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Image
-import androidx.compose.material.icons.rounded.ReceiptLong
+import androidx.compose.material.icons.automirrored.rounded.ReceiptLong
+import androidx.compose.material.icons.automirrored.rounded.Undo
 import androidx.compose.material.icons.rounded.Schedule
-import androidx.compose.material.icons.rounded.Undo
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
@@ -314,7 +314,7 @@ fun LedgerChatBubble(
                                 modifier = Modifier.size(34.dp)
                             ) {
                                 Icon(
-                                    imageVector = Icons.Rounded.ReceiptLong,
+                                    imageVector = Icons.AutoMirrored.Rounded.ReceiptLong,
                                     contentDescription = "Attached bill",
                                     tint = MaterialTheme.colorScheme.onPrimaryContainer,
                                     modifier = Modifier.padding(7.dp)
@@ -442,7 +442,7 @@ fun LedgerChatBubble(
                         if (onReverseClick != null) {
                             IconButton(onClick = onReverseClick) {
                                 Icon(
-                                    imageVector = Icons.Rounded.Undo,
+                                    imageVector = Icons.AutoMirrored.Rounded.Undo,
                                     contentDescription = "Reverse entry",
                                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                     modifier = Modifier.size(18.dp)
@@ -622,7 +622,6 @@ fun ManualLedgerEntryDialog(
                             shadowElevation = if (isDebit) 1.dp else 0.dp,
                             modifier = Modifier
                                 .weight(1f)
-                                .height(44.dp)
                                 .defaultMinSize(minHeight = 48.dp)
                                 .testTag("manual_entry_debit_toggle")
                         ) {
@@ -651,7 +650,6 @@ fun ManualLedgerEntryDialog(
                             shadowElevation = if (!isDebit) 1.dp else 0.dp,
                             modifier = Modifier
                                 .weight(1f)
-                                .height(44.dp)
                                 .defaultMinSize(minHeight = 48.dp)
                                 .testTag("manual_entry_credit_toggle")
                         ) {

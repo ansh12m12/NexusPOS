@@ -529,11 +529,11 @@ fun FinanceHubScreen(
                                                         .fillMaxWidth()
                                                         .padding(
                                                             start = 12.dp,
-                                                            end = if (canDeleteExpense) 4.dp else 14.dp,
-                                                            top = 11.dp,
-                                                            bottom = 11.dp
+                                                            end = 4.dp,
+                                                            top = 10.dp,
+                                                            bottom = 4.dp
                                                         ),
-                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    verticalAlignment = Alignment.Top,
                                                     horizontalArrangement = Arrangement.spacedBy(11.dp)
                                                 ) {
                                                     CategoryIconBadge(
@@ -542,75 +542,100 @@ fun FinanceHubScreen(
                                                         containerColor = semantics.expenseContainer,
                                                         size = 38.dp,
                                                         iconSize = 19.dp,
-                                                        cornerRadius = 11.dp
+                                                        cornerRadius = 11.dp,
+                                                        modifier = Modifier.padding(top = 2.dp)
                                                     )
-                                                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                                        Text(
-                                                            text = e.title,
-                                                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-                                                            maxLines = 1,
-                                                            overflow = TextOverflow.Ellipsis
-                                                        )
-                                                        Text(
-                                                            text = "${e.category.lowercase().replaceFirstChar { it.uppercase() }} · ${e.paymentMode} · ${e.employeeName}",
-                                                            style = MaterialTheme.typography.labelSmall,
-                                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                            maxLines = 1,
-                                                            overflow = TextOverflow.Ellipsis
-                                                        )
-                                                        if (e.referenceNo.isNotBlank() || e.vendorName.isNotBlank()) {
+                                                    Column(modifier = Modifier.weight(1f)) {
+                                                        Row(
+                                                            modifier = Modifier
+                                                                .fillMaxWidth()
+                                                                .padding(end = 10.dp),
+                                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                                            verticalAlignment = Alignment.CenterVertically
+                                                        ) {
                                                             Text(
-                                                                text = listOfNotNull(
-                                                                    e.vendorName.takeIf { it.isNotBlank() },
-                                                                    e.referenceNo.takeIf { it.isNotBlank() }?.let { "Ref $it" }
-                                                                ).joinToString(" · "),
-                                                                style = MaterialTheme.typography.labelSmall,
-                                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                                text = e.title,
+                                                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
                                                                 maxLines = 1,
-                                                                overflow = TextOverflow.Ellipsis
+                                                                overflow = TextOverflow.Ellipsis,
+                                                                modifier = Modifier.weight(1f).padding(end = 8.dp)
+                                                            )
+                                                            MoneyAmountText(
+                                                                amount = e.amount,
+                                                                currencySymbol = currencySymbol,
+                                                                kind = MoneyKind.EXPENSE,
+                                                                showSign = true,
+                                                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)
                                                             )
                                                         }
-                                                        if (e.note.isNotBlank()) {
-                                                            Text(
-                                                                text = e.note,
-                                                                style = MaterialTheme.typography.labelSmall,
-                                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                                maxLines = 1,
-                                                                overflow = TextOverflow.Ellipsis
-                                                            )
-                                                        }
-                                                    }
-                                                    MoneyAmountText(
-                                                        amount = e.amount,
-                                                        currencySymbol = currencySymbol,
-                                                        kind = MoneyKind.EXPENSE,
-                                                        showSign = true,
-                                                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)
-                                                    )
-                                                    IconButton(
-                                                        onClick = { editingExpense = e },
-                                                        modifier = Modifier.testTag("edit_expense_${e.id}")
-                                                    ) {
-                                                        Icon(
-                                                            Icons.Rounded.Edit,
-                                                            contentDescription = "Edit expense",
-                                                            tint = MaterialTheme.colorScheme.primary
-                                                        )
-                                                    }
-                                                    if (canDeleteExpense) {
-                                                        IconButton(
-                                                            onClick = {
-                                                                vm.deleteExpense(actor, e.id) { res ->
-                                                                    res.onSuccess { onShowMessage("Deleted expense '${e.title}'") }
-                                                                        .onFailure { onShowMessage(it.message ?: "Delete failed") }
+                                                        Row(
+                                                            modifier = Modifier.fillMaxWidth(),
+                                                            verticalAlignment = Alignment.CenterVertically
+                                                        ) {
+                                                            Column(
+                                                                modifier = Modifier.weight(1f).padding(end = 4.dp),
+                                                                verticalArrangement = Arrangement.spacedBy(2.dp)
+                                                            ) {
+                                                                Text(
+                                                                    text = "${e.category.lowercase().replaceFirstChar { it.uppercase() }} · ${e.paymentMode} · ${e.employeeName}",
+                                                                    style = MaterialTheme.typography.labelSmall,
+                                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                                    maxLines = 1,
+                                                                    overflow = TextOverflow.Ellipsis
+                                                                )
+                                                                if (e.referenceNo.isNotBlank() || e.vendorName.isNotBlank()) {
+                                                                    Text(
+                                                                        text = listOfNotNull(
+                                                                            e.vendorName.takeIf { it.isNotBlank() },
+                                                                            e.referenceNo.takeIf { it.isNotBlank() }?.let { "Ref $it" }
+                                                                        ).joinToString(" · "),
+                                                                        style = MaterialTheme.typography.labelSmall,
+                                                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                                        maxLines = 1,
+                                                                        overflow = TextOverflow.Ellipsis
+                                                                    )
+                                                                }
+                                                                if (e.note.isNotBlank()) {
+                                                                    Text(
+                                                                        text = e.note,
+                                                                        style = MaterialTheme.typography.labelSmall,
+                                                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                                        maxLines = 1,
+                                                                        overflow = TextOverflow.Ellipsis
+                                                                    )
                                                                 }
                                                             }
-                                                        ) {
-                                                            Icon(
-                                                                Icons.Rounded.DeleteOutline,
-                                                                contentDescription = "Delete expense",
-                                                                tint = MaterialTheme.colorScheme.onSurfaceVariant
-                                                            )
+                                                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                                                IconButton(
+                                                                    onClick = { editingExpense = e },
+                                                                    modifier = Modifier.testTag("edit_expense_${e.id}")
+                                                                ) {
+                                                                    Icon(
+                                                                        Icons.Rounded.Edit,
+                                                                        contentDescription = "Edit expense",
+                                                                        tint = MaterialTheme.colorScheme.primary,
+                                                                        modifier = Modifier.size(18.dp)
+                                                                    )
+                                                                }
+                                                                if (canDeleteExpense) {
+                                                                    IconButton(
+                                                                        onClick = {
+                                                                            vm.deleteExpense(actor, e.id) { res ->
+                                                                                res.onSuccess { onShowMessage("Deleted expense '${e.title}'") }
+                                                                                    .onFailure { onShowMessage(it.message ?: "Delete failed") }
+                                                                            }
+                                                                        },
+                                                                        modifier = Modifier.testTag("delete_expense_${e.id}")
+                                                                    ) {
+                                                                        Icon(
+                                                                            Icons.Rounded.DeleteOutline,
+                                                                            contentDescription = "Delete expense",
+                                                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                                            modifier = Modifier.size(18.dp)
+                                                                        )
+                                                                    }
+                                                                }
+                                                            }
                                                         }
                                                     }
                                                 }
@@ -724,14 +749,14 @@ fun FinanceHubScreen(
                                                     shape = RoundedCornerShape(NexusRadius.md),
                                                     modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("drawer_cash_in_button")
                                                 ) {
-                                                    Text("+ Cash In", fontWeight = FontWeight.SemiBold, maxLines = 1)
+                                                    Text("+ Cash In", fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                                 }
                                                 OutlinedButton(
                                                     onClick = { drawerMovementType = "CASH_OUT" },
                                                     shape = RoundedCornerShape(NexusRadius.md),
                                                     modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("drawer_cash_out_button")
                                                 ) {
-                                                    Text("− Cash Out", fontWeight = FontWeight.SemiBold, maxLines = 1)
+                                                    Text("− Cash Out", fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                                 }
                                             }
                                             Button(
@@ -739,7 +764,7 @@ fun FinanceHubScreen(
                                                 shape = RoundedCornerShape(NexusRadius.md),
                                                 modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("drawer_close_button")
                                             ) {
-                                                Text("Close & Reconcile Register", fontWeight = FontWeight.SemiBold)
+                                                Text("Close & Reconcile Register", fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                             }
                                             if (drawerMovements.isNotEmpty()) {
                                                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -1008,12 +1033,14 @@ private fun AnalyticsTab(
                     CapsuleFilterChip(
                         label = "All Branches",
                         selected = selectedBranchId.isBlank(),
-                        onClick = { onSelectBranchFilter("") }
+                        onClick = { onSelectBranchFilter("") },
+                        modifier = Modifier.testTag("analytics_branch_all_chip")
                     )
                     CapsuleFilterChip(
                         label = "This Branch",
                         selected = selectedBranchId == currentBranchId,
-                        onClick = { onSelectBranchFilter(currentBranchId) }
+                        onClick = { onSelectBranchFilter(currentBranchId) },
+                        modifier = Modifier.testTag("analytics_branch_current_chip")
                     )
                 }
             }
@@ -1057,7 +1084,7 @@ private fun AnalyticsTab(
                     ) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalAlignment = Alignment.Top
                         ) {
                             Column(verticalArrangement = Arrangement.spacedBy(2.dp), modifier = Modifier.weight(1f)) {
@@ -1067,7 +1094,9 @@ private fun AnalyticsTab(
                                         fontWeight = FontWeight.SemiBold,
                                         letterSpacing = 0.8.sp
                                     ),
-                                    color = heroMuted
+                                    color = heroMuted,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                                 AnimatedTabularNumber(
                                     targetValue = snapshot.metrics.grossSales,
@@ -1082,7 +1111,9 @@ private fun AnalyticsTab(
                                 Text(
                                     text = "${snapshot.metrics.billCount} bills · Avg ${fmtMoney(currencySymbol, snapshot.metrics.averageBill)}",
                                     style = MaterialTheme.typography.labelMedium,
-                                    color = heroMuted
+                                    color = heroMuted,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                             }
                             if (canSeeProfit) {
@@ -1096,6 +1127,7 @@ private fun AnalyticsTab(
                                         style = MaterialTheme.typography.labelSmall.merge(TabularNumberStyle).copy(fontWeight = FontWeight.SemiBold),
                                         color = if (profitPositive) Color(0xFFD1FAE5) else Color(0xFFFFE4E6),
                                         maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
                                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
                                     )
                                 }
@@ -1127,12 +1159,15 @@ private fun AnalyticsTab(
                                 }
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
                                     Text(
                                         text = "Net Profit ${fmtMoney(currencySymbol, snapshot.netProfit)}",
                                         style = MaterialTheme.typography.labelSmall.merge(TabularNumberStyle),
-                                        color = Color(0xFFD1FAE5)
+                                        color = Color(0xFFD1FAE5),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f)
                                     )
                                     Text(
                                         text = if (snapshot.writeOffLoss > 0.005) {
@@ -1141,7 +1176,9 @@ private fun AnalyticsTab(
                                             "Expenses ${fmtMoney(currencySymbol, snapshot.totalExpenses)}"
                                         },
                                         style = MaterialTheme.typography.labelSmall.merge(TabularNumberStyle),
-                                        color = Color(0xFFFFE4E6)
+                                        color = Color(0xFFFFE4E6),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
                                     )
                                 }
                             }
@@ -1151,7 +1188,8 @@ private fun AnalyticsTab(
                             Box(
                                 modifier = Modifier
                                     .defaultMinSize(minHeight = 48.dp)
-                                    .clickable(role = Role.Button, onClick = onExportPdf),
+                                    .clickable(role = Role.Button, onClick = onExportPdf)
+                                    .testTag("analytics_export_pdf_button"),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Surface(shape = RoundedCornerShape(NexusRadius.pill), color = heroCtaBg) {
@@ -1161,14 +1199,15 @@ private fun AnalyticsTab(
                                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                                     ) {
                                         Icon(Icons.Rounded.PictureAsPdf, contentDescription = null, tint = heroCtaTint, modifier = Modifier.size(16.dp))
-                                        Text("Export PDF", style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold), color = heroCtaTint)
+                                        Text("Export PDF", style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold), color = heroCtaTint, maxLines = 1)
                                     }
                                 }
                             }
                             Box(
                                 modifier = Modifier
                                     .defaultMinSize(minHeight = 48.dp)
-                                    .clickable(role = Role.Button, onClick = onExportCsv),
+                                    .clickable(role = Role.Button, onClick = onExportCsv)
+                                    .testTag("analytics_export_csv_button"),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Surface(shape = RoundedCornerShape(NexusRadius.pill), color = pillBg) {

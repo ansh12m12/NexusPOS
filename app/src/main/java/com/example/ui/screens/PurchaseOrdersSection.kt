@@ -27,11 +27,11 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Inventory
-import androidx.compose.material.icons.rounded.ListAlt
+import androidx.compose.material.icons.automirrored.rounded.ListAlt
+import androidx.compose.material.icons.automirrored.rounded.Undo
 import androidx.compose.material.icons.rounded.LocalShipping
 import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.rounded.ShoppingCart
-import androidx.compose.material.icons.rounded.Undo
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -222,7 +222,13 @@ fun PurchaseOrdersSection(
                                     .background(statusStripColor)
                             )
                             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                Text(po.poNumber, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                                Text(
+                                    po.poNumber,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
                                 Text(
                                     "${po.supplierName} · ${NexusFormatters.formatDateTimeShort(po.createdAtMs)}",
                                     style = MaterialTheme.typography.bodySmall,
@@ -258,6 +264,7 @@ fun PurchaseOrdersSection(
                                             text = "● ${po.status}",
                                             style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
                                             color = pillFg,
+                                            maxLines = 1,
                                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
                                         )
                                     }
@@ -277,7 +284,9 @@ fun PurchaseOrdersSection(
                                 Text(
                                     metaParts.joinToString(" · "),
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                             }
                             if (po.status == "RECEIVED" || po.status == "PARTIAL" || po.paidAmount > 0.005) {
@@ -902,7 +911,7 @@ fun CreatePoDialog(
         }
 
         FormSectionCard(
-            icon = Icons.Rounded.ListAlt,
+            icon = Icons.AutoMirrored.Rounded.ListAlt,
             title = "Order Lines",
             subtitle = "Adjust quantities, tap Edit for exact cost/batch, or remove lines",
             accentContainer = MaterialTheme.colorScheme.tertiaryContainer,
@@ -950,7 +959,7 @@ fun CreatePoDialog(
                                 },
                                 modifier = Modifier.heightIn(min = 48.dp)
                             ) {
-                                Icon(Icons.Rounded.Undo, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Icon(Icons.AutoMirrored.Rounded.Undo, contentDescription = null, modifier = Modifier.size(16.dp))
                                 Spacer(Modifier.width(4.dp))
                                 Text("Undo")
                             }
