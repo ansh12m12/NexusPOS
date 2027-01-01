@@ -172,13 +172,18 @@ object NexusFormatters {
     fun formatDateHeader(timeMs: Long, nowMs: Long = System.currentTimeMillis()): String {
         val now = calNow.get()!!.apply { timeInMillis = nowMs }
         val entry = calEntry.get()!!.apply { timeInMillis = timeMs }
-        val sameYear = now.get(Calendar.YEAR) == entry.get(Calendar.YEAR)
-        val dayDiff = now.get(Calendar.DAY_OF_YEAR) - entry.get(Calendar.DAY_OF_YEAR)
-        return when {
-            sameYear && dayDiff == 0 -> "Today"
-            sameYear && dayDiff == 1 -> "Yesterday"
-            else -> formatDateFull(timeMs)
+        val nowYear = now.get(Calendar.YEAR)
+        val nowDay = now.get(Calendar.DAY_OF_YEAR)
+        val entryYear = entry.get(Calendar.YEAR)
+        val entryDay = entry.get(Calendar.DAY_OF_YEAR)
+        if (entryYear == nowYear && entryDay == nowDay) {
+            return "Today"
         }
+        now.add(Calendar.DAY_OF_YEAR, -1)
+        if (entryYear == now.get(Calendar.YEAR) && entryDay == now.get(Calendar.DAY_OF_YEAR)) {
+            return "Yesterday"
+        }
+        return formatDateFull(timeMs)
     }
 
     /** Formats a monetary value with 2 decimal places and the currency symbol (e.g., "₹1250.00"). */
