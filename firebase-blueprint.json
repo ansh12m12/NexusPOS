@@ -242,6 +242,7 @@
         "billInvoiceNo": { "type": "string" },
         "employeeId": { "type": "string" },
         "employeeName": { "type": "string" },
+        "referenceNo": { "type": "string" },
         "createdAtMs": { "type": "integer" },
         "createdByUid": { "type": "string" },
         "createdAt": { "type": "string", "format": "date-time" }

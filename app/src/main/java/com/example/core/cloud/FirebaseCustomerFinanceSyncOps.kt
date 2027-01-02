@@ -8,6 +8,7 @@ import com.google.firebase.firestore.DocumentChange
 import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.Query
 import com.google.firebase.firestore.SetOptions
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.channels.awaitClose
@@ -26,41 +27,44 @@ internal class FirebaseCustomerFinanceSyncOps(
 ) {
     private fun safeFinite(v: Double): Double = if (v.isFinite()) v else 0.0
 
+    private fun buildCustomerPayload(customer: CustomerEntity, uid: String): Map<String, Any?> {
+        val segment = customer.segment.takeIf { it in setOf("REGULAR", "VIP", "WHOLESALE", "NEW") } ?: "REGULAR"
+        val status = if (customer.status == "ARCHIVED") "ARCHIVED" else "ACTIVE"
+        return mapOf(
+            "orgId" to customer.orgId,
+            "customerCode" to customer.customerCode.trim().take(40).ifBlank { customer.id.take(16) },
+            "name" to customer.name.trim().take(120).ifBlank { "Customer" },
+            "companyName" to customer.companyName.trim().take(120),
+            "identityTitle" to customer.identityTitle.trim().take(80),
+            "phone" to customer.phone.take(32),
+            "email" to customer.email.take(120),
+            "address" to customer.address.take(300),
+            "gstin" to customer.gstin.take(32),
+            "dobText" to customer.dobText.take(32),
+            "segment" to segment,
+            "creditLimit" to safeFinite(customer.creditLimit).coerceAtLeast(0.0),
+            "defaultDiscountPercent" to safeFinite(customer.defaultDiscountPercent).coerceIn(0.0, 100.0),
+            "defaultDueDays" to customer.defaultDueDays.coerceIn(0, 365),
+            "reminderConsent" to customer.reminderConsent,
+            "overdueChargeEnabled" to customer.overdueChargeEnabled,
+            "autoCreditSmsEnabled" to customer.autoCreditSmsEnabled,
+            "creditSmsPresetId" to customer.creditSmsPresetId.take(64),
+            "notes" to customer.notes.take(500),
+            "status" to status,
+            "createdAtMs" to customer.createdAtMs.coerceAtLeast(0L),
+            "updatedAtMs" to customer.updatedAtMs.coerceAtLeast(0L),
+            "updatedByUid" to uid,
+            "updatedAt" to FieldValue.serverTimestamp()
+        )
+    }
+
     suspend fun pushCustomer(customer: CustomerEntity): Result<Unit> {
         val path = "orgs/${customer.orgId}/customers/${customer.id}"
         return try {
             val uid = requireUid()
-            val segment = customer.segment.takeIf { it in setOf("REGULAR", "VIP", "WHOLESALE", "NEW") } ?: "REGULAR"
-            val status = if (customer.status == "ARCHIVED") "ARCHIVED" else "ACTIVE"
-            val payload = mapOf(
-                "orgId" to customer.orgId,
-                "customerCode" to customer.customerCode.trim().take(40).ifBlank { customer.id.take(16) },
-                "name" to customer.name.trim().take(120).ifBlank { "Customer" },
-                "companyName" to customer.companyName.trim().take(120),
-                "identityTitle" to customer.identityTitle.trim().take(80),
-                "phone" to customer.phone.take(32),
-                "email" to customer.email.take(120),
-                "address" to customer.address.take(300),
-                "gstin" to customer.gstin.take(32),
-                "dobText" to customer.dobText.take(32),
-                "segment" to segment,
-                "creditLimit" to safeFinite(customer.creditLimit).coerceAtLeast(0.0),
-                "defaultDiscountPercent" to safeFinite(customer.defaultDiscountPercent).coerceIn(0.0, 100.0),
-                "defaultDueDays" to customer.defaultDueDays.coerceIn(0, 365),
-                "reminderConsent" to customer.reminderConsent,
-                "overdueChargeEnabled" to customer.overdueChargeEnabled,
-                "autoCreditSmsEnabled" to customer.autoCreditSmsEnabled,
-                "creditSmsPresetId" to customer.creditSmsPresetId.take(64),
-                "notes" to customer.notes.take(500),
-                "status" to status,
-                "createdAtMs" to customer.createdAtMs.coerceAtLeast(0L),
-                "updatedAtMs" to customer.updatedAtMs.coerceAtLeast(0L),
-                "updatedByUid" to uid,
-                "updatedAt" to FieldValue.serverTimestamp()
-            )
             db.collection("orgs").document(customer.orgId)
                 .collection("customers").document(customer.id)
-                .set(payload, SetOptions.merge()).await()
+                .set(buildCustomerPayload(customer, uid), SetOptions.merge()).await()
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
@@ -68,6 +72,22 @@ internal class FirebaseCustomerFinanceSyncOps(
             handleFirestoreError(e, OperationType.WRITE, path)
             Result.failure(e)
         }
+    }
+
+    suspend fun pushCustomersBatch(customers: List<CustomerEntity>): Set<String> {
+        val uid = try {
+            requireUid()
+        } catch (_: Exception) {
+            return customers.mapTo(mutableSetOf()) { it.id }
+        }
+        return commitUpsertsInBatches(
+            db = db,
+            items = customers,
+            idOf = { it.id },
+            refOf = { db.collection("orgs").document(it.orgId).collection("customers").document(it.id) },
+            payloadOf = { buildCustomerPayload(it, uid) },
+            fallbackSingle = ::pushCustomer
+        )
     }
 
     suspend fun pushCreditLedgerEntry(entry: CreditLedgerEntity): Result<Unit> {
@@ -106,8 +126,8 @@ internal class FirebaseCustomerFinanceSyncOps(
             )
             val ref = db.collection("orgs").document(entry.orgId)
                 .collection("credit_ledger").document(entry.id)
-            // Strict append-only idempotency check.
-            if (!ref.get().await().exists()) {
+            // Strict append-only idempotency check (cache first to cut redundant server reads).
+            if (!existsInCacheOrServer(ref)) {
                 ref.set(payload).await()
             }
             Result.success(Unit)
@@ -147,7 +167,11 @@ internal class FirebaseCustomerFinanceSyncOps(
             )
             val ref = db.collection("orgs").document(expense.orgId)
                 .collection("expenses").document(expense.id)
-            ref.set(payload, com.google.firebase.firestore.SetOptions.merge()).await()
+            // Rules restrict updates to owner soft-delete fields only; check cache before server read so
+            // delta/full re-pushes never trigger PERMISSION_DENIED or revert a deleted tombstone.
+            if (!existsInCacheOrServer(ref)) {
+                ref.set(payload).await()
+            }
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
@@ -184,12 +208,9 @@ internal class FirebaseCustomerFinanceSyncOps(
     suspend fun fetchCustomers(orgId: String, sinceMs: Long = 0L): Result<List<CustomerEntity>> = try {
         requireUid()
         val col = db.collection("orgs").document(orgId).collection("customers")
-        val snap = if (sinceMs > 0L) {
-            col.whereGreaterThan("updatedAt", Timestamp(Date(sinceMs))).get().await()
-        } else {
-            col.get().await()
-        }
-        Result.success(snap.documents.mapNotNull { decodeCustomer(it, orgId) })
+        val baseQuery = if (sinceMs > 0L) col.whereGreaterThan("updatedAt", Timestamp(Date(sinceMs))) else col
+        val docs = fetchPaginatedDocuments(baseQuery, "updatedAt")
+        Result.success(docs.mapNotNull { decodeCustomer(it, orgId) })
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {
@@ -200,12 +221,9 @@ internal class FirebaseCustomerFinanceSyncOps(
     suspend fun fetchCreditLedger(orgId: String, sinceMs: Long = 0L): Result<List<CreditLedgerEntity>> = try {
         requireUid()
         val col = db.collection("orgs").document(orgId).collection("credit_ledger")
-        val snap = if (sinceMs > 0L) {
-            col.whereGreaterThan("createdAt", Timestamp(Date(sinceMs))).get().await()
-        } else {
-            col.get().await()
-        }
-        Result.success(snap.documents.mapNotNull { decodeCreditLedger(it, orgId) })
+        val baseQuery = if (sinceMs > 0L) col.whereGreaterThan("createdAt", Timestamp(Date(sinceMs))) else col
+        val docs = fetchPaginatedDocuments(baseQuery, "createdAt")
+        Result.success(docs.mapNotNull { decodeCreditLedger(it, orgId) })
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {
@@ -216,12 +234,9 @@ internal class FirebaseCustomerFinanceSyncOps(
     suspend fun fetchExpenses(orgId: String, sinceMs: Long = 0L): Result<List<RemoteExpenseRecord>> = try {
         requireUid()
         val col = db.collection("orgs").document(orgId).collection("expenses")
-        val snap = if (sinceMs > 0L) {
-            col.whereGreaterThan("updatedAt", Timestamp(Date(sinceMs))).get().await()
-        } else {
-            col.get().await()
-        }
-        Result.success(snap.documents.mapNotNull { decodeExpense(it, orgId) })
+        val baseQuery = if (sinceMs > 0L) col.whereGreaterThan("updatedAt", Timestamp(Date(sinceMs))) else col
+        val docs = fetchPaginatedDocuments(baseQuery, "updatedAt")
+        Result.success(docs.mapNotNull { decodeExpense(it, orgId) })
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {
@@ -231,9 +246,12 @@ internal class FirebaseCustomerFinanceSyncOps(
 
     fun observeRemoteCustomers(orgId: String): Flow<List<CustomerEntity>> = callbackFlow {
         val reg = db.collection("orgs").document(orgId).collection("customers")
+            .orderBy("updatedAt", Query.Direction.DESCENDING)
+            .limit(FirestoreQueryLimits.REALTIME_CATALOG_LIMIT)
             .addSnapshotListener { snapshot, error ->
                 if (error != null) {
                     handleFirestoreError(error, OperationType.LIST, "orgs/$orgId/customers")
+                    close(error)
                     return@addSnapshotListener
                 }
                 if (snapshot != null) {
@@ -248,9 +266,12 @@ internal class FirebaseCustomerFinanceSyncOps(
 
     fun observeRemoteCreditLedger(orgId: String): Flow<List<CreditLedgerEntity>> = callbackFlow {
         val reg = db.collection("orgs").document(orgId).collection("credit_ledger")
+            .orderBy("createdAt", Query.Direction.DESCENDING)
+            .limit(FirestoreQueryLimits.REALTIME_LEDGER_LIMIT)
             .addSnapshotListener { snapshot, error ->
                 if (error != null) {
                     handleFirestoreError(error, OperationType.LIST, "orgs/$orgId/credit_ledger")
+                    close(error)
                     return@addSnapshotListener
                 }
                 if (snapshot != null) {
@@ -265,9 +286,12 @@ internal class FirebaseCustomerFinanceSyncOps(
 
     fun observeRemoteExpenses(orgId: String): Flow<List<RemoteExpenseRecord>> = callbackFlow {
         val reg = db.collection("orgs").document(orgId).collection("expenses")
+            .orderBy("updatedAt", Query.Direction.DESCENDING)
+            .limit(FirestoreQueryLimits.REALTIME_SALES_LIMIT)
             .addSnapshotListener { snapshot, error ->
                 if (error != null) {
                     handleFirestoreError(error, OperationType.LIST, "orgs/$orgId/expenses")
+                    close(error)
                     return@addSnapshotListener
                 }
                 if (snapshot != null) {

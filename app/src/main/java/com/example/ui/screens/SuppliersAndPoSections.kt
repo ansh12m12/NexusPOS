@@ -993,7 +993,7 @@ private fun SupplierPaymentDialog(
             modifier = Modifier.fillMaxWidth()
         )
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
-            listOf("UPI", "CASH", "BANK", "CARD").forEach { m ->
+            listOf("UPI", "CASH", "BANK").forEach { m ->
                 CapsuleFilterChip(label = m, selected = mode == m, onClick = { mode = m })
             }
         }

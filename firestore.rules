@@ -253,11 +253,12 @@ service cloud.firestore {
              isOptionalString(data, 'note', 500) &&
              isOptionalString(data, 'billSaleId', 128) &&
              isOptionalString(data, 'billInvoiceNo', 64) &&
-             data.employeeId is string && isValidId(data.employeeId) &&
-             data.employeeName is string && data.employeeName.size() >= 1 && data.employeeName.size() <= 100 &&
-             data.createdAtMs is int && data.createdAtMs >= 0 &&
-             isOptionalString(data, 'createdByUid', 128) &&
-             isValidTimestamp(data.createdAt);
+              data.employeeId is string && isValidId(data.employeeId) &&
+              data.employeeName is string && data.employeeName.size() >= 1 && data.employeeName.size() <= 100 &&
+              isOptionalString(data, 'referenceNo', 80) &&
+              data.createdAtMs is int && data.createdAtMs >= 0 &&
+              isOptionalString(data, 'createdByUid', 128) &&
+              isValidTimestamp(data.createdAt);
     }
 
     function isValidExpense(data, orgId) {
@@ -362,16 +363,22 @@ service cloud.firestore {
                            incoming().diff(existing()).affectedKeys().hasOnly(['businessName', 'businessType', 'currencyCode', 'taxScheme', 'gstin', 'phone', 'address', 'joinCode', 'defaultLanguage', 'memberUids', 'syncVersion', 'updatedAt'])
                          ) ||
                          (
-                           // Staff self-join using an active owner-issued shop code
+                           // Staff self-join using an active, non-expired owner-issued shop code (self UID only)
+                           !(request.auth.uid in existing().memberUids) &&
                            incoming().diff(existing()).affectedKeys().hasOnly(['memberUids', 'joinCode', 'updatedAt']) &&
                            'joinCode' in incoming() &&
                            isValidShopCode(incoming().joinCode) &&
                            exists(/databases/$(database)/documents/shop_codes/$(incoming().joinCode)) &&
                            get(/databases/$(database)/documents/shop_codes/$(incoming().joinCode)).data.orgId == orgId &&
                            get(/databases/$(database)/documents/shop_codes/$(incoming().joinCode)).data.active == true &&
+                           (
+                             get(/databases/$(database)/documents/shop_codes/$(incoming().joinCode)).data.expiresAtMs == 0 ||
+                             get(/databases/$(database)/documents/shop_codes/$(incoming().joinCode)).data.expiresAtMs >= request.time.toMillis()
+                           ) &&
                            request.auth.uid in incoming().memberUids &&
                            incoming().memberUids.hasAll(existing().memberUids) &&
-                           incoming().memberUids.size() <= existing().memberUids.size() + 1 &&
+                           incoming().memberUids.hasOnly(existing().memberUids.concat([request.auth.uid])) &&
+                           incoming().memberUids.size() == existing().memberUids.size() + 1 &&
                            incoming().memberUids.size() <= 50
                          )
                        );
@@ -414,6 +421,7 @@ service cloud.firestore {
                          incoming().keys().hasAll(['orgId', 'ownerUid', 'memberUids', 'branchId', 'employeeId', 'employeeName', 'action', 'entityType', 'details', 'createdAt']) &&
                          incoming().keys().hasOnly(['orgId', 'ownerUid', 'memberUids', 'branchId', 'employeeId', 'employeeName', 'action', 'entityType', 'entityId', 'details', 'createdAt']) &&
                          request.auth.uid in incoming().memberUids &&
+                         incoming().ownerUid == get(/databases/$(database)/documents/orgs/$(orgId)).data.ownerUid &&
                          isValidAuditLog(incoming(), orgId) &&
                          isOrgMember(orgId);
 
@@ -427,11 +435,17 @@ service cloud.firestore {
 
         allow create: if isValidId(orgId) && isValidId(productId) &&
                          isOrgMember(orgId) &&
+                         incoming().keys().hasAll(['orgId', 'name', 'sku', 'purchasePrice', 'sellingPrice', 'wholesalePrice', 'mrp', 'taxRatePercent', 'minStock', 'maxStock', 'stockQty', 'sellByWeight', 'hasVariants', 'status', 'createdAtMs', 'updatedAtMs', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['orgId', 'name', 'sku', 'barcode', 'categoryName', 'brandName', 'description', 'purchasePrice', 'sellingPrice', 'wholesalePrice', 'mrp', 'taxRatePercent', 'hsnCode', 'unit', 'minStock', 'maxStock', 'stockQty', 'sellByWeight', 'hasVariants', 'variantSummary', 'tags', 'status', 'createdAtMs', 'updatedAtMs', 'updatedByUid', 'updatedAt']) &&
+                         (!('updatedByUid' in incoming()) || incoming().updatedByUid == request.auth.uid) &&
                          isValidProduct(incoming(), orgId);
 
         allow update: if isValidId(orgId) && isValidId(productId) &&
                          isOrgMember(orgId) &&
+                         incoming().keys().hasOnly(['orgId', 'name', 'sku', 'barcode', 'categoryName', 'brandName', 'description', 'purchasePrice', 'sellingPrice', 'wholesalePrice', 'mrp', 'taxRatePercent', 'hsnCode', 'unit', 'minStock', 'maxStock', 'stockQty', 'sellByWeight', 'hasVariants', 'variantSummary', 'tags', 'status', 'createdAtMs', 'updatedAtMs', 'updatedByUid', 'updatedAt']) &&
                          incoming().orgId == existing().orgId &&
+                         incoming().createdAtMs == existing().createdAtMs &&
+                         (!('updatedByUid' in incoming()) || incoming().updatedByUid == request.auth.uid) &&
                          isValidProduct(incoming(), orgId);
 
         allow delete: if isValidId(orgId) && isValidId(productId) && isOrgOwner(orgId);
@@ -443,6 +457,9 @@ service cloud.firestore {
 
         allow create: if isValidId(orgId) && isValidId(movementId) &&
                          isOrgMember(orgId) &&
+                         incoming().keys().hasAll(['orgId', 'idempotencyKey', 'branchId', 'productId', 'productName', 'refType', 'qtyDelta', 'balanceAfter', 'employeeId', 'employeeName', 'createdAtMs', 'createdAt']) &&
+                         incoming().keys().hasOnly(['orgId', 'idempotencyKey', 'branchId', 'productId', 'productName', 'variantId', 'variantName', 'batchNumber', 'refType', 'refId', 'qtyDelta', 'balanceAfter', 'unitCost', 'note', 'employeeId', 'employeeName', 'createdAtMs', 'createdByUid', 'createdAt']) &&
+                         (!('createdByUid' in incoming()) || incoming().createdByUid == request.auth.uid) &&
                          isValidStockMovement(incoming(), orgId);
 
         allow update: if false;
@@ -455,11 +472,17 @@ service cloud.firestore {
 
         allow create: if isValidId(orgId) && isValidId(saleId) &&
                          isOrgMember(orgId) &&
+                         incoming().keys().hasAll(['orgId', 'branchId', 'invoiceNo', 'docType', 'status', 'cashierId', 'cashierName', 'taxInclusive', 'subtotal', 'discountTotal', 'invoiceDiscountType', 'invoiceDiscountValue', 'taxTotal', 'grandTotal', 'costTotal', 'paidTotal', 'creditTotal', 'docstatus', 'amendmentSeq', 'itemsJson', 'paymentsJson', 'createdAtMs', 'updatedAtMs', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['orgId', 'branchId', 'invoiceNo', 'docType', 'status', 'customerId', 'customerName', 'cashierId', 'cashierName', 'taxInclusive', 'subtotal', 'discountTotal', 'invoiceDiscountType', 'invoiceDiscountValue', 'taxTotal', 'grandTotal', 'costTotal', 'paidTotal', 'creditTotal', 'paymentSummary', 'notes', 'refSaleId', 'docstatus', 'amendedFrom', 'amendmentSeq', 'appliedPricingRuleSummary', 'itemsJson', 'paymentsJson', 'createdAtMs', 'updatedAtMs', 'updatedByUid', 'updatedAt']) &&
+                         (!('updatedByUid' in incoming()) || incoming().updatedByUid == request.auth.uid) &&
                          isValidSale(incoming(), orgId);
 
         allow update: if isValidId(orgId) && isValidId(saleId) &&
                          isOrgMember(orgId) &&
+                         incoming().keys().hasOnly(['orgId', 'branchId', 'invoiceNo', 'docType', 'status', 'customerId', 'customerName', 'cashierId', 'cashierName', 'taxInclusive', 'subtotal', 'discountTotal', 'invoiceDiscountType', 'invoiceDiscountValue', 'taxTotal', 'grandTotal', 'costTotal', 'paidTotal', 'creditTotal', 'paymentSummary', 'notes', 'refSaleId', 'docstatus', 'amendedFrom', 'amendmentSeq', 'appliedPricingRuleSummary', 'itemsJson', 'paymentsJson', 'createdAtMs', 'updatedAtMs', 'updatedByUid', 'updatedAt']) &&
                          incoming().orgId == existing().orgId &&
+                         incoming().createdAtMs == existing().createdAtMs &&
+                         (!('updatedByUid' in incoming()) || incoming().updatedByUid == request.auth.uid) &&
                          isValidSale(incoming(), orgId);
 
         allow delete: if isValidId(orgId) && isValidId(saleId) && isOrgOwner(orgId);
@@ -471,11 +494,17 @@ service cloud.firestore {
 
         allow create: if isValidId(orgId) && isValidId(customerId) &&
                          isOrgMember(orgId) &&
+                         incoming().keys().hasAll(['orgId', 'customerCode', 'name', 'segment', 'creditLimit', 'defaultDiscountPercent', 'defaultDueDays', 'reminderConsent', 'overdueChargeEnabled', 'autoCreditSmsEnabled', 'status', 'createdAtMs', 'updatedAtMs', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['orgId', 'customerCode', 'name', 'companyName', 'identityTitle', 'phone', 'email', 'address', 'gstin', 'dobText', 'segment', 'creditLimit', 'defaultDiscountPercent', 'defaultDueDays', 'reminderConsent', 'overdueChargeEnabled', 'autoCreditSmsEnabled', 'creditSmsPresetId', 'notes', 'status', 'createdAtMs', 'updatedAtMs', 'updatedByUid', 'updatedAt']) &&
+                         (!('updatedByUid' in incoming()) || incoming().updatedByUid == request.auth.uid) &&
                          isValidCustomer(incoming(), orgId);
 
         allow update: if isValidId(orgId) && isValidId(customerId) &&
                          isOrgMember(orgId) &&
+                         incoming().keys().hasOnly(['orgId', 'customerCode', 'name', 'companyName', 'identityTitle', 'phone', 'email', 'address', 'gstin', 'dobText', 'segment', 'creditLimit', 'defaultDiscountPercent', 'defaultDueDays', 'reminderConsent', 'overdueChargeEnabled', 'autoCreditSmsEnabled', 'creditSmsPresetId', 'notes', 'status', 'createdAtMs', 'updatedAtMs', 'updatedByUid', 'updatedAt']) &&
                          incoming().orgId == existing().orgId &&
+                         incoming().createdAtMs == existing().createdAtMs &&
+                         (!('updatedByUid' in incoming()) || incoming().updatedByUid == request.auth.uid) &&
                          isValidCustomer(incoming(), orgId);
 
         allow delete: if isValidId(orgId) && isValidId(customerId) && isOrgOwner(orgId);
@@ -487,6 +516,9 @@ service cloud.firestore {
 
         allow create: if isValidId(orgId) && isValidId(entryId) &&
                          isOrgMember(orgId) &&
+                         incoming().keys().hasAll(['orgId', 'idempotencyKey', 'branchId', 'customerId', 'customerName', 'entryType', 'debit', 'credit', 'dueDateMs', 'employeeId', 'employeeName', 'createdAtMs', 'createdAt']) &&
+                         incoming().keys().hasOnly(['orgId', 'idempotencyKey', 'branchId', 'customerId', 'customerName', 'entryType', 'refId', 'debit', 'credit', 'paymentMode', 'dueDateMs', 'note', 'billSaleId', 'billInvoiceNo', 'employeeId', 'employeeName', 'referenceNo', 'createdAtMs', 'createdByUid', 'createdAt']) &&
+                         (!('createdByUid' in incoming()) || incoming().createdByUid == request.auth.uid) &&
                          isValidCreditLedgerEntry(incoming(), orgId);
 
         allow update: if false;
@@ -499,6 +531,9 @@ service cloud.firestore {
 
         allow create: if isValidId(orgId) && isValidId(expenseId) &&
                          isOrgMember(orgId) &&
+                         incoming().keys().hasAll(['orgId', 'branchId', 'category', 'title', 'amount', 'paymentMode', 'employeeId', 'employeeName', 'incurredAtMs', 'createdAtMs', 'deleted', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['orgId', 'branchId', 'category', 'title', 'amount', 'paymentMode', 'vendorName', 'referenceNo', 'note', 'employeeId', 'employeeName', 'incurredAtMs', 'createdAtMs', 'deleted', 'createdByUid', 'updatedAt']) &&
+                         (!('createdByUid' in incoming()) || incoming().createdByUid == request.auth.uid) &&
                          incoming().deleted == false &&
                          isValidExpense(incoming(), orgId);
 
@@ -518,11 +553,17 @@ service cloud.firestore {
 
         allow create: if isValidId(orgId) && isValidId(billId) &&
                          isOrgMember(orgId) &&
+                         incoming().keys().hasAll(['orgId', 'branchId', 'label', 'cartJson', 'discountType', 'discountValue', 'taxInclusive', 'cashierName', 'status', 'createdAtMs', 'updatedAtMs', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['orgId', 'branchId', 'label', 'customerId', 'customerName', 'cartJson', 'discountType', 'discountValue', 'taxInclusive', 'notes', 'cashierName', 'status', 'createdAtMs', 'updatedAtMs', 'updatedByUid', 'updatedAt']) &&
+                         (!('updatedByUid' in incoming()) || incoming().updatedByUid == request.auth.uid) &&
                          isValidHeldBill(incoming(), orgId);
 
         allow update: if isValidId(orgId) && isValidId(billId) &&
                          isOrgMember(orgId) &&
+                         incoming().keys().hasOnly(['orgId', 'branchId', 'label', 'customerId', 'customerName', 'cartJson', 'discountType', 'discountValue', 'taxInclusive', 'notes', 'cashierName', 'status', 'createdAtMs', 'updatedAtMs', 'updatedByUid', 'updatedAt']) &&
                          incoming().orgId == existing().orgId &&
+                         incoming().createdAtMs == existing().createdAtMs &&
+                         (!('updatedByUid' in incoming()) || incoming().updatedByUid == request.auth.uid) &&
                          isValidHeldBill(incoming(), orgId);
 
         allow delete: if isValidId(orgId) && isValidId(billId) && isOrgOwner(orgId);

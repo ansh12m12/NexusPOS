@@ -15,6 +15,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import androidx.lifecycle.viewModelScope
 import androidx.room.Room
@@ -151,10 +152,10 @@ class PosCustomerAndCreditCheckoutTest {
             }
         }
 
-        // All four quick tender buttons (including Credit) are visible after scrolling into view
+        // Quick tender buttons (Cash, UPI, Credit) are visible after scrolling; Card is removed
         composeRule.onNodeWithTag("quick_tender_cash").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("quick_tender_upi").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithTag("quick_tender_card").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("quick_tender_card").assertDoesNotExist()
         composeRule.onNodeWithTag("quick_tender_credit").performScrollTo().assertIsDisplayed()
 
         // Without a customer selected, credit checkout cannot submit
@@ -170,6 +171,33 @@ class PosCustomerAndCreditCheckoutTest {
         composeRule.waitForIdle()
         assertEquals("CREDIT", confirmedMethod)
         assertEquals(500.0, confirmedAmount, 0.01)
+    }
+
+    @Test
+    fun checkoutPaymentDialog_blocksNonCashOverpayment() {
+        composeRule.setContent {
+            RetailCoreTheme(darkTheme = false, palette = ThemePalette.WARM_CERAMIC) {
+                CheckoutPaymentDialog(
+                    grandTotal = 500.0,
+                    selectedCustomer = null,
+                    customerBalance = 0.0,
+                    canOverrideCreditLimit = false,
+                    currencySymbol = "₹",
+                    initialPaymentMethod = "UPI",
+                    onConfirm = { _, _, _, _, _ -> },
+                    onDismiss = {}
+                )
+            }
+        }
+
+        val upiField = composeRule.onNodeWithTag("pay_input_upi")
+        upiField.performScrollTo()
+        upiField.performTextClearance()
+        upiField.performTextInput("600")
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithText("Non-cash exceeds total by").assertIsDisplayed()
+        composeRule.onNodeWithTag("checkout_confirm_button").assertIsNotEnabled()
     }
 
     @Test
@@ -242,6 +270,7 @@ class PosCustomerAndCreditCheckoutTest {
                 }
             }
 
+            composeRule.runOnIdle {}
             composeRule.waitUntil(timeoutMillis = 15_000L) {
                 posVm.products.value.isNotEmpty() && posVm.customers.value.isNotEmpty()
             }

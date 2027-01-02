@@ -76,7 +76,7 @@ object BillSplitCalculator {
         for (line in lines) {
             val safeLine = if (line.lineTotal.isFinite() && line.lineTotal > 0.0) line.lineTotal else 0.0
             val lineShare = safeLine * scale
-            val guestIdx = assignments[line.source.productId]
+            val guestIdx = assignments[line.source.lineKey] ?: assignments[line.source.productId]
             if (guestIdx != null && guestIdx in 1..count) {
                 rawBuckets[guestIdx - 1] += lineShare
                 assignedRaw += lineShare

@@ -22,13 +22,16 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import java.util.UUID
@@ -59,11 +62,15 @@ class MultiDeviceSyncEngine(
         enqueueEntity = { orgId, type, entityId, op, versionMs ->
             enqueueEntity(orgId, type, entityId, op, versionMs)
         },
-        finishQueueAttempt = ::finishQueueAttempt
+        finishQueueAttempt = { item, result -> finishQueueAttempt(item, result) }
     )
 
     private val retentionManager = SyncRetentionManager(db = db, prefs = prefs)
+    private val lifecycleLock = Any()
+    private val syncMutex = Mutex()
+    private val queueMutex = Mutex()
 
+    @Volatile
     private var activeOrgId: String? = null
     private var realtimeJob: Job? = null
     private var eventJob: Job? = null
@@ -71,29 +78,31 @@ class MultiDeviceSyncEngine(
     private var shopCodeJob: Job? = null
 
     fun startIfEnabled(orgId: String, userUid: String?) {
-        shopCodeJob?.cancel()
-        shopCodeJob = null
-        if (orgId.isBlank() || userUid.isNullOrBlank()) {
-            stop()
-            return
-        }
-        shopCodeJob = scope.launch {
-            val enabled = prefs.isCloudSyncEnabled(orgId)
-            if (enabled) {
-                startRealtime(orgId)
-                onSyncEnabledChanged?.invoke(orgId, true)
-                retentionManager.pruneIfDue(orgId).takeIf { it.ran }?.let { summary ->
-                    _status.update { it.copy(lastPrunedCount = summary.totalPruned) }
-                }
-            } else {
-                stopRealtimeListeners()
-                onSyncEnabledChanged?.invoke(orgId, false)
-                _status.update { it.copy(enabled = false, isListening = false) }
+        synchronized(lifecycleLock) {
+            shopCodeJob?.cancel()
+            shopCodeJob = null
+            if (orgId.isBlank() || userUid.isNullOrBlank()) {
+                stopRealtimeListenersLocked()
+                return
             }
-            refreshHealthCounts(orgId)
-            prefs.observeCloudShopCode(orgId).distinctUntilChanged().collect { code ->
-                if (activeOrgId == orgId || !enabled) {
-                    _status.update { it.copy(activeShopCode = code) }
+            shopCodeJob = scope.launch {
+                val enabled = prefs.isCloudSyncEnabled(orgId)
+                if (enabled) {
+                    startRealtime(orgId)
+                    onSyncEnabledChanged?.invoke(orgId, true)
+                    retentionManager.pruneIfDue(orgId).takeIf { it.ran }?.let { summary ->
+                        _status.update { it.copy(lastPrunedCount = summary.totalPruned) }
+                    }
+                } else {
+                    stopRealtimeListeners()
+                    onSyncEnabledChanged?.invoke(orgId, false)
+                    _status.update { it.copy(enabled = false, isListening = false) }
+                }
+                refreshHealthCounts(orgId)
+                prefs.observeCloudShopCode(orgId).distinctUntilChanged().collect { code ->
+                    if (activeOrgId == orgId || !enabled) {
+                        _status.update { it.copy(activeShopCode = code) }
+                    }
                 }
             }
         }
@@ -101,13 +110,14 @@ class MultiDeviceSyncEngine(
 
     fun startRealtime(orgId: String) {
         if (orgId.isBlank()) return
-        if (activeOrgId == orgId && realtimeJob?.isActive == true) return
-        stopRealtimeListeners()
-        activeOrgId = orgId
-        _status.update { it.copy(enabled = true, isListening = true, lastError = "") }
-        onSyncEnabledChanged?.invoke(orgId, true)
+        synchronized(lifecycleLock) {
+            if (activeOrgId == orgId && realtimeJob?.isActive == true) return
+            stopRealtimeListenersLocked()
+            activeOrgId = orgId
+            _status.update { it.copy(enabled = true, isListening = true, lastError = "") }
+            onSyncEnabledChanged?.invoke(orgId, true)
 
-        realtimeJob = scope.launch {
+            realtimeJob = scope.launch {
             launch {
                 cloud.observeRemoteProducts(orgId)
                     .catch { e ->
@@ -223,12 +233,16 @@ class MultiDeviceSyncEngine(
             }
         }
 
-        connectivity?.let { monitor ->
-            connectivityJob = scope.launch {
-                monitor.isOnline.distinctUntilChanged().collect { online ->
-                    if (online) {
-                        flushRetryQueue(orgId)
-                        runDeltaSync(orgId)
+            connectivity?.let { monitor ->
+                connectivityJob = scope.launch {
+                    monitor.isOnline.distinctUntilChanged().collectLatest { online ->
+                        if (online) {
+                            // Debounce flaky mobile handoffs; runDeltaSync already flushes the retry queue.
+                            delay(RECONNECT_DEBOUNCE_MS)
+                            if (activeOrgId == orgId) {
+                                runDeltaSync(orgId)
+                            }
+                        }
                     }
                 }
             }
@@ -236,6 +250,12 @@ class MultiDeviceSyncEngine(
     }
 
     private fun stopRealtimeListeners() {
+        synchronized(lifecycleLock) {
+            stopRealtimeListenersLocked()
+        }
+    }
+
+    private fun stopRealtimeListenersLocked() {
         realtimeJob?.cancel()
         eventJob?.cancel()
         connectivityJob?.cancel()
@@ -247,9 +267,11 @@ class MultiDeviceSyncEngine(
     }
 
     fun stop() {
-        shopCodeJob?.cancel()
-        shopCodeJob = null
-        stopRealtimeListeners()
+        synchronized(lifecycleLock) {
+            shopCodeJob?.cancel()
+            shopCodeJob = null
+            stopRealtimeListenersLocked()
+        }
     }
 
     suspend fun enableAndSaveWizard(orgId: String, enabled: Boolean) {
@@ -574,20 +596,35 @@ class MultiDeviceSyncEngine(
 
     /**
      * Bandwidth-efficient delta sync:
-     * - If no watermark exists yet, automatically bootstraps with [runFullSync].
-     * - Otherwise pushes only records changed since the last push watermark (plus pending queue),
-     *   pulls only docs with server timestamp > (watermark - 5s overlap), updates watermarks,
-     *   and runs periodic retention pruning.
+     * - Single-flight guarded so WorkManager, reconnect listeners, and manual triggers never stampede.
+     * - If no watermark exists yet, automatically bootstraps with [runFullSyncUnlocked].
+     * - Advances `lastPushMs` ONLY when every push in the cycle succeeds (prevents silent data loss).
+     * - Fetches all 7 collections in parallel and applies them in dependency order, propagating failures.
      */
     suspend fun runDeltaSync(
         orgId: String,
         onProgress: ((String) -> Unit)? = null
     ): Result<MultiDeviceSyncStatus> {
-        val wm = prefs.loadSyncWatermarks(orgId)
-        if (!wm.hasAnyWatermark()) {
-            return runFullSync(orgId, onProgress)
+        if (!syncMutex.tryLock()) {
+            return Result.success(_status.value)
         }
         return try {
+            runDeltaSyncUnlocked(orgId, onProgress)
+        } finally {
+            syncMutex.unlock()
+        }
+    }
+
+    private suspend fun runDeltaSyncUnlocked(
+        orgId: String,
+        onProgress: ((String) -> Unit)? = null
+    ): Result<MultiDeviceSyncStatus> {
+        val wm = prefs.loadSyncWatermarks(orgId)
+        if (!wm.hasAnyWatermark()) {
+            return runFullSyncUnlocked(orgId, onProgress)
+        }
+        return try {
+            val previousLastSyncedAtMs = _status.value.lastSyncedAtMs
             _status.update { it.copy(isSyncing = true, lastError = "") }
             val pushStartMs = System.currentTimeMillis()
             val safePushSince = wm.safeSince(wm.lastPushMs)
@@ -600,87 +637,87 @@ class MultiDeviceSyncEngine(
             } else {
                 db.productDao().getAllForSync(orgId)
             }
-            var pCount = pushConcurrently(changedProducts) { cloud.pushProduct(it).isSuccess }
+            val pFailed = cloud.pushProductsBatch(changedProducts)
+            val pPush = PushBatchOutcome(succeeded = changedProducts.size - pFailed.size, failed = pFailed.size)
+            var pCount = pPush.succeeded
 
             val changedMovements = if (safePushSince > 0L) {
                 db.stockMovementDao().getChangedSince(orgId, safePushSince)
             } else {
                 db.stockMovementDao().getAllForSync(orgId)
             }
-            var mCount = pushConcurrently(changedMovements) { cloud.pushStockMovement(it).isSuccess }
+            val mPush = pushConcurrently(changedMovements) { cloud.pushStockMovement(it).isSuccess }
+            var mCount = mPush.succeeded
 
             val changedSales = if (safePushSince > 0L) {
                 db.saleDao().getChangedSince(orgId, safePushSince)
             } else {
                 db.saleDao().getAllForSync(orgId)
             }
-            var sCount = pushSalesBatched(changedSales)
+            val sPush = pushSalesBatched(changedSales)
+            var sCount = sPush.succeeded
 
-            var cCount = customerFinance.pushAllCustomers(orgId, safePushSince)
-            var lCount = customerFinance.pushAllLedger(orgId, safePushSince)
-            var eCount = customerFinance.pushAllExpenses(orgId, safePushSince)
+            val cPush = customerFinance.pushAllCustomers(orgId, safePushSince)
+            val lPush = customerFinance.pushAllLedger(orgId, safePushSince)
+            val ePush = customerFinance.pushAllExpenses(orgId, safePushSince)
+            var cCount = cPush.succeeded
+            var lCount = lPush.succeeded
+            var eCount = ePush.succeeded
 
             val changedHeldBills = if (safePushSince > 0L) {
                 db.heldBillDao().getChangedSince(orgId, safePushSince)
             } else {
                 db.heldBillDao().getAllForOrg(orgId)
             }
-            var hCount = pushConcurrently(changedHeldBills) { bill ->
-                val rec = RemoteHeldBillRecord(
+            val heldRecords = changedHeldBills.map { bill ->
+                RemoteHeldBillRecord(
                     bill = bill,
                     status = RemoteHeldBillRecord.STATUS_ACTIVE,
                     updatedAtMs = bill.updatedAtMs
                 )
-                cloud.pushHeldBill(rec).isSuccess
             }
-            prefs.setSyncLastPushMs(orgId, pushStartMs)
+            val hFailed = cloud.pushHeldBillsBatch(heldRecords)
+            val hPush = PushBatchOutcome(succeeded = heldRecords.size - hFailed.size, failed = hFailed.size)
+            var hCount = hPush.succeeded
+
+            val totalPushFailures = pPush.failed + mPush.failed + sPush.failed +
+                cPush.failed + lPush.failed + ePush.failed + hPush.failed
+            if (totalPushFailures == 0) {
+                prefs.setSyncLastPushMs(orgId, pushStartMs)
+            }
 
             onProgress?.invoke("Pulling new branch updates...")
-            cloud.fetchProductsSince(orgId, wm.safeSince(wm.productsMs)).getOrNull()?.let { list ->
-                applyRemoteProducts(orgId, list)
-                pCount = maxOf(pCount, list.size)
-                list.maxOfOrNull { it.updatedAtMs }?.let { prefs.updateSyncWatermark(orgId, SyncCollectionKey.PRODUCTS, it) }
-            }
-            cloud.fetchStockMovementsSince(orgId, wm.safeSince(wm.stockMovementsMs)).getOrNull()?.let { list ->
-                applyRemoteStockMovements(orgId, list)
-                mCount = maxOf(mCount, list.size)
-                list.maxOfOrNull { it.createdAtMs }?.let { prefs.updateSyncWatermark(orgId, SyncCollectionKey.STOCK_MOVEMENTS, it) }
-            }
-            cloud.fetchSalesSince(orgId, wm.safeSince(wm.salesMs)).getOrNull()?.let { list ->
-                applyRemoteSales(orgId, list)
-                sCount = maxOf(sCount, list.size)
-                list.maxOfOrNull { it.sale.updatedAtMs }?.let { prefs.updateSyncWatermark(orgId, SyncCollectionKey.SALES, it) }
-            }
-            cloud.fetchCustomersSince(orgId, wm.safeSince(wm.customersMs)).getOrNull()?.let { list ->
-                applyRemoteCustomers(orgId, list)
-                cCount = maxOf(cCount, list.size)
-                list.maxOfOrNull { it.updatedAtMs }?.let { prefs.updateSyncWatermark(orgId, SyncCollectionKey.CUSTOMERS, it) }
-            }
-            cloud.fetchCreditLedgerSince(orgId, wm.safeSince(wm.creditLedgerMs)).getOrNull()?.let { list ->
-                applyRemoteCreditLedger(orgId, list)
-                lCount = maxOf(lCount, list.size)
-                list.maxOfOrNull { it.createdAtMs }?.let { prefs.updateSyncWatermark(orgId, SyncCollectionKey.CREDIT_LEDGER, it) }
-            }
-            cloud.fetchExpensesSince(orgId, wm.safeSince(wm.expensesMs)).getOrNull()?.let { list ->
-                applyRemoteExpenses(orgId, list)
-                eCount = maxOf(eCount, list.count { !it.deleted })
-                list.maxOfOrNull { it.expense.createdAtMs }?.let { prefs.updateSyncWatermark(orgId, SyncCollectionKey.EXPENSES, it) }
-            }
-            cloud.fetchHeldBillsSince(orgId, wm.safeSince(wm.heldBillsMs)).getOrNull()?.let { list ->
-                applyRemoteHeldBills(orgId, list)
-                hCount = maxOf(hCount, list.count { it.isActive })
-                list.maxOfOrNull { it.updatedAtMs }?.let { prefs.updateSyncWatermark(orgId, SyncCollectionKey.HELD_BILLS, it) }
-            }
+            val pulls = fetchAllCollectionsParallel(orgId, wm, isDelta = true)
+            val pullErrors = applyPulledCollections(
+                orgId = orgId,
+                pulls = pulls,
+                onCounts = { p, m, s, c, l, e, h ->
+                    pCount = maxOf(pCount, p)
+                    mCount = maxOf(mCount, m)
+                    sCount = maxOf(sCount, s)
+                    cCount = maxOf(cCount, c)
+                    lCount = maxOf(lCount, l)
+                    eCount = maxOf(eCount, e)
+                    hCount = maxOf(hCount, h)
+                }
+            )
 
             val retention = retentionManager.pruneIfDue(orgId)
             val now = System.currentTimeMillis()
-            prefs.setLastSyncedAt(now)
+            val errors = buildList {
+                if (totalPushFailures > 0) add("$totalPushFailures local upload(s) failed")
+                addAll(pullErrors)
+            }
+            val errorMsg = errors.joinToString("; ").take(240)
+            if (errors.isEmpty()) {
+                prefs.setLastSyncedAt(now)
+            }
             val pending = db.syncQueueDao().countPending(orgId)
             val openConflicts = db.syncConflictDao().countOpen(orgId)
             val nextStatus = _status.value.copy(
                 enabled = true,
                 isSyncing = false,
-                lastSyncedAtMs = now,
+                lastSyncedAtMs = if (errors.isEmpty()) now else previousLastSyncedAtMs,
                 pendingQueueCount = pending,
                 openConflictsCount = openConflicts,
                 lastProductsSynced = pCount,
@@ -692,10 +729,14 @@ class MultiDeviceSyncEngine(
                 lastHeldBillsSynced = hCount,
                 lastPrunedCount = if (retention.ran) retention.totalPruned else _status.value.lastPrunedCount,
                 lastSyncMode = "DELTA",
-                lastError = ""
+                lastError = errorMsg
             )
             _status.value = nextStatus
-            Result.success(nextStatus)
+            if (errors.isEmpty()) {
+                Result.success(nextStatus)
+            } else {
+                Result.failure(IllegalStateException(errorMsg))
+            }
         } catch (e: CancellationException) {
             _status.update { it.copy(isSyncing = false) }
             throw e
@@ -709,87 +750,102 @@ class MultiDeviceSyncEngine(
     suspend fun runFullSync(
         orgId: String,
         onProgress: ((String) -> Unit)? = null
+    ): Result<MultiDeviceSyncStatus> {
+        if (!syncMutex.tryLock()) {
+            return Result.success(_status.value)
+        }
+        return try {
+            runFullSyncUnlocked(orgId, onProgress)
+        } finally {
+            syncMutex.unlock()
+        }
+    }
+
+    private suspend fun runFullSyncUnlocked(
+        orgId: String,
+        onProgress: ((String) -> Unit)? = null
     ): Result<MultiDeviceSyncStatus> = try {
+        val previousLastSyncedAtMs = _status.value.lastSyncedAtMs
         _status.update { it.copy(isSyncing = true, lastError = "") }
         val pushStartMs = System.currentTimeMillis()
 
         onProgress?.invoke("Uploading catalog items...")
         val localProducts = db.productDao().getAllForSync(orgId)
-        var pCount = pushConcurrently(localProducts) { cloud.pushProduct(it).isSuccess }
+        val pFailed = cloud.pushProductsBatch(localProducts)
+        val pPush = PushBatchOutcome(succeeded = localProducts.size - pFailed.size, failed = pFailed.size)
+        var pCount = pPush.succeeded
 
         onProgress?.invoke("Uploading stock movements...")
         val localMovements = db.stockMovementDao().getAllForSync(orgId)
-        var mCount = pushConcurrently(localMovements) { cloud.pushStockMovement(it).isSuccess }
+        val mPush = pushConcurrently(localMovements) { cloud.pushStockMovement(it).isSuccess }
+        var mCount = mPush.succeeded
 
         onProgress?.invoke("Uploading sales & receipts...")
         val localSales = db.saleDao().getAllForSync(orgId)
-        var sCount = pushSalesBatched(localSales)
+        val sPush = pushSalesBatched(localSales)
+        var sCount = sPush.succeeded
 
         onProgress?.invoke("Uploading customers, khata & expenses...")
-        var cCount = customerFinance.pushAllCustomers(orgId)
-        var lCount = customerFinance.pushAllLedger(orgId)
-        var eCount = customerFinance.pushAllExpenses(orgId)
+        val cPush = customerFinance.pushAllCustomers(orgId)
+        val lPush = customerFinance.pushAllLedger(orgId)
+        val ePush = customerFinance.pushAllExpenses(orgId)
+        var cCount = cPush.succeeded
+        var lCount = lPush.succeeded
+        var eCount = ePush.succeeded
 
         onProgress?.invoke("Sharing held bills...")
         val localHeldBills = db.heldBillDao().getAllForOrg(orgId)
-        var hCount = pushConcurrently(localHeldBills) { bill ->
-            val rec = RemoteHeldBillRecord(
+        val localHeldRecords = localHeldBills.map { bill ->
+            RemoteHeldBillRecord(
                 bill = bill,
                 status = RemoteHeldBillRecord.STATUS_ACTIVE,
                 updatedAtMs = bill.updatedAtMs
             )
-            cloud.pushHeldBill(rec).isSuccess
         }
-        prefs.setSyncLastPushMs(orgId, pushStartMs)
+        val hFailed = cloud.pushHeldBillsBatch(localHeldRecords)
+        val hPush = PushBatchOutcome(succeeded = localHeldRecords.size - hFailed.size, failed = hFailed.size)
+        var hCount = hPush.succeeded
+
+        val totalPushFailures = pPush.failed + mPush.failed + sPush.failed +
+            cPush.failed + lPush.failed + ePush.failed + hPush.failed
+        if (totalPushFailures == 0) {
+            prefs.setSyncLastPushMs(orgId, pushStartMs)
+        }
 
         onProgress?.invoke("Downloading updates & replaying ledgers...")
-        cloud.fetchProducts(orgId).getOrNull()?.let { remoteProducts ->
-            applyRemoteProducts(orgId, remoteProducts)
-            pCount = maxOf(pCount, remoteProducts.size)
-            remoteProducts.maxOfOrNull { it.updatedAtMs }?.let { prefs.updateSyncWatermark(orgId, SyncCollectionKey.PRODUCTS, it) }
-        }
-        cloud.fetchStockMovements(orgId).getOrNull()?.let { remoteMoves ->
-            applyRemoteStockMovements(orgId, remoteMoves)
-            mCount = maxOf(mCount, remoteMoves.size)
-            remoteMoves.maxOfOrNull { it.createdAtMs }?.let { prefs.updateSyncWatermark(orgId, SyncCollectionKey.STOCK_MOVEMENTS, it) }
-        }
-        cloud.fetchSales(orgId).getOrNull()?.let { remoteSales ->
-            applyRemoteSales(orgId, remoteSales)
-            sCount = maxOf(sCount, remoteSales.size)
-            remoteSales.maxOfOrNull { it.sale.updatedAtMs }?.let { prefs.updateSyncWatermark(orgId, SyncCollectionKey.SALES, it) }
-        }
-        cloud.fetchCustomers(orgId).getOrNull()?.let { remoteCustomers ->
-            applyRemoteCustomers(orgId, remoteCustomers)
-            cCount = maxOf(cCount, remoteCustomers.size)
-            remoteCustomers.maxOfOrNull { it.updatedAtMs }?.let { prefs.updateSyncWatermark(orgId, SyncCollectionKey.CUSTOMERS, it) }
-        }
-        cloud.fetchCreditLedger(orgId).getOrNull()?.let { remoteLedger ->
-            applyRemoteCreditLedger(orgId, remoteLedger)
-            lCount = maxOf(lCount, remoteLedger.size)
-            remoteLedger.maxOfOrNull { it.createdAtMs }?.let { prefs.updateSyncWatermark(orgId, SyncCollectionKey.CREDIT_LEDGER, it) }
-        }
-        cloud.fetchExpenses(orgId).getOrNull()?.let { remoteExpenses ->
-            applyRemoteExpenses(orgId, remoteExpenses)
-            eCount = maxOf(eCount, remoteExpenses.count { !it.deleted })
-            remoteExpenses.maxOfOrNull { it.expense.createdAtMs }?.let { prefs.updateSyncWatermark(orgId, SyncCollectionKey.EXPENSES, it) }
-        }
-        cloud.fetchHeldBillsSince(orgId, 0L).getOrNull()?.let { remoteHeld ->
-            applyRemoteHeldBills(orgId, remoteHeld)
-            hCount = maxOf(hCount, remoteHeld.count { it.isActive })
-            remoteHeld.maxOfOrNull { it.updatedAtMs }?.let { prefs.updateSyncWatermark(orgId, SyncCollectionKey.HELD_BILLS, it) }
-        }
+        val pulls = fetchAllCollectionsParallel(orgId, SyncWatermarks(), isDelta = false)
+        val pullErrors = applyPulledCollections(
+            orgId = orgId,
+            pulls = pulls,
+            onCounts = { p, m, s, c, l, e, h ->
+                pCount = maxOf(pCount, p)
+                mCount = maxOf(mCount, m)
+                sCount = maxOf(sCount, s)
+                cCount = maxOf(cCount, c)
+                lCount = maxOf(lCount, l)
+                eCount = maxOf(eCount, e)
+                hCount = maxOf(hCount, h)
+            }
+        )
 
         flushRetryQueue(orgId)
         val retention = retentionManager.pruneIfDue(orgId)
 
         val now = System.currentTimeMillis()
-        prefs.setLastSyncedAt(now)
+        val errors = buildList {
+            if (totalPushFailures > 0) add("$totalPushFailures local upload(s) failed")
+            addAll(pullErrors)
+        }
+        val errorMsg = errors.joinToString("; ").take(240)
+        if (errors.isEmpty()) {
+            prefs.setLastSyncedAt(now)
+        }
         val pending = db.syncQueueDao().countPending(orgId)
         val openConflicts = db.syncConflictDao().countOpen(orgId)
         val nextStatus = _status.value.copy(
             enabled = true,
             isSyncing = false,
-            lastSyncedAtMs = now,
+            lastSyncedAtMs = if (errors.isEmpty()) now else previousLastSyncedAtMs,
             pendingQueueCount = pending,
             openConflictsCount = openConflicts,
             lastProductsSynced = pCount,
@@ -801,10 +857,14 @@ class MultiDeviceSyncEngine(
             lastHeldBillsSynced = hCount,
             lastPrunedCount = if (retention.ran) retention.totalPruned else _status.value.lastPrunedCount,
             lastSyncMode = "FULL",
-            lastError = ""
+            lastError = errorMsg
         )
         _status.value = nextStatus
-        Result.success(nextStatus)
+        if (errors.isEmpty()) {
+            Result.success(nextStatus)
+        } else {
+            Result.failure(IllegalStateException(errorMsg))
+        }
     } catch (e: CancellationException) {
         _status.update { it.copy(isSyncing = false) }
         throw e
@@ -814,6 +874,113 @@ class MultiDeviceSyncEngine(
         Result.failure(e)
     }
 
+    private data class PulledBatch(
+        val products: Result<List<ProductEntity>>,
+        val movements: Result<List<StockMovementEntity>>,
+        val sales: Result<List<CloudSaleBundle>>,
+        val customers: Result<List<com.example.core.database.CustomerEntity>>,
+        val ledger: Result<List<com.example.core.database.CreditLedgerEntity>>,
+        val expenses: Result<List<RemoteExpenseRecord>>,
+        val heldBills: Result<List<RemoteHeldBillRecord>>
+    )
+
+    private suspend fun fetchAllCollectionsParallel(
+        orgId: String,
+        wm: SyncWatermarks,
+        isDelta: Boolean
+    ): PulledBatch = coroutineScope {
+        val productsDeferred = async {
+            if (isDelta) cloud.fetchProductsSince(orgId, wm.safeSince(wm.productsMs)) else cloud.fetchProducts(orgId)
+        }
+        val movementsDeferred = async {
+            if (isDelta) cloud.fetchStockMovementsSince(orgId, wm.safeSince(wm.stockMovementsMs)) else cloud.fetchStockMovements(orgId)
+        }
+        val salesDeferred = async {
+            if (isDelta) cloud.fetchSalesSince(orgId, wm.safeSince(wm.salesMs)) else cloud.fetchSales(orgId)
+        }
+        val customersDeferred = async {
+            if (isDelta) cloud.fetchCustomersSince(orgId, wm.safeSince(wm.customersMs)) else cloud.fetchCustomers(orgId)
+        }
+        val ledgerDeferred = async {
+            if (isDelta) cloud.fetchCreditLedgerSince(orgId, wm.safeSince(wm.creditLedgerMs)) else cloud.fetchCreditLedger(orgId)
+        }
+        val expensesDeferred = async {
+            if (isDelta) cloud.fetchExpensesSince(orgId, wm.safeSince(wm.expensesMs)) else cloud.fetchExpenses(orgId)
+        }
+        val heldBillsDeferred = async {
+            if (isDelta) cloud.fetchHeldBillsSince(orgId, wm.safeSince(wm.heldBillsMs)) else cloud.fetchHeldBillsSince(orgId, 0L)
+        }
+        PulledBatch(
+            products = productsDeferred.await(),
+            movements = movementsDeferred.await(),
+            sales = salesDeferred.await(),
+            customers = customersDeferred.await(),
+            ledger = ledgerDeferred.await(),
+            expenses = expensesDeferred.await(),
+            heldBills = heldBillsDeferred.await()
+        )
+    }
+
+    private suspend fun applyPulledCollections(
+        orgId: String,
+        pulls: PulledBatch,
+        onCounts: (p: Int, m: Int, s: Int, c: Int, l: Int, e: Int, h: Int) -> Unit
+    ): List<String> {
+        val errors = mutableListOf<String>()
+        var pCount = 0
+        var mCount = 0
+        var sCount = 0
+        var cCount = 0
+        var lCount = 0
+        var eCount = 0
+        var hCount = 0
+
+        pulls.products.onSuccess { list ->
+            applyRemoteProducts(orgId, list)
+            pCount = list.size
+            list.maxOfOrNull { it.updatedAtMs }?.let { prefs.updateSyncWatermark(orgId, SyncCollectionKey.PRODUCTS, it) }
+        }.onFailure { errors.add("products: ${it.message ?: "pull failed"}") }
+
+        pulls.movements.onSuccess { list ->
+            applyRemoteStockMovements(orgId, list)
+            mCount = list.size
+            list.maxOfOrNull { it.createdAtMs }?.let { prefs.updateSyncWatermark(orgId, SyncCollectionKey.STOCK_MOVEMENTS, it) }
+        }.onFailure { errors.add("stock: ${it.message ?: "pull failed"}") }
+
+        pulls.sales.onSuccess { list ->
+            applyRemoteSales(orgId, list)
+            sCount = list.size
+            list.maxOfOrNull { it.sale.updatedAtMs }?.let { prefs.updateSyncWatermark(orgId, SyncCollectionKey.SALES, it) }
+        }.onFailure { errors.add("sales: ${it.message ?: "pull failed"}") }
+
+        pulls.customers.onSuccess { list ->
+            applyRemoteCustomers(orgId, list)
+            cCount = list.size
+            list.maxOfOrNull { it.updatedAtMs }?.let { prefs.updateSyncWatermark(orgId, SyncCollectionKey.CUSTOMERS, it) }
+        }.onFailure { errors.add("customers: ${it.message ?: "pull failed"}") }
+
+        pulls.ledger.onSuccess { list ->
+            applyRemoteCreditLedger(orgId, list)
+            lCount = list.size
+            list.maxOfOrNull { it.createdAtMs }?.let { prefs.updateSyncWatermark(orgId, SyncCollectionKey.CREDIT_LEDGER, it) }
+        }.onFailure { errors.add("khata: ${it.message ?: "pull failed"}") }
+
+        pulls.expenses.onSuccess { list ->
+            applyRemoteExpenses(orgId, list)
+            eCount = list.count { !it.deleted }
+            list.maxOfOrNull { it.expense.createdAtMs }?.let { prefs.updateSyncWatermark(orgId, SyncCollectionKey.EXPENSES, it) }
+        }.onFailure { errors.add("expenses: ${it.message ?: "pull failed"}") }
+
+        pulls.heldBills.onSuccess { list ->
+            applyRemoteHeldBills(orgId, list)
+            hCount = list.count { it.isActive }
+            list.maxOfOrNull { it.updatedAtMs }?.let { prefs.updateSyncWatermark(orgId, SyncCollectionKey.HELD_BILLS, it) }
+        }.onFailure { errors.add("held bills: ${it.message ?: "pull failed"}") }
+
+        onCounts(pCount, mCount, sCount, cCount, lCount, eCount, hCount)
+        return errors
+    }
+
     suspend fun runRetentionNow(orgId: String): SyncRetentionSummary {
         val summary = retentionManager.pruneIfDue(orgId, force = true)
         _status.update { it.copy(lastPrunedCount = summary.totalPruned) }
@@ -821,65 +988,87 @@ class MultiDeviceSyncEngine(
     }
 
     suspend fun flushRetryQueue(orgId: String): Int {
-        val now = System.currentTimeMillis()
-        val pending = db.syncQueueDao().getPendingBatch(orgId, 50)
-            .filter { it.nextRetryMs <= now }
-        var succeeded = 0
-        for (item in pending) {
-            val res: Result<Unit> = when (item.entityType) {
-                "PRODUCT" -> {
-                    val p = db.productDao().getById(item.entityId)
-                    if (p == null) Result.success(Unit) else cloud.pushProduct(p)
-                }
-                "STOCK_MOVEMENT" -> {
-                    val mv = db.stockMovementDao().getById(item.entityId)
-                    if (mv == null) Result.success(Unit) else cloud.pushStockMovement(mv)
-                }
-                "SALE" -> {
-                    val sale = db.saleDao().getSaleById(item.entityId)
-                    if (sale == null) {
-                        Result.success(Unit)
-                    } else {
-                        val items = db.saleDao().getItemsForSale(sale.id)
-                        val payments = db.saleDao().getPaymentsForSale(sale.id)
-                        cloud.pushSale(CloudSaleBundle(sale, items, payments))
+        if (!queueMutex.tryLock()) return 0
+        return try {
+            val now = System.currentTimeMillis()
+            val pending = db.syncQueueDao().getReadyPendingBatch(orgId, now, 50)
+            var succeeded = 0
+            var anyFailed = false
+            var consecutiveFailures = 0
+            for (item in pending) {
+                val res: Result<Unit> = when (item.entityType) {
+                    "PRODUCT" -> {
+                        val p = db.productDao().getById(item.entityId)
+                        if (p == null) Result.success(Unit) else cloud.pushProduct(p)
                     }
-                }
-                "HELD_BILL" -> {
-                    val bill = db.heldBillDao().getById(item.entityId)
-                    if (bill == null) {
-                        Result.success(Unit)
-                    } else {
-                        cloud.pushHeldBill(
-                            RemoteHeldBillRecord(bill = bill, status = RemoteHeldBillRecord.STATUS_ACTIVE, updatedAtMs = now)
+                    "STOCK_MOVEMENT" -> {
+                        val mv = db.stockMovementDao().getById(item.entityId)
+                        if (mv == null) Result.success(Unit) else cloud.pushStockMovement(mv)
+                    }
+                    "SALE" -> {
+                        val sale = db.saleDao().getSaleById(item.entityId)
+                        if (sale == null) {
+                            Result.success(Unit)
+                        } else {
+                            val items = db.saleDao().getItemsForSale(sale.id)
+                            val payments = db.saleDao().getPaymentsForSale(sale.id)
+                            cloud.pushSale(CloudSaleBundle(sale, items, payments))
+                        }
+                    }
+                    "HELD_BILL" -> {
+                        val bill = db.heldBillDao().getById(item.entityId)
+                        if (bill == null) {
+                            Result.success(Unit)
+                        } else {
+                            cloud.pushHeldBill(
+                                RemoteHeldBillRecord(bill = bill, status = RemoteHeldBillRecord.STATUS_ACTIVE, updatedAtMs = now)
+                            )
+                        }
+                    }
+                    "HELD_BILL_TOMBSTONE" -> {
+                        val status = RemoteHeldBillRecord.normalizeStatus(item.operation)
+                        val stub = HeldBillEntity(
+                            id = item.entityId,
+                            orgId = item.orgId,
+                            branchId = "default_branch",
+                            label = "Closed Held Bill",
+                            cartJson = "[]",
+                            cashierName = "Cashier",
+                            createdAtMs = item.createdAtMs
                         )
+                        cloud.pushHeldBill(RemoteHeldBillRecord(bill = stub, status = status, updatedAtMs = now))
+                    }
+                    else -> customerFinance.retryItem(item) ?: continue
+                }
+                val attempt = finishQueueAttempt(item, res, scheduleBackgroundRetry = false)
+                if (attempt.isSuccess) {
+                    succeeded++
+                    consecutiveFailures = 0
+                } else {
+                    anyFailed = true
+                    consecutiveFailures++
+                    val errText = attempt.exceptionOrNull()?.message.orEmpty()
+                    val isAuthError = errText.contains("Sign-In required", ignoreCase = true) ||
+                        errText.contains("UNAUTHENTICATED", ignoreCase = true)
+                    if (isAuthError || consecutiveFailures >= MAX_CONSECUTIVE_QUEUE_FAILURES) {
+                        break
                     }
                 }
-                "HELD_BILL_TOMBSTONE" -> {
-                    val status = RemoteHeldBillRecord.normalizeStatus(item.operation)
-                    val stub = HeldBillEntity(
-                        id = item.entityId,
-                        orgId = item.orgId,
-                        branchId = "default_branch",
-                        label = "Closed Held Bill",
-                        cartJson = "[]",
-                        cashierName = "Cashier",
-                        createdAtMs = item.createdAtMs
-                    )
-                    cloud.pushHeldBill(RemoteHeldBillRecord(bill = stub, status = status, updatedAtMs = now))
-                }
-                else -> customerFinance.retryItem(item) ?: continue
             }
-            if (finishQueueAttempt(item, res).isSuccess) succeeded++
+            if (anyFailed) {
+                onBackgroundSyncNeeded?.invoke(orgId)
+            }
+            val remaining = db.syncQueueDao().countPending(orgId)
+            _status.update {
+                it.copy(
+                    pendingQueueCount = remaining,
+                    lastSyncedAtMs = if (succeeded > 0) now else it.lastSyncedAtMs
+                )
+            }
+            succeeded
+        } finally {
+            queueMutex.unlock()
         }
-        val remaining = db.syncQueueDao().countPending(orgId)
-        _status.update {
-            it.copy(
-                pendingQueueCount = remaining,
-                lastSyncedAtMs = if (succeeded > 0) now else it.lastSyncedAtMs
-            )
-        }
-        return succeeded
     }
 
     internal suspend fun applyRemoteProducts(orgId: String, remoteProducts: List<ProductEntity>) {
@@ -1016,7 +1205,11 @@ class MultiDeviceSyncEngine(
         return item
     }
 
-    private suspend fun finishQueueAttempt(item: SyncQueueEntity, result: Result<Unit>): Result<Unit> {
+    private suspend fun finishQueueAttempt(
+        item: SyncQueueEntity,
+        result: Result<Unit>,
+        scheduleBackgroundRetry: Boolean = true
+    ): Result<Unit> {
         val now = System.currentTimeMillis()
         return if (result.isSuccess) {
             db.syncQueueDao().updateStatus(item.id, "SYNCED", item.retryCount, "", 0L)
@@ -1027,7 +1220,9 @@ class MultiDeviceSyncEngine(
             val msg = (result.exceptionOrNull()?.message ?: "Sync failed").take(240)
             db.syncQueueDao().updateStatus(item.id, "FAILED", nextRetry, msg, backoffAt)
             _status.update { it.copy(lastError = msg) }
-            onBackgroundSyncNeeded?.invoke(item.orgId)
+            if (scheduleBackgroundRetry) {
+                onBackgroundSyncNeeded?.invoke(item.orgId)
+            }
             Result.failure(result.exceptionOrNull() ?: IllegalStateException(msg))
         }
     }
@@ -1036,42 +1231,54 @@ class MultiDeviceSyncEngine(
         items: List<T>,
         concurrency: Int = 4,
         block: suspend (T) -> Boolean
-    ): Int {
-        if (items.isEmpty()) return 0
-        if (items.size == 1) return if (block(items.first())) 1 else 0
+    ): PushBatchOutcome {
+        if (items.isEmpty()) return PushBatchOutcome()
+        if (items.size == 1) {
+            return if (block(items.first())) PushBatchOutcome(succeeded = 1) else PushBatchOutcome(failed = 1)
+        }
         val semaphore = Semaphore(concurrency)
         val successCount = AtomicInteger(0)
+        val failCount = AtomicInteger(0)
         coroutineScope {
             items.map { item ->
                 async {
                     semaphore.withPermit {
-                        if (block(item)) successCount.incrementAndGet()
+                        if (block(item)) successCount.incrementAndGet() else failCount.incrementAndGet()
                     }
                 }
             }.awaitAll()
         }
-        return successCount.get()
+        return PushBatchOutcome(succeeded = successCount.get(), failed = failCount.get())
     }
 
     private suspend fun pushSalesBatched(
         sales: List<com.example.core.database.SaleEntity>
-    ): Int {
-        if (sales.isEmpty()) return 0
+    ): PushBatchOutcome {
+        if (sales.isEmpty()) return PushBatchOutcome()
         val itemsBySale = HashMap<String, MutableList<com.example.core.database.SaleItemEntity>>(sales.size)
         val paymentsBySale = HashMap<String, MutableList<com.example.core.database.SalePaymentEntity>>(sales.size)
         for (chunk in sales.map { it.id }.chunked(200)) {
             db.saleDao().getItemsForSales(chunk).groupByTo(itemsBySale) { it.saleId }
             db.saleDao().getPaymentsForSales(chunk).groupByTo(paymentsBySale) { it.saleId }
         }
-        return pushConcurrently(sales) { sale ->
-            val items = itemsBySale[sale.id].orEmpty()
-            val payments = paymentsBySale[sale.id].orEmpty()
-            cloud.pushSale(CloudSaleBundle(sale, items, payments)).isSuccess
+        val bundles = sales.map { sale ->
+            CloudSaleBundle(
+                sale = sale,
+                items = itemsBySale[sale.id].orEmpty(),
+                payments = paymentsBySale[sale.id].orEmpty()
+            )
         }
+        val failedIds = cloud.pushSalesBatch(bundles)
+        return PushBatchOutcome(succeeded = bundles.size - failedIds.size, failed = failedIds.size)
     }
 
     private fun recordError(message: String, t: Throwable) {
         _status.update { it.copy(lastError = message) }
         AppErrorLogger.logWarning("SYNC", message, "MultiDeviceSyncEngine", t)
+    }
+
+    companion object {
+        private const val RECONNECT_DEBOUNCE_MS = 1_500L
+        private const val MAX_CONSECUTIVE_QUEUE_FAILURES = 3
     }
 }

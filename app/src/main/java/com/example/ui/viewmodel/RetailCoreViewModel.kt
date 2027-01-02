@@ -84,26 +84,49 @@ class RetailCoreViewModel(
     private val _orgLoaded = MutableStateFlow(false)
     val orgLoaded: StateFlow<Boolean> = _orgLoaded.asStateFlow()
 
-    private val _settingsLoaded = MutableStateFlow(false)
-    val settingsLoaded: StateFlow<Boolean> = _settingsLoaded.asStateFlow()
+    private val _settingsLoadedOrgId = MutableStateFlow<String?>(null)
+    val settingsLoaded: StateFlow<Boolean> = combine(organisation, _settingsLoadedOrgId) { org, loadedId ->
+        if (!_orgLoaded.value) false
+        else if (org == null) true
+        else loadedId == org.id
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, false)
+
+    private val _employeesLoadedOrgId = MutableStateFlow<String?>(null)
+    val employeesLoaded: StateFlow<Boolean> = combine(organisation, _employeesLoadedOrgId) { org, loadedId ->
+        if (!_orgLoaded.value) false
+        else if (org == null) true
+        else loadedId == org.id
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, false)
 
     init {
         viewModelScope.launch {
             repository.observeOrganisations(ownerUid).collect { list ->
                 _orgLoaded.value = true
                 if (list.isEmpty()) {
-                    _settingsLoaded.value = true
+                    _settingsLoadedOrgId.value = null
+                    _employeesLoadedOrgId.value = null
                 }
             }
         }
         viewModelScope.launch {
             organisation
                 .flatMapLatest { org ->
-                    if (org == null) flowOf(null) else repository.observeSettings(org.id)
+                    if (org == null) flowOf(null) else repository.observeSettings(org.id).map { org.id }
                 }
-                .collect { settings ->
-                    if (settings != null) {
-                        _settingsLoaded.value = true
+                .collect { loadedId ->
+                    if (loadedId != null) {
+                        _settingsLoadedOrgId.value = loadedId
+                    }
+                }
+        }
+        viewModelScope.launch {
+            organisation
+                .flatMapLatest { org ->
+                    if (org == null) flowOf(null) else repository.observeEmployees(org.id).map { org.id }
+                }
+                .collect { loadedId ->
+                    if (loadedId != null) {
+                        _employeesLoadedOrgId.value = loadedId
                     }
                 }
         }
@@ -162,8 +185,8 @@ class RetailCoreViewModel(
 
     init {
         viewModelScope.launch {
-            combine(settingsLoaded, featureFlags, employees, _activeEmployee) { loaded, flags, staffList, active ->
-                if (loaded && !flags.pinLockEnabled && active == null && staffList.isNotEmpty()) {
+            combine(settingsLoaded, employeesLoaded, featureFlags, employees, _activeEmployee) { sLoaded, eLoaded, flags, staffList, active ->
+                if (sLoaded && eLoaded && !flags.pinLockEnabled && active == null && staffList.isNotEmpty()) {
                     staffList.firstOrNull { it.active && EmployeeRole.fromRaw(it.role) == EmployeeRole.OWNER }
                         ?: staffList.firstOrNull { it.active }
                 } else {

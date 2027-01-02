@@ -613,5 +613,132 @@ test("Shared branch held bills support member sync, delta query, tombstones, and
   );
 });
 
+test("Hardened rules block expired shop codes, third-party joins, shadow fields, spoofed actor UIDs, and owner spoofing", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const charlieDb = testEnv.authenticatedContext("charlie_outsider_3").firestore();
+  const now = new Date(Date.now() - 5000);
 
+  await assertSucceeds(aliceDb.collection("orgs").doc(ORG_ID).set(orgPayload(ALICE_UID, now)));
 
+  // Expired shop code cannot be redeemed
+  const expiredCode = "EXP999";
+  await assertSucceeds(
+    aliceDb.collection("shop_codes").doc(expiredCode).set({
+      code: expiredCode,
+      orgId: ORG_ID,
+      ownerUid: ALICE_UID,
+      orgName: "FreshMart Retail",
+      defaultRole: "CASHIER",
+      active: true,
+      expiresAtMs: Date.now() - 60000,
+      createdAt: now,
+    })
+  );
+  await assertFails(
+    bobDb.collection("orgs").doc(ORG_ID).update({
+      memberUids: [ALICE_UID, BOB_UID],
+      joinCode: expiredCode,
+      updatedAt: now,
+    })
+  );
+
+  // Active code allows self-join, then blocks already-joined member from adding another UID
+  const activeCode = "ACT777";
+  await assertSucceeds(
+    aliceDb.collection("shop_codes").doc(activeCode).set({
+      code: activeCode,
+      orgId: ORG_ID,
+      ownerUid: ALICE_UID,
+      orgName: "FreshMart Retail",
+      defaultRole: "CASHIER",
+      active: true,
+      expiresAtMs: Date.now() + 86400000,
+      createdAt: now,
+    })
+  );
+  await assertSucceeds(
+    bobDb.collection("orgs").doc(ORG_ID).update({
+      memberUids: [ALICE_UID, BOB_UID],
+      joinCode: activeCode,
+      updatedAt: now,
+    })
+  );
+  await assertFails(
+    bobDb.collection("orgs").doc(ORG_ID).update({
+      memberUids: [ALICE_UID, BOB_UID, "charlie_outsider_3"],
+      joinCode: activeCode,
+      updatedAt: now,
+    })
+  );
+  // Outsider cannot add someone else either
+  await assertFails(
+    charlieDb.collection("orgs").doc(ORG_ID).update({
+      memberUids: [ALICE_UID, BOB_UID, "dave_intruder_4"],
+      joinCode: activeCode,
+      updatedAt: now,
+    })
+  );
+
+  // Staff cannot spoof ownerUid on audit_logs create
+  await assertFails(
+    bobDb.collection("orgs").doc(ORG_ID).collection("audit_logs").doc("log_spoof").set({
+      orgId: ORG_ID,
+      ownerUid: BOB_UID,
+      memberUids: [BOB_UID],
+      branchId: BRANCH_ID,
+      employeeId: "emp_bob",
+      employeeName: "Bob",
+      action: "TEST",
+      entityType: "SALE",
+      details: "Spoofed owner",
+      createdAt: now,
+    })
+  );
+
+  // Shadow fields & spoofed updatedByUid blocked on products
+  const validProduct = {
+    orgId: ORG_ID,
+    name: "Espresso",
+    sku: "ESP-1",
+    purchasePrice: 30,
+    sellingPrice: 90,
+    wholesalePrice: 80,
+    mrp: 90,
+    taxRatePercent: 5,
+    minStock: 2,
+    maxStock: 50,
+    stockQty: 10,
+    sellByWeight: false,
+    hasVariants: false,
+    status: "ACTIVE",
+    createdAtMs: 1000,
+    updatedAtMs: 2000,
+    updatedByUid: BOB_UID,
+    updatedAt: now,
+  };
+  await assertFails(
+    bobDb.collection("orgs").doc(ORG_ID).collection("products").doc("p_shadow").set({
+      ...validProduct,
+      extraHack: true,
+    })
+  );
+  await assertFails(
+    bobDb.collection("orgs").doc(ORG_ID).collection("products").doc("p_spoof").set({
+      ...validProduct,
+      updatedByUid: ALICE_UID,
+    })
+  );
+  await assertSucceeds(
+    bobDb.collection("orgs").doc(ORG_ID).collection("products").doc("p_valid").set(validProduct)
+  );
+  // Mutating createdAtMs on update is rejected
+  await assertFails(
+    bobDb.collection("orgs").doc(ORG_ID).collection("products").doc("p_valid").update({
+      createdAtMs: 9999,
+      updatedAtMs: 3000,
+      updatedByUid: BOB_UID,
+      updatedAt: now,
+    })
+  );
+});

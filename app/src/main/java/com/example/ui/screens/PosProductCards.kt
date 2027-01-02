@@ -8,6 +8,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -21,6 +22,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Remove
@@ -36,6 +38,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -67,11 +70,15 @@ fun PosProductGridCard(
     onTapParent: () -> Unit,
     onSelectVariant: (ProductVariantEntity) -> Unit,
     onDecrement: (() -> Unit)? = null,
+    onDecrementVariant: ((ProductVariantEntity) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val semantics = LocalNexusSemanticColors.current
     val isWeighted = remember(product.unit, product.sellByWeight) {
         WeightUnitHelper.isWeightedProduct(product.unit, product.sellByWeight)
+    }
+    val stepDelta = remember(product.unit, product.sellByWeight) {
+        WeightUnitHelper.stepperDelta(product.unit, product.sellByWeight)
     }
     val isUnstocked = product.stockQty <= 0.0
     val stockHint = remember(product.stockQty, product.unit) {
@@ -88,16 +95,22 @@ fun PosProductGridCard(
         .fillMaxWidth()
         .let { if (variants.isNotEmpty()) it.animateContentSize(animationSpec = MotionSpec.foldSpring()) else it }
         .testTag("pos_product_${product.sku}")
+    val cardBorder = when {
+        isExpanded -> BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary)
+        qtyInCart > 0.0 -> BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.62f))
+        else -> BorderStroke(0.75.dp, semantics.borderSubtle.copy(alpha = 0.65f))
+    }
 
     Surface(
         onClick = onTapParent,
         shape = RoundedCornerShape(NexusRadius.lg),
         color = when {
-            isExpanded -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
-            qtyInCart > 0.0 -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.62f)
+            isExpanded -> lerp(MaterialTheme.colorScheme.surface, MaterialTheme.colorScheme.primaryContainer, 0.42f)
+            qtyInCart > 0.0 -> lerp(MaterialTheme.colorScheme.surface, MaterialTheme.colorScheme.primaryContainer, 0.52f)
             else -> MaterialTheme.colorScheme.surface
         },
-        shadowElevation = if (isExpanded || qtyInCart > 0.0) 4.dp else 1.dp,
+        border = cardBorder,
+        shadowElevation = if (isExpanded || qtyInCart > 0.0) 2.dp else 1.dp,
         modifier = cardModifier
     ) {
         Column(
@@ -115,30 +128,12 @@ fun PosProductGridCard(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     if (qtyInCart > 0.0) {
-                        if (onDecrement != null && variants.isEmpty()) {
-                            Surface(
-                                onClick = onDecrement,
-                                shape = CircleShape,
-                                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.9f),
-                                modifier = Modifier
-                                    .minimumInteractiveComponentSize()
-                                    .size(26.dp)
-                                    .testTag("pos_grid_dec_${product.sku.lowercase()}")
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Remove,
-                                    contentDescription = "Remove one ${product.name}",
-                                    tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.padding(5.dp)
-                                )
-                            }
-                        }
                         Surface(
                             shape = CircleShape,
                             color = MaterialTheme.colorScheme.primary
                         ) {
                             Text(
-                                text = WeightUnitHelper.friendlyWeightDisplay(qtyInCart, product.unit),
+                                text = "×${WeightUnitHelper.friendlyWeightDisplay(qtyInCart, product.unit)}",
                                 style = MaterialTheme.typography.labelSmall.merge(MonoTabularStyle),
                                 fontWeight = FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.onPrimary,
@@ -224,6 +219,67 @@ fun PosProductGridCard(
                     maxLines = 1
                 )
             }
+            if (qtyInCart > 0.0 && variants.isEmpty() && onDecrement != null) {
+                val willRemove = qtyInCart <= stepDelta + 0.0001
+                Surface(
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.surface,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 2.dp, vertical = 2.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Surface(
+                            onClick = onDecrement,
+                            shape = CircleShape,
+                            color = if (willRemove) semantics.expenseContainer else MaterialTheme.colorScheme.primaryContainer,
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .size(28.dp)
+                                .testTag("pos_grid_dec_${product.sku.lowercase()}")
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = if (willRemove) Icons.Rounded.DeleteOutline else Icons.Rounded.Remove,
+                                    contentDescription = if (willRemove) "Remove ${product.name}" else "Remove one ${product.name}",
+                                    tint = if (willRemove) semantics.expense else MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
+                        }
+                        Text(
+                            text = if (isWeighted) WeightUnitHelper.friendlyWeightDisplay(qtyInCart, product.unit) else trimPosQty(qtyInCart),
+                            style = MaterialTheme.typography.labelMedium.merge(MonoTabularStyle),
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1
+                        )
+                        Surface(
+                            onClick = onTapParent,
+                            shape = CircleShape,
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .size(28.dp)
+                                .testTag("pos_grid_inc_${product.sku.lowercase()}")
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Add,
+                                    contentDescription = "Add one ${product.name}",
+                                    tint = MaterialTheme.colorScheme.onPrimary,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
             AnimatedVisibility(
                 visible = isExpanded && variants.isNotEmpty(),
                 enter = expandVertically() + fadeIn(),
@@ -234,7 +290,8 @@ fun PosProductGridCard(
                     variants = variants,
                     cartQtyByVariantId = cartQtyByVariantId,
                     currencySymbol = currencySymbol,
-                    onSelectVariant = onSelectVariant
+                    onSelectVariant = onSelectVariant,
+                    onDecrementVariant = onDecrementVariant
                 )
             }
         }
@@ -255,6 +312,7 @@ fun PosProductListCard(
     onTapParent: () -> Unit,
     onStepQty: (Double) -> Unit,
     onSelectVariant: (ProductVariantEntity) -> Unit,
+    onDecrementVariant: ((ProductVariantEntity) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val semantics = LocalNexusSemanticColors.current
@@ -283,16 +341,22 @@ fun PosProductListCard(
         .fillMaxWidth()
         .let { if (variants.isNotEmpty()) it.animateContentSize(animationSpec = MotionSpec.foldSpring()) else it }
         .testTag("pos_product_${product.sku}")
+    val listBorder = when {
+        isExpanded -> BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary)
+        qtyInCart > 0.0 -> BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.6f))
+        else -> BorderStroke(0.75.dp, semantics.borderSubtle.copy(alpha = 0.6f))
+    }
 
     Surface(
         onClick = onTapParent,
         shape = RoundedCornerShape(NexusRadius.md),
         color = when {
-            isExpanded -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.48f)
-            qtyInCart > 0.0 -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.52f)
+            isExpanded -> lerp(MaterialTheme.colorScheme.surface, MaterialTheme.colorScheme.primaryContainer, 0.38f)
+            qtyInCart > 0.0 -> lerp(MaterialTheme.colorScheme.surface, MaterialTheme.colorScheme.primaryContainer, 0.45f)
             else -> MaterialTheme.colorScheme.surface
         },
-        shadowElevation = if (isExpanded || qtyInCart > 0.0) 3.dp else 1.dp,
+        border = listBorder,
+        shadowElevation = if (isExpanded || qtyInCart > 0.0) 2.dp else 1.dp,
         modifier = cardModifier
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
@@ -330,29 +394,49 @@ fun PosProductListCard(
                         onIncrement = { onStepQty(1.0) }
                     )
                 } else if (variants.isNotEmpty()) {
-                    Surface(
-                        shape = CircleShape,
-                        color = if (isExpanded) MaterialTheme.colorScheme.primary else semantics.tonalSurface,
-                        modifier = Modifier.testTag("pos_variant_toggle_${product.sku.lowercase()}")
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
                     ) {
-                        val tint = if (isExpanded) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
-                        Row(
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        if (qtyInCart > 0.0) {
+                            Surface(
+                                shape = CircleShape,
+                                color = MaterialTheme.colorScheme.primary
+                            ) {
+                                Text(
+                                    text = "×${WeightUnitHelper.friendlyWeightDisplay(qtyInCart, product.unit)}",
+                                    style = MaterialTheme.typography.labelSmall.merge(MonoTabularStyle),
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onPrimary,
+                                    maxLines = 1,
+                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                                )
+                            }
+                        }
+                        Surface(
+                            shape = CircleShape,
+                            color = if (isExpanded) MaterialTheme.colorScheme.primary else semantics.tonalSurface,
+                            modifier = Modifier.testTag("pos_variant_toggle_${product.sku.lowercase()}")
                         ) {
-                            Text(
-                                text = if (isExpanded) "Hide" else "Variants",
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.SemiBold,
-                                color = tint
-                            )
-                            Icon(
-                                imageVector = if (isExpanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
-                                contentDescription = if (isExpanded) "Collapse variants" else "Expand variants",
-                                tint = tint,
-                                modifier = Modifier.size(16.dp)
-                            )
+                            val tint = if (isExpanded) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Text(
+                                    text = if (isExpanded) "Hide" else "Variants",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = tint
+                                )
+                                Icon(
+                                    imageVector = if (isExpanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                                    contentDescription = if (isExpanded) "Collapse variants" else "Expand variants",
+                                    tint = tint,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
                         }
                     }
                 } else {
@@ -375,7 +459,8 @@ fun PosProductListCard(
                         variants = variants,
                         cartQtyByVariantId = cartQtyByVariantId,
                         currencySymbol = currencySymbol,
-                        onSelectVariant = onSelectVariant
+                        onSelectVariant = onSelectVariant,
+                        onDecrementVariant = onDecrementVariant
                     )
                 }
             }
@@ -390,16 +475,37 @@ private fun InlineVariantChipRow(
     variants: List<ProductVariantEntity>,
     cartQtyByVariantId: Map<String, Double>,
     currencySymbol: String,
-    onSelectVariant: (ProductVariantEntity) -> Unit
+    onSelectVariant: (ProductVariantEntity) -> Unit,
+    onDecrementVariant: ((ProductVariantEntity) -> Unit)? = null
 ) {
     val semantics = LocalNexusSemanticColors.current
+    val hasAnyInCart = variants.any { (cartQtyByVariantId[it.id] ?: 0.0) > 0.0 }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         InsetRowDivider(startIndent = 0.dp, endIndent = 0.dp)
-        Text(
-            text = "Tap a variant to add",
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = if (hasAnyInCart && onDecrementVariant != null) {
+                    "Tap variant to add · − to remove"
+                } else {
+                    "Tap a variant to add"
+                },
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            if (hasAnyInCart) {
+                val totalVarQty = variants.sumOf { cartQtyByVariantId[it.id] ?: 0.0 }
+                Text(
+                    text = "${WeightUnitHelper.formatQty(totalVarQty)} in cart",
+                    style = MaterialTheme.typography.labelSmall.merge(MonoTabularStyle),
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.primary
+                )
+            }
+        }
         FlowRow(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -409,63 +515,163 @@ private fun InlineVariantChipRow(
                 val inCart = cartQtyByVariantId[variant.id] ?: 0.0
                 val vUnit = variant.unit.ifBlank { product.unit }
                 val isWeighted = WeightUnitHelper.isWeightedProduct(vUnit, product.sellByWeight)
+                val step = WeightUnitHelper.stepperDelta(vUnit, product.sellByWeight)
+                val willRemove = inCart <= step + 0.0001
                 val isUnstocked = variant.stockQty <= 0.0
-                Surface(
-                    onClick = { onSelectVariant(variant) },
-                    shape = RoundedCornerShape(NexusRadius.md),
-                    color = if (inCart > 0.0) MaterialTheme.colorScheme.primaryContainer
-                    else semantics.tonalSurface,
-                    shadowElevation = if (inCart > 0.0) 2.dp else 0.dp,
-                    modifier = Modifier
-                        .heightIn(min = 48.dp)
-                        .testTag("pos_inline_variant_${variant.sku.lowercase()}")
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 13.dp, vertical = 7.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                val chipFill = if (inCart > 0.0) {
+                    lerp(MaterialTheme.colorScheme.surface, MaterialTheme.colorScheme.primaryContainer, 0.85f)
+                } else {
+                    semantics.tonalSurface
+                }
+                val chipBorder = if (inCart > 0.0) {
+                    BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.68f))
+                } else {
+                    BorderStroke(0.75.dp, semantics.borderSubtle.copy(alpha = 0.6f))
+                }
+
+                if (inCart > 0.0 && onDecrementVariant != null) {
+                    Surface(
+                        shape = RoundedCornerShape(NexusRadius.md),
+                        color = chipFill,
+                        border = chipBorder,
+                        shadowElevation = 0.dp,
+                        modifier = Modifier.heightIn(min = 48.dp)
                     ) {
-                        Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
-                            Text(
-                                text = variant.variantName,
-                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                                color = if (inCart > 0.0) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
-                                maxLines = 1
-                            )
-                            val variantPriceText = remember(currencySymbol, variant.sellingPrice, isWeighted, vUnit, isUnstocked) {
-                                buildString {
-                                    append(fmtMoney(currencySymbol, variant.sellingPrice))
-                                    if (isWeighted) append("/${WeightUnitHelper.shortUnitLabel(vUnit)}")
-                                    if (isUnstocked) append(" · 0")
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(2.dp),
+                            modifier = Modifier.padding(end = 4.dp)
+                        ) {
+                            Surface(
+                                onClick = { onSelectVariant(variant) },
+                                color = chipFill,
+                                shape = RoundedCornerShape(NexusRadius.md),
+                                modifier = Modifier
+                                    .heightIn(min = 48.dp)
+                                    .testTag("pos_inline_variant_${variant.sku.lowercase()}")
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(start = 12.dp, end = 6.dp, top = 7.dp, bottom = 7.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                                        Text(
+                                            text = variant.variantName,
+                                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                            maxLines = 1
+                                        )
+                                        val variantPriceText = remember(currencySymbol, variant.sellingPrice, isWeighted, vUnit, isUnstocked) {
+                                            buildString {
+                                                append(fmtMoney(currencySymbol, variant.sellingPrice))
+                                                if (isWeighted) append("/${WeightUnitHelper.shortUnitLabel(vUnit)}")
+                                                if (isUnstocked) append(" · 0")
+                                            }
+                                        }
+                                        Text(
+                                            text = variantPriceText,
+                                            style = MaterialTheme.typography.labelSmall.merge(MonoTabularStyle),
+                                            color = if (isUnstocked) semantics.warning else MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1
+                                        )
+                                    }
+                                    Surface(
+                                        shape = CircleShape,
+                                        color = MaterialTheme.colorScheme.primary
+                                    ) {
+                                        Text(
+                                            text = "×${WeightUnitHelper.formatQty(inCart)}",
+                                            style = MaterialTheme.typography.labelSmall.merge(MonoTabularStyle),
+                                            fontWeight = FontWeight.Bold,
+                                            color = MaterialTheme.colorScheme.onPrimary,
+                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                        )
+                                    }
                                 }
                             }
-                            Text(
-                                text = variantPriceText,
-                                style = MaterialTheme.typography.labelSmall.merge(MonoTabularStyle),
-                                color = if (isUnstocked) semantics.warning else MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1
-                            )
-                        }
-                        if (inCart > 0.0) {
                             Surface(
+                                onClick = { onDecrementVariant(variant) },
                                 shape = CircleShape,
-                                color = MaterialTheme.colorScheme.primary
+                                color = if (willRemove) semantics.expenseContainer else MaterialTheme.colorScheme.surface,
+                                border = BorderStroke(
+                                    0.75.dp,
+                                    if (willRemove) semantics.expense.copy(alpha = 0.45f) else MaterialTheme.colorScheme.primary.copy(alpha = 0.3f)
+                                ),
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .size(28.dp)
+                                    .testTag("pos_variant_dec_${variant.sku.lowercase()}")
                             ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        imageVector = if (willRemove) Icons.Rounded.DeleteOutline else Icons.Rounded.Remove,
+                                        contentDescription = if (willRemove) "Remove ${variant.variantName}" else "Decrease ${variant.variantName}",
+                                        tint = if (willRemove) semantics.expense else MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(15.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    Surface(
+                        onClick = { onSelectVariant(variant) },
+                        shape = RoundedCornerShape(NexusRadius.md),
+                        color = chipFill,
+                        border = chipBorder,
+                        shadowElevation = 0.dp,
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .testTag("pos_inline_variant_${variant.sku.lowercase()}")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 13.dp, vertical = 7.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
                                 Text(
-                                    text = "×${WeightUnitHelper.formatQty(inCart)}",
+                                    text = variant.variantName,
+                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                    color = if (inCart > 0.0) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1
+                                )
+                                val variantPriceText = remember(currencySymbol, variant.sellingPrice, isWeighted, vUnit, isUnstocked) {
+                                    buildString {
+                                        append(fmtMoney(currencySymbol, variant.sellingPrice))
+                                        if (isWeighted) append("/${WeightUnitHelper.shortUnitLabel(vUnit)}")
+                                        if (isUnstocked) append(" · 0")
+                                    }
+                                }
+                                Text(
+                                    text = variantPriceText,
                                     style = MaterialTheme.typography.labelSmall.merge(MonoTabularStyle),
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.onPrimary,
-                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                    color = if (isUnstocked) semantics.warning else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1
                                 )
                             }
-                        } else {
-                            Icon(
-                                imageVector = Icons.Rounded.Add,
-                                contentDescription = "Add ${variant.variantName}",
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(16.dp)
-                            )
+                            if (inCart > 0.0) {
+                                Surface(
+                                    shape = CircleShape,
+                                    color = MaterialTheme.colorScheme.primary
+                                ) {
+                                    Text(
+                                        text = "×${WeightUnitHelper.formatQty(inCart)}",
+                                        style = MaterialTheme.typography.labelSmall.merge(MonoTabularStyle),
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.onPrimary,
+                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                    )
+                                }
+                            } else {
+                                Icon(
+                                    imageVector = Icons.Rounded.Add,
+                                    contentDescription = "Add ${variant.variantName}",
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
                         }
                     }
                 }

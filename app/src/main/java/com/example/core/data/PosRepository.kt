@@ -184,11 +184,12 @@ object PosPricingEngine {
         }.let(::round2)
 
         var remainingInvDisc = totalInvoiceDisc
+        val lastDiscountableIdx = itemBases.indexOfLast { it.third > 0.0 }
         val computedLines = itemBases.mapIndexed { idx, (line, grossAndDisc, afterItemDisc) ->
             val (gross, itemDisc) = grossAndDisc
-            val invShare = if (totalAfterItemDisc <= 0.0) {
+            val invShare = if (totalAfterItemDisc <= 0.0 || afterItemDisc <= 0.0) {
                 0.0
-            } else if (idx == itemBases.lastIndex) {
+            } else if (idx == lastDiscountableIdx) {
                 remainingInvDisc.coerceIn(0.0, afterItemDisc)
             } else {
                 round2(totalInvoiceDisc * (afterItemDisc / totalAfterItemDisc)).coerceIn(0.0, remainingInvDisc)
@@ -483,7 +484,7 @@ class PosRepository(
 
             if (isInvoice) {
                 val cleaned = payments
-                    .filter { it.amount > 0.0001 }
+                    .filter { it.amount.isFinite() && it.amount > 0.0001 }
                     .map { it.copy(method = it.method.uppercase(), amount = round2(it.amount)) }
                 val rawTenderSum = round2(cleaned.sumOf { it.amount })
                 require(rawTenderSum + 0.01 >= totals.grandTotal) {
@@ -1080,7 +1081,7 @@ class PosRepository(
                 require(reqReturn <= remaining + 0.0001) {
                     "Return qty for ${item.productName} exceeds sold quantity."
                 }
-                val newReturned = alreadyReturned + reqReturn
+                val newReturned = WeightUnitHelper.round3(alreadyReturned + reqReturn)
                 if (newReturned + 0.0001 < item.qty) {
                     allReturned = false
                 }
@@ -1221,8 +1222,11 @@ class PosRepository(
                 updatedAtMs = nowMs
             )
             val auditMethodSummary: String
-            if (effectiveSplits != null) {
+            if (refundTotal <= 0.0001) {
+                auditMethodSummary = "FREE_ITEM"
+            } else if (effectiveSplits != null) {
                 for ((method, amount) in effectiveSplits) {
+                    if (amount <= 0.0001) continue
                     if (method == "CREDIT" && sale.customerId.isNotBlank()) {
                         db.creditLedgerDao().append(
                             CreditLedgerEntity(

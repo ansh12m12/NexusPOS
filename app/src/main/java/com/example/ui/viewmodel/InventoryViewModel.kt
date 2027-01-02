@@ -26,6 +26,7 @@ import com.example.core.data.NegativeStockBlockedException
 import com.example.core.data.NegativeStockWarningException
 import com.example.core.domain.StockShortfall
 import com.example.core.domain.UomLookupIndex
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -33,6 +34,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -45,68 +47,76 @@ class InventoryViewModel(
 ) : ViewModel() {
 
     val products: StateFlow<List<ProductEntity>> = repo.observeProducts(orgId)
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(30_000L), emptyList())
 
     val variantsByProductId: StateFlow<Map<String, List<ProductVariantEntity>>> = repo.observeAllVariants(orgId)
         .map { list -> list.groupBy { it.productId } }
         .distinctUntilChanged()
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyMap())
+        .flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(30_000L), emptyMap())
 
     val uomIndex: StateFlow<UomLookupIndex> = repo.observeAllUoms(orgId)
         .distinctUntilChanged()
         .map { UomLookupIndex(it) }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), UomLookupIndex.EMPTY)
+        .flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(30_000L), UomLookupIndex.EMPTY)
 
     val oversoldProducts: StateFlow<List<ProductEntity>> = products
         .map { list -> list.filter { it.stockQty < 0.0 } }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
+        .distinctUntilChanged()
+        .flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(30_000L), emptyList())
 
     val lowStockProducts: StateFlow<List<ProductEntity>> = repo.observeLowStock(orgId)
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(30_000L), emptyList())
 
     val expiringProducts: StateFlow<List<ProductEntity>> = repo.observeExpiringProducts(orgId, 30)
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(30_000L), emptyList())
 
     val valuation: StateFlow<InventoryValuationSummary> = repo.observeValuation(orgId)
         .stateIn(
             viewModelScope,
-            SharingStarted.WhileSubscribed(5000L),
+            SharingStarted.WhileSubscribed(30_000L),
             InventoryValuationSummary(0.0, 0, 0, 0)
         )
 
     val stockMovements: StateFlow<List<StockMovementEntity>> = repo.observeStockMovements(orgId)
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(30_000L), emptyList())
 
     val suppliers: StateFlow<List<SupplierEntity>> = repo.observeSuppliers(orgId)
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(30_000L), emptyList())
 
     val allSuppliers: StateFlow<List<SupplierEntity>> = repo.observeAllSuppliers(orgId)
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(30_000L), emptyList())
 
     val allSupplierLedgerAsc: StateFlow<List<SupplierLedgerEntity>> = repo.observeAllSupplierLedgerAsc(orgId)
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(30_000L), emptyList())
 
     private val supplierAgeingComputation = combine(suppliers, allSupplierLedgerAsc) { sups, entries ->
         SupplierAgeingCalculator.computePerSupplier(sups, entries)
-    }
+    }.flowOn(Dispatchers.Default)
 
     val supplierAgeingBuckets: StateFlow<AgeingBuckets> = supplierAgeingComputation
         .map { it.first }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), AgeingBuckets())
+        .distinctUntilChanged()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(30_000L), AgeingBuckets())
 
     val supplierAgeingMap: StateFlow<Map<String, SupplierAgeingSummary>> = supplierAgeingComputation
         .map { it.second }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyMap())
+        .distinctUntilChanged()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(30_000L), emptyMap())
 
     val supplierBalances: StateFlow<Map<String, Double>> = repo.observeSupplierBalances(orgId)
         .map { list -> list.associate { it.supplierId to it.balance } }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyMap())
+        .distinctUntilChanged()
+        .flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(30_000L), emptyMap())
 
     val totalPayables: StateFlow<Double> = repo.observeTotalPayables(orgId)
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), 0.0)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(30_000L), 0.0)
 
     val purchaseOrders: StateFlow<List<PurchaseOrderEntity>> = repo.observePurchaseOrders(orgId)
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(30_000L), emptyList())
 
     private val _message = MutableStateFlow<String?>(null)
     val message: StateFlow<String?> = _message.asStateFlow()

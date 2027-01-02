@@ -15,6 +15,7 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -39,8 +40,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.example.core.data.CartLine
@@ -72,6 +75,7 @@ fun CartLineEditDialog(
     onDismiss: () -> Unit
 ) {
     val semantics = LocalNexusSemanticColors.current
+    val focusManager = LocalFocusManager.current
     val stepDelta = remember(line.unit, line.sellByWeight) {
         WeightUnitHelper.stepperDelta(line.unit, line.sellByWeight)
     }
@@ -177,11 +181,12 @@ fun CartLineEditDialog(
                     }
                     NexusTextField(
                         value = qtyText,
-                        onValueChange = { qtyText = it },
+                        onValueChange = { qtyText = NexusFormatters.sanitizeDecimalInput(it, maxDecimals = 3) },
                         label = "Qty (${line.unit})",
                         infoText = "Number of units to bill. Decimals (up to 3 digits) are supported for weight or volume items.",
                         infoExample = "1.5",
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Done),
+                        keyboardActions = KeyboardActions(onDone = { focusManager.clearFocus() }),
                         modifier = Modifier.weight(1f)
                     )
                     Surface(
@@ -203,11 +208,12 @@ fun CartLineEditDialog(
                 }
                 NexusTextField(
                     value = priceText,
-                    onValueChange = { priceText = it },
+                    onValueChange = { priceText = NexusFormatters.sanitizeDecimalInput(it, maxDecimals = 2) },
                     label = "Unit Selling Price ($currencySymbol)",
                     infoText = "Override the per-unit price for this bill only. Requires Manager/Owner override permission if changed.",
                     infoExample = "95.00",
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Done),
+                    keyboardActions = KeyboardActions(onDone = { focusManager.clearFocus() }),
                     modifier = Modifier.fillMaxWidth()
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -252,11 +258,12 @@ fun CartLineEditDialog(
                 }
                 NexusTextField(
                     value = discText,
-                    onValueChange = { discText = it },
+                    onValueChange = { discText = NexusFormatters.sanitizeDecimalInput(it, maxDecimals = 2) },
                     label = "Item Discount (${if (discType == DiscountType.PERCENT) "%" else currencySymbol})",
                     infoText = "Discount applied only to this line item, as either a flat amount or percentage.",
                     infoExample = if (discType == DiscountType.PERCENT) "10" else "20.00",
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Done),
+                    keyboardActions = KeyboardActions(onDone = { focusManager.clearFocus() }),
                     modifier = Modifier.fillMaxWidth()
                 )
             }
@@ -295,6 +302,7 @@ fun InvoiceDiscountDialog(
     onDismiss: () -> Unit
 ) {
     val semantics = LocalNexusSemanticColors.current
+    val focusManager = LocalFocusManager.current
     var discType by remember { mutableStateOf(currentType) }
     var discText by remember {
         mutableStateOf(if (currentValue > 0.0) NexusFormatters.formatDecimal2(currentValue) else "")
@@ -385,11 +393,12 @@ fun InvoiceDiscountDialog(
                 }
                 NexusTextField(
                     value = discText,
-                    onValueChange = { discText = it },
+                    onValueChange = { discText = NexusFormatters.sanitizeDecimalInput(it, maxDecimals = 2) },
                     label = "Invoice Discount",
                     infoText = "Discount applied across the entire invoice subtotal, as a fixed amount or percentage.",
                     infoExample = if (discType == DiscountType.PERCENT) "5" else "50.00",
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Done),
+                    keyboardActions = KeyboardActions(onDone = { focusManager.clearFocus() }),
                     modifier = Modifier.fillMaxWidth()
                 )
                 Row(

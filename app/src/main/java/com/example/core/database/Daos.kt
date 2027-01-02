@@ -120,6 +120,9 @@ interface SyncQueueDao {
     @Query("SELECT * FROM sync_queue WHERE org_id = :orgId AND status IN ('PENDING', 'FAILED') ORDER BY created_at_ms ASC LIMIT :limit")
     suspend fun getPendingBatch(orgId: String, limit: Int = 50): List<SyncQueueEntity>
 
+    @Query("SELECT * FROM sync_queue WHERE org_id = :orgId AND status IN ('PENDING', 'FAILED') AND next_retry_ms <= :nowMs ORDER BY next_retry_ms ASC, created_at_ms ASC LIMIT :limit")
+    suspend fun getReadyPendingBatch(orgId: String, nowMs: Long, limit: Int = 50): List<SyncQueueEntity>
+
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun enqueue(item: SyncQueueEntity)
 

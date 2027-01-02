@@ -67,9 +67,18 @@ import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.text.style.TextAlign
 import com.example.core.auth.attemptAutoSignIn
+import com.example.core.auth.findActivity
 import com.example.core.auth.onGoogleSignInClicked
+import com.example.core.auth.safeFirebaseAuthOrNull
 import com.example.core.auth.signOutGoogle
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.material3.Button
+import kotlinx.coroutines.delay
 import com.example.core.config.DockFunctionId
 import com.example.core.data.DiningOrderLine
 import com.example.core.data.LOCAL_ONLY_OWNER_UID
@@ -164,17 +173,29 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         val container = (application as RetailCoreApp).container
         setContent {
-            val prefs by container.preferences.prefsFlow.collectAsStateWithLifecycle(initialValue = UserPrefs())
-            val darkTheme = when (prefs.themeMode) {
+            val prefsState by container.preferences.prefsFlow.collectAsStateWithLifecycle<UserPrefs?>(initialValue = null)
+            val loadedPrefs = prefsState
+            if (loadedPrefs == null) {
+                RetailCoreTheme(darkTheme = isSystemInDarkTheme()) {
+                    SplashScreen()
+                }
+                return@setContent
+            }
+            val darkTheme = when (loadedPrefs.themeMode) {
                 ThemeMode.SYSTEM -> isSystemInDarkTheme()
                 ThemeMode.LIGHT -> false
                 ThemeMode.DARK -> true
             }
-            val localizedContext = remember(prefs.language) {
-                createLocalizedContext(this, prefs.language)
+            val localizedContext = remember(loadedPrefs.language) {
+                val sysLang = resources.configuration.locales.get(0)?.language
+                if (sysLang.equals(loadedPrefs.language.code, ignoreCase = true)) {
+                    this
+                } else {
+                    createLocalizedContext(this, loadedPrefs.language)
+                }
             }
-            LaunchedEffect(prefs.scanBeepEnabled) {
-                SoundFeedback.scanBeepEnabled = prefs.scanBeepEnabled
+            LaunchedEffect(loadedPrefs.scanBeepEnabled) {
+                SoundFeedback.scanBeepEnabled = loadedPrefs.scanBeepEnabled
             }
             CompositionLocalProvider(
                 LocalContext provides localizedContext,
@@ -186,12 +207,12 @@ class MainActivity : ComponentActivity() {
             ) {
                 RetailCoreTheme(
                     darkTheme = darkTheme,
-                    palette = prefs.themePalette,
-                    oledDark = prefs.oledTrueBlack,
-                    uiStyle = prefs.uiStylePreset
+                    palette = loadedPrefs.themePalette,
+                    oledDark = loadedPrefs.oledTrueBlack,
+                    uiStyle = loadedPrefs.uiStylePreset
                 ) {
                     RetailCoreRoot(
-                        prefs = prefs,
+                        prefs = loadedPrefs,
                         onOnboardingDone = {
                             lifecycleScope.launch(kotlinx.coroutines.Dispatchers.IO) {
                                 container.preferences.setOnboardingCompleted(true)
@@ -220,30 +241,48 @@ private fun RetailCoreRoot(
     onOnboardingDone: () -> Unit
 ) {
     val context = LocalContext.current
+    val activityContext = remember(context) { context.findActivity() ?: context }
     val scope = rememberCoroutineScope()
-    val credentialManager = remember(context) { CredentialManager.create(context) }
+    val credentialManager = remember(activityContext) { CredentialManager.create(activityContext) }
+    val firebaseAuth = remember { safeFirebaseAuthOrNull() }
 
-    var currentUser by remember { mutableStateOf(Firebase.auth.currentUser) }
-    var checkedAutoSignIn by remember { mutableStateOf(false) }
+    var currentUser by remember(firebaseAuth) { mutableStateOf(firebaseAuth?.currentUser) }
+    var checkedAutoSignIn by remember { mutableStateOf(firebaseAuth == null || firebaseAuth.currentUser != null) }
+    val latestLocalOnly by rememberUpdatedState(prefs.localOnlyMode)
 
-    DisposableEffect(Unit) {
+    DisposableEffect(firebaseAuth) {
+        if (firebaseAuth == null) return@DisposableEffect onDispose {}
         val listener = FirebaseAuth.AuthStateListener { auth -> currentUser = auth.currentUser }
-        Firebase.auth.addAuthStateListener(listener)
-        onDispose { Firebase.auth.removeAuthStateListener(listener) }
+        firebaseAuth.addAuthStateListener(listener)
+        onDispose { firebaseAuth.removeAuthStateListener(listener) }
     }
 
     val app = context.applicationContext as RetailCoreApp
 
-    LaunchedEffect(prefs.onboardingCompleted, prefs.localOnlyMode) {
-        if (prefs.onboardingCompleted && !prefs.localOnlyMode && !checkedAutoSignIn) {
+    LaunchedEffect(prefs.onboardingCompleted, prefs.localOnlyMode, firebaseAuth) {
+        if (prefs.localOnlyMode || currentUser != null || firebaseAuth == null) {
+            checkedAutoSignIn = true
+            return@LaunchedEffect
+        }
+        if (prefs.onboardingCompleted && !checkedAutoSignIn) {
+            val timeoutJob = scope.launch {
+                delay(2_000L)
+                if (!checkedAutoSignIn) checkedAutoSignIn = true
+            }
             attemptAutoSignIn(
-                context = context,
+                context = activityContext,
                 credentialManager = credentialManager,
                 onAuthSuccess = {
-                    currentUser = Firebase.auth.currentUser
+                    timeoutJob.cancel()
+                    if (!latestLocalOnly) {
+                        currentUser = firebaseAuth.currentUser
+                    }
                     checkedAutoSignIn = true
                 },
-                onUnauthenticated = { checkedAutoSignIn = true },
+                onUnauthenticated = {
+                    timeoutJob.cancel()
+                    checkedAutoSignIn = true
+                },
                 scope = scope
             )
         }
@@ -251,6 +290,11 @@ private fun RetailCoreRoot(
 
     if (!prefs.onboardingCompleted) {
         OnboardingScreen(onComplete = onOnboardingDone)
+        return
+    }
+
+    if (!prefs.localOnlyMode && currentUser == null && !checkedAutoSignIn) {
+        SplashScreen()
         return
     }
 
@@ -265,9 +309,10 @@ private fun RetailCoreRoot(
         AuthScreen(
             onAuthSuccess = {
                 scope.launch { app.container.preferences.setLocalOnlyMode(false) }
-                currentUser = Firebase.auth.currentUser
+                currentUser = firebaseAuth?.currentUser
             },
             onContinueLocalOnly = {
+                checkedAutoSignIn = true
                 scope.launch { app.container.preferences.setLocalOnlyMode(true) }
             }
         )
@@ -298,15 +343,15 @@ private fun RetailCoreRoot(
             ownerDisplayName = user?.displayName ?: if (isLocalOnly) "Store Owner" else "",
             onRequestGoogleSignIn = {
                 onGoogleSignInClicked(
-                    context = context,
+                    context = activityContext,
                     credentialManager = credentialManager,
                     onAuthSuccess = {
                         scope.launch { app.container.preferences.setLocalOnlyMode(false) }
-                        currentUser = Firebase.auth.currentUser
+                        currentUser = firebaseAuth?.currentUser
                     },
                     onAuthError = { msg ->
                         AppErrorLogger.logError("AUTH", msg, screenOrAction = "MultiDeviceSyncWizard")
-                        android.widget.Toast.makeText(context, msg, android.widget.Toast.LENGTH_LONG).show()
+                        android.widget.Toast.makeText(activityContext, msg, android.widget.Toast.LENGTH_LONG).show()
                     },
                     scope = scope
                 )
@@ -349,6 +394,7 @@ private fun AuthenticatedRetailCoreShell(
     val feedback by vm.feedback.collectAsStateWithLifecycle()
     val featureFlags by vm.featureFlags.collectAsStateWithLifecycle()
     val settingsLoaded by vm.settingsLoaded.collectAsStateWithLifecycle()
+    val employeesLoaded by vm.employeesLoaded.collectAsStateWithLifecycle()
 
     val snackbarHostState = remember { SnackbarHostState() }
     LaunchedEffect(feedback) {
@@ -386,6 +432,44 @@ private fun AuthenticatedRetailCoreShell(
 
     val currentStaff = activeEmployee
     if (currentStaff == null) {
+        if (!employeesLoaded) {
+            SplashScreen()
+            return
+        }
+        val hasActiveEmployee = employees.any { it.active }
+        if (!hasActiveEmployee) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(MaterialTheme.colorScheme.background)
+                    .padding(24.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    modifier = Modifier.widthIn(max = 380.dp)
+                ) {
+                    Text(
+                        text = "No active staff profile found",
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold,
+                        textAlign = TextAlign.Center
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        text = "This store (${currentOrg.businessName}) has no active owner or staff record on this device. Sign out or switch accounts to recover.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center
+                    )
+                    Spacer(Modifier.height(20.dp))
+                    Button(onClick = onSignOutGoogle) {
+                        Text(if (vm.isLocalOnly) "Switch to Sign-In" else "Sign Out")
+                    }
+                }
+            }
+            return
+        }
         if (!featureFlags.pinLockEnabled) {
             SplashScreen()
             return
@@ -723,19 +807,10 @@ private fun AuthenticatedRetailCoreShell(
                 val reducedMotion = rememberReducedMotion()
                 val tabStateHolder = rememberSaveableStateHolder()
                 Box(modifier = Modifier.weight(1f)) {
-                    AnimatedContent(
-                        targetState = currentTab,
-                        transitionSpec = {
-                            if (reducedMotion) {
-                                fadeIn(tween(50)) togetherWith fadeOut(tween(40))
-                            } else {
-                                fadeIn(tween(110)) togetherWith fadeOut(tween(80))
-                            }
-                        },
-                        label = "main_tabs"
-                    ) { activeTab ->
-                        tabStateHolder.SaveableStateProvider(key = activeTab.route) {
-                            when (activeTab) {
+                    // Swap active tab directly to avoid double-composing two full hub screens
+                    // with offscreen alpha layers alongside the dock capsule animation.
+                    tabStateHolder.SaveableStateProvider(key = currentTab.route) {
+                        when (currentTab) {
                                 AppTab.HOME -> {
                                     // Scope Dashboard flows here so DB writes only recompose Home when visible.
                                     val valuation by inventoryVm.valuation.collectAsStateWithLifecycle()
@@ -963,7 +1038,6 @@ private fun AuthenticatedRetailCoreShell(
                                     prefs = app.container.preferences
                                 )
                                 AppTab.MORE -> Box(Modifier.fillMaxSize())
-                            }
                         }
                     }
 

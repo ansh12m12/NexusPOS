@@ -10,6 +10,7 @@ import com.google.firebase.firestore.DocumentChange
 import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.Query
 import com.google.firebase.firestore.SetOptions
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.channels.awaitClose
@@ -138,22 +139,26 @@ internal class FirebaseMultiDeviceSyncOps(
                 return Result.failure(IllegalStateException("This shop code has expired. Ask the owner for a new code."))
             }
             val orgRef = db.collection("orgs").document(info.orgId)
-            // Rule allows adding only request.auth.uid alongside an active joinCode.
-            orgRef.update(
-                mapOf(
-                    "memberUids" to FieldValue.arrayUnion(uid),
-                    "joinCode" to cleanCode,
-                    "updatedAt" to FieldValue.serverTimestamp()
-                )
-            ).await()
-
+            val userLinkRef = db.collection("users").document(uid)
             val linkPayload = mapOf(
                 "userId" to uid,
                 "orgId" to info.orgId,
                 "role" to info.defaultRole.takeIf { it in setOf("MANAGER", "CASHIER", "INVENTORY") }.orEmpty().ifBlank { "CASHIER" },
                 "updatedAt" to FieldValue.serverTimestamp()
             )
-            db.collection("users").document(uid).set(linkPayload).await()
+            // Rule allows adding only request.auth.uid alongside an active, non-expired joinCode.
+            // Commit membership and user-to-org link atomically in one WriteBatch.
+            val batch = db.batch()
+            batch.update(
+                orgRef,
+                mapOf(
+                    "memberUids" to FieldValue.arrayUnion(uid),
+                    "joinCode" to cleanCode,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            )
+            batch.set(userLinkRef, linkPayload)
+            batch.commit().await()
 
             val snap = orgRef.get().await()
             val data = snap.data ?: return Result.failure(IllegalStateException("Unable to load joined shop details."))
@@ -183,42 +188,45 @@ internal class FirebaseMultiDeviceSyncOps(
         }
     }
 
+    private fun buildProductPayload(product: ProductEntity, uid: String): Map<String, Any?> {
+        val status = if (product.status == "ARCHIVED") "ARCHIVED" else "ACTIVE"
+        return mapOf(
+            "orgId" to product.orgId,
+            "name" to product.name.trim().take(160).ifBlank { "Unnamed Item" },
+            "sku" to product.sku.trim().take(64).ifBlank { product.id.take(16) },
+            "barcode" to product.barcode.take(64),
+            "categoryName" to product.categoryName.take(80),
+            "brandName" to product.brandName.take(80),
+            "description" to product.description.take(500),
+            "purchasePrice" to safeFinite(product.purchasePrice).coerceAtLeast(0.0),
+            "sellingPrice" to safeFinite(product.sellingPrice).coerceAtLeast(0.0),
+            "wholesalePrice" to safeFinite(product.wholesalePrice).coerceAtLeast(0.0),
+            "mrp" to safeFinite(product.mrp).coerceAtLeast(0.0),
+            "taxRatePercent" to safeFinite(product.taxRatePercent).coerceIn(0.0, 100.0),
+            "hsnCode" to product.hsnCode.take(32),
+            "unit" to product.unit.take(24).ifBlank { "PCS" },
+            "minStock" to safeFinite(product.minStock).coerceAtLeast(0.0),
+            "maxStock" to safeFinite(product.maxStock).coerceAtLeast(0.0),
+            "stockQty" to safeFinite(product.stockQty),
+            "sellByWeight" to product.sellByWeight,
+            "hasVariants" to product.hasVariants,
+            "variantSummary" to product.variantSummary.take(300),
+            "tags" to product.tags.take(500),
+            "status" to status,
+            "createdAtMs" to product.createdAtMs.coerceAtLeast(0L),
+            "updatedAtMs" to product.updatedAtMs.coerceAtLeast(0L),
+            "updatedByUid" to uid,
+            "updatedAt" to FieldValue.serverTimestamp()
+        )
+    }
+
     suspend fun pushProduct(product: ProductEntity): Result<Unit> {
         val path = "orgs/${product.orgId}/products/${product.id}"
         return try {
             val uid = requireUid()
-            val status = if (product.status == "ARCHIVED") "ARCHIVED" else "ACTIVE"
-            val payload = mapOf(
-                "orgId" to product.orgId,
-                "name" to product.name.trim().take(160).ifBlank { "Unnamed Item" },
-                "sku" to product.sku.trim().take(64).ifBlank { product.id.take(16) },
-                "barcode" to product.barcode.take(64),
-                "categoryName" to product.categoryName.take(80),
-                "brandName" to product.brandName.take(80),
-                "description" to product.description.take(500),
-                "purchasePrice" to safeFinite(product.purchasePrice).coerceAtLeast(0.0),
-                "sellingPrice" to safeFinite(product.sellingPrice).coerceAtLeast(0.0),
-                "wholesalePrice" to safeFinite(product.wholesalePrice).coerceAtLeast(0.0),
-                "mrp" to safeFinite(product.mrp).coerceAtLeast(0.0),
-                "taxRatePercent" to safeFinite(product.taxRatePercent).coerceIn(0.0, 100.0),
-                "hsnCode" to product.hsnCode.take(32),
-                "unit" to product.unit.take(24).ifBlank { "PCS" },
-                "minStock" to safeFinite(product.minStock).coerceAtLeast(0.0),
-                "maxStock" to safeFinite(product.maxStock).coerceAtLeast(0.0),
-                "stockQty" to safeFinite(product.stockQty),
-                "sellByWeight" to product.sellByWeight,
-                "hasVariants" to product.hasVariants,
-                "variantSummary" to product.variantSummary.take(300),
-                "tags" to product.tags.take(500),
-                "status" to status,
-                "createdAtMs" to product.createdAtMs.coerceAtLeast(0L),
-                "updatedAtMs" to product.updatedAtMs.coerceAtLeast(0L),
-                "updatedByUid" to uid,
-                "updatedAt" to FieldValue.serverTimestamp()
-            )
             db.collection("orgs").document(product.orgId)
                 .collection("products").document(product.id)
-                .set(payload, SetOptions.merge()).await()
+                .set(buildProductPayload(product, uid), SetOptions.merge()).await()
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
@@ -226,6 +234,22 @@ internal class FirebaseMultiDeviceSyncOps(
             handleFirestoreError(e, OperationType.WRITE, path)
             Result.failure(e)
         }
+    }
+
+    suspend fun pushProductsBatch(products: List<ProductEntity>): Set<String> {
+        val uid = try {
+            requireUid()
+        } catch (_: Exception) {
+            return products.mapTo(mutableSetOf()) { it.id }
+        }
+        return commitUpsertsInBatches(
+            db = db,
+            items = products,
+            idOf = { it.id },
+            refOf = { db.collection("orgs").document(it.orgId).collection("products").document(it.id) },
+            payloadOf = { buildProductPayload(it, uid) },
+            fallbackSingle = ::pushProduct
+        )
     }
 
     suspend fun pushStockMovement(movement: StockMovementEntity): Result<Unit> {
@@ -256,10 +280,10 @@ internal class FirebaseMultiDeviceSyncOps(
                 "createdByUid" to uid,
                 "createdAt" to FieldValue.serverTimestamp()
             )
-            // Append-only: if already uploaded (idempotent retry), skip error if doc exists.
+            // Append-only: check local cache before server read so retries avoid redundant reads.
             val ref = db.collection("orgs").document(movement.orgId)
                 .collection("stock_movements").document(movement.id)
-            if (!ref.get().await().exists()) {
+            if (!existsInCacheOrServer(ref)) {
                 ref.set(payload).await()
             }
             Result.success(Unit)
@@ -271,51 +295,56 @@ internal class FirebaseMultiDeviceSyncOps(
         }
     }
 
+    private fun buildSalePayload(bundle: CloudSaleBundle, uid: String): Map<String, Any?> {
+        val sale = bundle.sale
+        val itemsJson = SalePayloadCodec.encodeItems(bundle.items)
+        val paymentsJson = SalePayloadCodec.encodePayments(bundle.payments)
+        require(itemsJson.length <= 50_000) { "Sale items payload exceeds sync limit." }
+        require(paymentsJson.length <= 16_000) { "Sale payments payload exceeds sync limit." }
+        val docType = sale.docType.takeIf { it in setOf("INVOICE", "QUOTATION", "SALES_ORDER") } ?: "INVOICE"
+        val discType = if (sale.invoiceDiscountType.equals("PERCENT", true)) "PERCENT" else "FIXED"
+        return mapOf(
+            "orgId" to sale.orgId,
+            "branchId" to sale.branchId,
+            "invoiceNo" to sale.invoiceNo.trim().take(64).ifBlank { sale.id.take(16) },
+            "docType" to docType,
+            "status" to sale.status.trim().take(32).ifBlank { "COMPLETED" },
+            "customerId" to sale.customerId.take(128),
+            "customerName" to sale.customerName.take(120),
+            "cashierId" to sale.cashierId,
+            "cashierName" to sale.cashierName.trim().take(100).ifBlank { "Cashier" },
+            "taxInclusive" to sale.taxInclusive,
+            "subtotal" to safeFinite(sale.subtotal),
+            "discountTotal" to safeFinite(sale.discountTotal),
+            "invoiceDiscountType" to discType,
+            "invoiceDiscountValue" to safeFinite(sale.invoiceDiscountValue),
+            "taxTotal" to safeFinite(sale.taxTotal),
+            "grandTotal" to safeFinite(sale.grandTotal),
+            "costTotal" to safeFinite(sale.costTotal),
+            "paidTotal" to safeFinite(sale.paidTotal),
+            "creditTotal" to safeFinite(sale.creditTotal),
+            "paymentSummary" to sale.paymentSummary.take(240),
+            "notes" to sale.notes.take(500),
+            "refSaleId" to sale.refSaleId.take(128),
+            "docstatus" to sale.docstatus.coerceIn(0, 2),
+            "amendedFrom" to sale.amendedFrom.take(128),
+            "amendmentSeq" to sale.amendmentSeq.coerceAtLeast(0),
+            "appliedPricingRuleSummary" to sale.appliedPricingRuleSummary.take(500),
+            "itemsJson" to itemsJson,
+            "paymentsJson" to paymentsJson,
+            "createdAtMs" to sale.createdAtMs.coerceAtLeast(0L),
+            "updatedAtMs" to sale.updatedAtMs.coerceAtLeast(0L),
+            "updatedByUid" to uid,
+            "updatedAt" to FieldValue.serverTimestamp()
+        )
+    }
+
     suspend fun pushSale(bundle: CloudSaleBundle): Result<Unit> {
         val sale = bundle.sale
         val path = "orgs/${sale.orgId}/sales/${sale.id}"
         return try {
             val uid = requireUid()
-            val itemsJson = SalePayloadCodec.encodeItems(bundle.items)
-            val paymentsJson = SalePayloadCodec.encodePayments(bundle.payments)
-            require(itemsJson.length <= 50_000) { "Sale items payload exceeds sync limit." }
-            require(paymentsJson.length <= 16_000) { "Sale payments payload exceeds sync limit." }
-            val docType = sale.docType.takeIf { it in setOf("INVOICE", "QUOTATION", "SALES_ORDER") } ?: "INVOICE"
-            val discType = if (sale.invoiceDiscountType.equals("PERCENT", true)) "PERCENT" else "FIXED"
-            val payload = mapOf(
-                "orgId" to sale.orgId,
-                "branchId" to sale.branchId,
-                "invoiceNo" to sale.invoiceNo.trim().take(64).ifBlank { sale.id.take(16) },
-                "docType" to docType,
-                "status" to sale.status.trim().take(32).ifBlank { "COMPLETED" },
-                "customerId" to sale.customerId.take(128),
-                "customerName" to sale.customerName.take(120),
-                "cashierId" to sale.cashierId,
-                "cashierName" to sale.cashierName.trim().take(100).ifBlank { "Cashier" },
-                "taxInclusive" to sale.taxInclusive,
-                "subtotal" to safeFinite(sale.subtotal),
-                "discountTotal" to safeFinite(sale.discountTotal),
-                "invoiceDiscountType" to discType,
-                "invoiceDiscountValue" to safeFinite(sale.invoiceDiscountValue),
-                "taxTotal" to safeFinite(sale.taxTotal),
-                "grandTotal" to safeFinite(sale.grandTotal),
-                "costTotal" to safeFinite(sale.costTotal),
-                "paidTotal" to safeFinite(sale.paidTotal),
-                "creditTotal" to safeFinite(sale.creditTotal),
-                "paymentSummary" to sale.paymentSummary.take(240),
-                "notes" to sale.notes.take(500),
-                "refSaleId" to sale.refSaleId.take(128),
-                "docstatus" to sale.docstatus.coerceIn(0, 2),
-                "amendedFrom" to sale.amendedFrom.take(128),
-                "amendmentSeq" to sale.amendmentSeq.coerceAtLeast(0),
-                "appliedPricingRuleSummary" to sale.appliedPricingRuleSummary.take(500),
-                "itemsJson" to itemsJson,
-                "paymentsJson" to paymentsJson,
-                "createdAtMs" to sale.createdAtMs.coerceAtLeast(0L),
-                "updatedAtMs" to sale.updatedAtMs.coerceAtLeast(0L),
-                "updatedByUid" to uid,
-                "updatedAt" to FieldValue.serverTimestamp()
-            )
+            val payload = buildSalePayload(bundle, uid)
             db.collection("orgs").document(sale.orgId)
                 .collection("sales").document(sale.id)
                 .set(payload, SetOptions.merge()).await()
@@ -328,15 +357,39 @@ internal class FirebaseMultiDeviceSyncOps(
         }
     }
 
+    suspend fun pushSalesBatch(bundles: List<CloudSaleBundle>): Set<String> {
+        val uid = try {
+            requireUid()
+        } catch (_: Exception) {
+            return bundles.mapTo(mutableSetOf()) { it.sale.id }
+        }
+        val valid = ArrayList<Pair<CloudSaleBundle, Map<String, Any?>>>(bundles.size)
+        val invalidIds = LinkedHashSet<String>()
+        for (bundle in bundles) {
+            try {
+                valid.add(bundle to buildSalePayload(bundle, uid))
+            } catch (e: Exception) {
+                handleFirestoreError(e, OperationType.WRITE, "orgs/${bundle.sale.orgId}/sales/${bundle.sale.id}")
+                invalidIds.add(bundle.sale.id)
+            }
+        }
+        val batchFailed = commitUpsertsInBatches(
+            db = db,
+            items = valid,
+            idOf = { it.first.sale.id },
+            refOf = { db.collection("orgs").document(it.first.sale.orgId).collection("sales").document(it.first.sale.id) },
+            payloadOf = { it.second },
+            fallbackSingle = { pushSale(it.first) }
+        )
+        return invalidIds + batchFailed
+    }
+
     suspend fun fetchProducts(orgId: String, sinceMs: Long = 0L): Result<List<ProductEntity>> = try {
         requireUid()
         val col = db.collection("orgs").document(orgId).collection("products")
-        val snap = if (sinceMs > 0L) {
-            col.whereGreaterThan("updatedAt", Timestamp(Date(sinceMs))).get().await()
-        } else {
-            col.get().await()
-        }
-        Result.success(snap.documents.mapNotNull { decodeProduct(it, orgId) })
+        val baseQuery = if (sinceMs > 0L) col.whereGreaterThan("updatedAt", Timestamp(Date(sinceMs))) else col
+        val docs = fetchPaginatedDocuments(baseQuery, "updatedAt")
+        Result.success(docs.mapNotNull { decodeProduct(it, orgId) })
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {
@@ -347,12 +400,9 @@ internal class FirebaseMultiDeviceSyncOps(
     suspend fun fetchStockMovements(orgId: String, sinceMs: Long = 0L): Result<List<StockMovementEntity>> = try {
         requireUid()
         val col = db.collection("orgs").document(orgId).collection("stock_movements")
-        val snap = if (sinceMs > 0L) {
-            col.whereGreaterThan("createdAt", Timestamp(Date(sinceMs))).get().await()
-        } else {
-            col.get().await()
-        }
-        Result.success(snap.documents.mapNotNull { decodeStockMovement(it, orgId) })
+        val baseQuery = if (sinceMs > 0L) col.whereGreaterThan("createdAt", Timestamp(Date(sinceMs))) else col
+        val docs = fetchPaginatedDocuments(baseQuery, "createdAt")
+        Result.success(docs.mapNotNull { decodeStockMovement(it, orgId) })
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {
@@ -363,12 +413,9 @@ internal class FirebaseMultiDeviceSyncOps(
     suspend fun fetchSales(orgId: String, sinceMs: Long = 0L): Result<List<CloudSaleBundle>> = try {
         requireUid()
         val col = db.collection("orgs").document(orgId).collection("sales")
-        val snap = if (sinceMs > 0L) {
-            col.whereGreaterThan("updatedAt", Timestamp(Date(sinceMs))).get().await()
-        } else {
-            col.get().await()
-        }
-        Result.success(snap.documents.mapNotNull { decodeSale(it, orgId) })
+        val baseQuery = if (sinceMs > 0L) col.whereGreaterThan("updatedAt", Timestamp(Date(sinceMs))) else col
+        val docs = fetchPaginatedDocuments(baseQuery, "updatedAt")
+        Result.success(docs.mapNotNull { decodeSale(it, orgId) })
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {
@@ -376,35 +423,39 @@ internal class FirebaseMultiDeviceSyncOps(
         Result.failure(e)
     }
 
+    private fun buildHeldBillPayload(record: RemoteHeldBillRecord, uid: String): Map<String, Any?> {
+        val bill = record.bill
+        val discType = if (bill.discountType.equals("PERCENT", true)) "PERCENT" else "FIXED"
+        val encodedCart = HeldBillSyncCodec.encodeCartJson(bill.cartJson)
+        val safeStatus = RemoteHeldBillRecord.normalizeStatus(record.status)
+        return mapOf(
+            "orgId" to bill.orgId,
+            "branchId" to bill.branchId.ifBlank { "default_branch" },
+            "label" to bill.label.trim().take(120).ifBlank { "Held Bill" },
+            "customerId" to bill.customerId.take(128),
+            "customerName" to bill.customerName.trim().take(120).ifBlank { "Walk-in Customer" },
+            "cartJson" to encodedCart,
+            "discountType" to discType,
+            "discountValue" to safeFinite(bill.discountValue).coerceAtLeast(0.0),
+            "taxInclusive" to bill.taxInclusive,
+            "notes" to bill.notes.take(500),
+            "cashierName" to bill.cashierName.trim().take(100).ifBlank { "Cashier" },
+            "status" to safeStatus,
+            "createdAtMs" to bill.createdAtMs.coerceAtLeast(0L),
+            "updatedAtMs" to record.updatedAtMs.coerceAtLeast(0L),
+            "updatedByUid" to uid,
+            "updatedAt" to FieldValue.serverTimestamp()
+        )
+    }
+
     suspend fun pushHeldBill(record: RemoteHeldBillRecord): Result<Unit> {
         val bill = record.bill
         val path = "orgs/${bill.orgId}/held_bills/${bill.id}"
         return try {
             val uid = requireUid()
-            val discType = if (bill.discountType.equals("PERCENT", true)) "PERCENT" else "FIXED"
-            val encodedCart = HeldBillSyncCodec.encodeCartJson(bill.cartJson)
-            val safeStatus = RemoteHeldBillRecord.normalizeStatus(record.status)
-            val payload = mapOf(
-                "orgId" to bill.orgId,
-                "branchId" to bill.branchId.ifBlank { "default_branch" },
-                "label" to bill.label.trim().take(120).ifBlank { "Held Bill" },
-                "customerId" to bill.customerId.take(128),
-                "customerName" to bill.customerName.trim().take(120).ifBlank { "Walk-in Customer" },
-                "cartJson" to encodedCart,
-                "discountType" to discType,
-                "discountValue" to safeFinite(bill.discountValue).coerceAtLeast(0.0),
-                "taxInclusive" to bill.taxInclusive,
-                "notes" to bill.notes.take(500),
-                "cashierName" to bill.cashierName.trim().take(100).ifBlank { "Cashier" },
-                "status" to safeStatus,
-                "createdAtMs" to bill.createdAtMs.coerceAtLeast(0L),
-                "updatedAtMs" to record.updatedAtMs.coerceAtLeast(0L),
-                "updatedByUid" to uid,
-                "updatedAt" to FieldValue.serverTimestamp()
-            )
             db.collection("orgs").document(bill.orgId)
                 .collection("held_bills").document(bill.id)
-                .set(payload, SetOptions.merge()).await()
+                .set(buildHeldBillPayload(record, uid), SetOptions.merge()).await()
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
@@ -414,15 +465,28 @@ internal class FirebaseMultiDeviceSyncOps(
         }
     }
 
+    suspend fun pushHeldBillsBatch(records: List<RemoteHeldBillRecord>): Set<String> {
+        val uid = try {
+            requireUid()
+        } catch (_: Exception) {
+            return records.mapTo(mutableSetOf()) { it.bill.id }
+        }
+        return commitUpsertsInBatches(
+            db = db,
+            items = records,
+            idOf = { it.bill.id },
+            refOf = { db.collection("orgs").document(it.bill.orgId).collection("held_bills").document(it.bill.id) },
+            payloadOf = { buildHeldBillPayload(it, uid) },
+            fallbackSingle = ::pushHeldBill
+        )
+    }
+
     suspend fun fetchHeldBills(orgId: String, sinceMs: Long = 0L): Result<List<RemoteHeldBillRecord>> = try {
         requireUid()
         val col = db.collection("orgs").document(orgId).collection("held_bills")
-        val snap = if (sinceMs > 0L) {
-            col.whereGreaterThan("updatedAt", Timestamp(Date(sinceMs))).get().await()
-        } else {
-            col.get().await()
-        }
-        Result.success(snap.documents.mapNotNull { decodeHeldBill(it, orgId) })
+        val baseQuery = if (sinceMs > 0L) col.whereGreaterThan("updatedAt", Timestamp(Date(sinceMs))) else col
+        val docs = fetchPaginatedDocuments(baseQuery, "updatedAt")
+        Result.success(docs.mapNotNull { decodeHeldBill(it, orgId) })
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {
@@ -432,9 +496,12 @@ internal class FirebaseMultiDeviceSyncOps(
 
     fun observeRemoteProducts(orgId: String): Flow<List<ProductEntity>> = callbackFlow {
         val reg = db.collection("orgs").document(orgId).collection("products")
+            .orderBy("updatedAt", Query.Direction.DESCENDING)
+            .limit(FirestoreQueryLimits.REALTIME_CATALOG_LIMIT)
             .addSnapshotListener { snapshot, error ->
                 if (error != null) {
                     handleFirestoreError(error, OperationType.LIST, "orgs/$orgId/products")
+                    close(error)
                     return@addSnapshotListener
                 }
                 if (snapshot != null) {
@@ -449,9 +516,12 @@ internal class FirebaseMultiDeviceSyncOps(
 
     fun observeRemoteStockMovements(orgId: String): Flow<List<StockMovementEntity>> = callbackFlow {
         val reg = db.collection("orgs").document(orgId).collection("stock_movements")
+            .orderBy("createdAt", Query.Direction.DESCENDING)
+            .limit(FirestoreQueryLimits.REALTIME_LEDGER_LIMIT)
             .addSnapshotListener { snapshot, error ->
                 if (error != null) {
                     handleFirestoreError(error, OperationType.LIST, "orgs/$orgId/stock_movements")
+                    close(error)
                     return@addSnapshotListener
                 }
                 if (snapshot != null) {
@@ -466,9 +536,12 @@ internal class FirebaseMultiDeviceSyncOps(
 
     fun observeRemoteSales(orgId: String): Flow<List<CloudSaleBundle>> = callbackFlow {
         val reg = db.collection("orgs").document(orgId).collection("sales")
+            .orderBy("updatedAt", Query.Direction.DESCENDING)
+            .limit(FirestoreQueryLimits.REALTIME_SALES_LIMIT)
             .addSnapshotListener { snapshot, error ->
                 if (error != null) {
                     handleFirestoreError(error, OperationType.LIST, "orgs/$orgId/sales")
+                    close(error)
                     return@addSnapshotListener
                 }
                 if (snapshot != null) {
@@ -483,9 +556,12 @@ internal class FirebaseMultiDeviceSyncOps(
 
     fun observeRemoteHeldBills(orgId: String): Flow<List<RemoteHeldBillRecord>> = callbackFlow {
         val reg = db.collection("orgs").document(orgId).collection("held_bills")
+            .orderBy("updatedAt", Query.Direction.DESCENDING)
+            .limit(FirestoreQueryLimits.REALTIME_HELD_BILLS_LIMIT)
             .addSnapshotListener { snapshot, error ->
                 if (error != null) {
                     handleFirestoreError(error, OperationType.LIST, "orgs/$orgId/held_bills")
+                    close(error)
                     return@addSnapshotListener
                 }
                 if (snapshot != null) {

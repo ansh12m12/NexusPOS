@@ -164,11 +164,15 @@ fun DashboardScreen(
             isRefreshing = false
         }
     }
-    val weeklySparkPoints = remember(invoices) {
-        aggregateRevenueBuckets(invoices, ChartRange.WEEK).map { it.revenue }
+    val weeklyBuckets = remember(invoices) {
+        aggregateRevenueBuckets(invoices, ChartRange.WEEK)
     }
-    val chartPoints = remember(invoices, chartRange) {
-        aggregateRevenueBuckets(invoices, chartRange)
+    val weeklySparkPoints = remember(weeklyBuckets) {
+        weeklyBuckets.map { it.revenue }
+    }
+    val chartPoints = remember(invoices, chartRange, weeklyBuckets) {
+        if (chartRange == ChartRange.WEEK) weeklyBuckets
+        else aggregateRevenueBuckets(invoices, chartRange)
     }
 
     val currencySymbol = remember(org.currencyCode) {

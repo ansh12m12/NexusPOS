@@ -153,4 +153,162 @@ class Wave2CheckoutAndSplitTest {
         val topIds = posRepo.observeRecentTopProductIds("org1", 5).first()
         assertEquals(listOf("p_fast", "p_slow"), topIds)
     }
+
+    @Test
+    fun splitByWholeItemDistinguishesVariantsSharingProductId() {
+        val smallShirt = CartLine(
+            productId = "p_shirt",
+            productName = "Cotton Shirt",
+            sku = "SHIRT-S",
+            unitPrice = 400.0,
+            qty = 1.0,
+            variantId = "v_s",
+            variantName = "Small"
+        )
+        val largeShirt = CartLine(
+            productId = "p_shirt",
+            productName = "Cotton Shirt",
+            sku = "SHIRT-L",
+            unitPrice = 600.0,
+            qty = 1.0,
+            variantId = "v_l",
+            variantName = "Large"
+        )
+        val totals = PosPricingEngine.compute(listOf(smallShirt, largeShirt))
+        val res = BillSplitCalculator.splitByWholeItem(
+            lines = totals.lines,
+            effectiveGrandTotal = totals.grandTotal,
+            guestCount = 2,
+            assignments = mapOf(
+                smallShirt.lineKey to 1,
+                largeShirt.lineKey to 2
+            )
+        )
+        assertTrue(res.isFullyAssigned)
+        assertEquals(400.0, res.perGuestAmounts[0], 0.01)
+        assertEquals(600.0, res.perGuestAmounts[1], 0.01)
+    }
+
+    @Test
+    fun mergeSplitTenderAmountsAndFiniteParsingGuardNonFiniteAndDuplicates() {
+        assertEquals(0.0, com.example.ui.screens.parseNonNegativeFiniteAmount("Infinity"), 0.0)
+        assertEquals(0.0, com.example.ui.screens.parseNonNegativeFiniteAmount("NaN"), 0.0)
+        assertEquals(0.0, com.example.ui.screens.parseNonNegativeFiniteAmount("-25.0"), 0.0)
+        assertEquals(125.5, com.example.ui.screens.parseNonNegativeFiniteAmount(" 125.50 "), 0.001)
+
+        val merged = com.example.ui.screens.mergeSplitTenderAmounts(
+            listOf(
+                PaymentTenderInput("UPI", 250.0),
+                PaymentTenderInput("upi", 150.25),
+                PaymentTenderInput("CASH", Double.POSITIVE_INFINITY),
+                PaymentTenderInput("CASH", Double.NaN),
+                PaymentTenderInput("BANK", 99.75)
+            )
+        )
+        assertEquals(2, merged.size)
+        assertEquals(400.25, merged["UPI"] ?: 0.0, 0.001)
+        assertEquals(99.75, merged["BANK"] ?: 0.0, 0.001)
+    }
+
+    @Test
+    fun posPricingEngineAssignsRoundingRemainderPastTrailingFreeItem() {
+        val lines = listOf(
+            CartLine(productId = "p1", productName = "A", unitPrice = 100.0, qty = 1.0),
+            CartLine(productId = "p2", productName = "B", unitPrice = 100.0, qty = 1.0),
+            CartLine(productId = "p3", productName = "C", unitPrice = 100.0, qty = 1.0),
+            CartLine(productId = "p_free", productName = "Freebie", unitPrice = 0.0, qty = 1.0, isFreeItem = true)
+        )
+        val totals = PosPricingEngine.compute(
+            lines = lines,
+            invoiceDiscountType = com.example.core.data.DiscountType.FIXED,
+            invoiceDiscountValue = 10.0
+        )
+        assertEquals(10.0, totals.invoiceDiscountTotal, 0.001)
+        assertEquals(290.0, totals.grandTotal, 0.001)
+        assertEquals(0.0, totals.lines.last().invoiceDiscountShare, 0.001)
+    }
+
+    @Test
+    fun completeSaleRejectsNonFinitePaymentAmountsAndIgnoresZeroFreeReturnPayment() = runBlocking {
+        val now = System.currentTimeMillis()
+        db.productDao().insert(
+            ProductEntity(
+                id = "p_paid", orgId = "org1", sku = "PAID-1", name = "Paid Item",
+                sellingPrice = 100.0, stockQty = 10.0, createdAtMs = now, updatedAtMs = now
+            )
+        )
+        db.productDao().insert(
+            ProductEntity(
+                id = "p_gift", orgId = "org1", sku = "GIFT-1", name = "Free Gift",
+                sellingPrice = 50.0, stockQty = 10.0, createdAtMs = now, updatedAtMs = now
+            )
+        )
+        val rejected = posRepo.completeSale(
+            orgId = "org1",
+            branchId = "b1",
+            branchCode = "BR1",
+            actor = owner,
+            cartLines = listOf(CartLine(productId = "p_paid", productName = "Paid Item", sku = "PAID-1", qty = 1.0, unitPrice = 100.0)),
+            payments = listOf(PaymentTenderInput("UPI", Double.POSITIVE_INFINITY)),
+            nowMs = now
+        )
+        assertTrue(rejected.isFailure)
+
+        val sale = posRepo.completeSale(
+            orgId = "org1",
+            branchId = "b1",
+            branchCode = "BR1",
+            actor = owner,
+            cartLines = listOf(
+                CartLine(productId = "p_paid", productName = "Paid Item", sku = "PAID-1", qty = 1.0, unitPrice = 100.0),
+                CartLine(productId = "p_gift", productName = "Free Gift", sku = "GIFT-1", qty = 1.0, unitPrice = 0.0, isFreeItem = true)
+            ),
+            payments = listOf(PaymentTenderInput("CASH", 100.0)),
+            nowMs = now
+        ).getOrThrow()
+        val giftItem = sale.detail.items.first { it.isFreeItem }
+        val ret = posRepo.returnOrVoidSale(
+            orgId = "org1",
+            branchId = "b1",
+            actor = owner,
+            saleId = sale.detail.sale.id,
+            returnQtysByItemId = mapOf(giftItem.id to 1.0),
+            refundMethod = "CASH",
+            reason = "Returned freebie",
+            nowMs = now + 1000L
+        )
+        assertTrue(ret.isSuccess)
+        assertEquals(0.0, ret.getOrThrow(), 0.001)
+        val paymentsAfter = db.saleDao().getPaymentsForSale(sale.detail.sale.id)
+        assertTrue(paymentsAfter.none { it.reference == "RETURN" && it.amount == 0.0 })
+    }
+
+    @Test
+    fun switchLineUomPreservesVariantPriceAndCost() {
+        val invRepo = com.example.core.data.InventoryRepository(db)
+        val custRepo = com.example.core.data.CustomerRepository(db)
+        val vm = com.example.ui.viewmodel.PosViewModel(posRepo, invRepo, custRepo, "org1")
+        val now = System.currentTimeMillis()
+        val parent = ProductEntity(
+            id = "p_oil", orgId = "org1", sku = "OIL-PARENT", name = "Cooking Oil",
+            sellingPrice = 100.0, purchasePrice = 70.0, unit = "BTL", stockQty = 20.0,
+            createdAtMs = now, updatedAtMs = now
+        )
+        val premiumVariant = com.example.core.database.ProductVariantEntity(
+            id = "v_prem", productId = "p_oil", orgId = "org1", sku = "OIL-PREM",
+            variantName = "Cold Pressed 1L", sellingPrice = 240.0, purchasePrice = 180.0,
+            unit = "BTL", stockQty = 10.0, createdAtMs = now, updatedAtMs = now
+        )
+        vm.addVariant(parent, premiumVariant, 1.0)
+        val lineKey = vm.cartLines.value.single().lineKey
+        vm.switchLineUom(
+            lineKey,
+            com.example.core.domain.UomOption(uom = "CASE", conversionFactor = 6.0)
+        )
+        val updated = vm.cartLines.value.single()
+        assertEquals("CASE", updated.unit)
+        assertEquals(6.0, updated.conversionFactor, 0.001)
+        assertEquals(1440.0, updated.unitPrice, 0.01)
+        assertEquals(1080.0, updated.unitCost, 0.01)
+    }
 }

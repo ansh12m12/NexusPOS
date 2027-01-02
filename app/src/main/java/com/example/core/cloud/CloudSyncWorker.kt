@@ -13,9 +13,8 @@ import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import androidx.work.workDataOf
 import com.example.RetailCoreApp
+import com.example.core.auth.safeFirebaseAuthOrNull
 import com.example.core.diagnostics.AppErrorLogger
-import com.google.firebase.Firebase
-import com.google.firebase.auth.auth
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.firstOrNull
 import java.util.concurrent.TimeUnit
@@ -32,7 +31,7 @@ class CloudSyncWorker(
     override suspend fun doWork(): Result {
         return try {
             val app = applicationContext as? RetailCoreApp ?: return Result.success()
-            val uid = Firebase.auth.currentUser?.uid
+            val uid = safeFirebaseAuthOrNull()?.currentUser?.uid
             if (uid.isNullOrBlank()) {
                 return Result.success()
             }
@@ -102,7 +101,7 @@ object SyncWorkScheduler {
                 .build()
             WorkManager.getInstance(context.applicationContext).enqueueUniqueWork(
                 ONESHOT_WORK_PREFIX + orgId,
-                ExistingWorkPolicy.REPLACE,
+                ExistingWorkPolicy.KEEP,
                 request
             )
         }

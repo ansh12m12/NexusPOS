@@ -141,7 +141,13 @@ fun ThemeSwatchCarousel(
                     if (!isSelected) haptic.tapLight()
                     onSelect(palette)
                 },
-                color = if (isSelected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.25f) else MaterialTheme.colorScheme.surface,
+                color = if (isSelected) {
+                    androidx.compose.ui.graphics.lerp(
+                        MaterialTheme.colorScheme.surface,
+                        MaterialTheme.colorScheme.primaryContainer,
+                        0.25f
+                    )
+                } else MaterialTheme.colorScheme.surface,
                 shape = RoundedCornerShape(16.dp),
                 shadowElevation = if (isSelected) 4.dp else 1.dp,
                 modifier = Modifier

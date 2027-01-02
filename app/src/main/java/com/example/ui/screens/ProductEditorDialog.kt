@@ -99,6 +99,7 @@ import kotlinx.coroutines.launch
 
 private val commonUnits = listOf("PCS", "KG", "G", "L", "ML", "BOX", "PACK", "DOZ", "MTR")
 private val commonTaxRates = listOf(0.0, 5.0, 12.0, 18.0, 28.0)
+private val SKU_SANITIZE_REGEX = Regex("[^A-Z0-9]+")
 
 @Composable
 fun ProductEditorDialog(
@@ -401,7 +402,7 @@ fun ProductEditorDialog(
     fun generateAutoSku(productName: String): String {
         val prefix = productName
             .uppercase()
-            .replace(Regex("[^A-Z0-9]+"), "-")
+            .replace(SKU_SANITIZE_REGEX, "-")
             .trim('-')
             .take(8)
             .ifBlank { "PRD" }

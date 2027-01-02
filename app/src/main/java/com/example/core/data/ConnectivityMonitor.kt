@@ -4,7 +4,6 @@ import android.content.Context
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
-import android.net.NetworkRequest
 import com.example.core.diagnostics.AppErrorLogger
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
@@ -34,20 +33,21 @@ class ConnectivityMonitor(context: Context) {
                 trySend(checkNow())
             }
 
+            override fun onUnavailable() {
+                trySend(false)
+            }
+
             override fun onCapabilitiesChanged(network: Network, networkCapabilities: NetworkCapabilities) {
-                val valid = networkCapabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+                // Always verify active network state so background/secondary networks cannot falsely flip offline.
+                val defaultValid = networkCapabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
                     networkCapabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
-                trySend(valid)
+                trySend(defaultValid || checkNow())
             }
         }
 
-        val request = NetworkRequest.Builder()
-            .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
-            .build()
-
         var registered = false
         try {
-            cm?.registerNetworkCallback(request, callback)
+            cm?.registerDefaultNetworkCallback(callback)
             registered = cm != null
         } catch (e: Exception) {
             AppErrorLogger.logWarning("NETWORK", "Failed to register connectivity callback", "ConnectivityMonitor", e)

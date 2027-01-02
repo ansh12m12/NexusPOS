@@ -229,13 +229,15 @@ fun StockHubScreen(
     }
     val poPresets by (poPresetsFlow?.collectAsStateWithLifecycle(initialValue = emptyList())
         ?: remember { mutableStateOf(emptyList()) })
-    val filteredPurchaseOrders = remember(purchaseOrders, poStatusFilter) {
-        when (poStatusFilter) {
-            "DRAFT" -> purchaseOrders.filter { it.docstatus == com.example.core.domain.DocStatus.DRAFT.code }
-            "OPEN" -> purchaseOrders.filter { it.docstatus == com.example.core.domain.DocStatus.SUBMITTED.code && (it.status == "ORDERED" || it.status == "PARTIAL") }
-            "RECEIVED" -> purchaseOrders.filter { it.status == "RECEIVED" }
-            "CANCELLED" -> purchaseOrders.filter { it.docstatus == com.example.core.domain.DocStatus.CANCELLED.code || it.status == "CANCELLED" }
-            else -> purchaseOrders
+    val filteredPurchaseOrders by remember(purchaseOrders, poStatusFilter) {
+        derivedStateOf {
+            when (poStatusFilter) {
+                "DRAFT" -> purchaseOrders.filter { it.docstatus == com.example.core.domain.DocStatus.DRAFT.code }
+                "OPEN" -> purchaseOrders.filter { it.docstatus == com.example.core.domain.DocStatus.SUBMITTED.code && (it.status == "ORDERED" || it.status == "PARTIAL") }
+                "RECEIVED" -> purchaseOrders.filter { it.status == "RECEIVED" }
+                "CANCELLED" -> purchaseOrders.filter { it.docstatus == com.example.core.domain.DocStatus.CANCELLED.code || it.status == "CANCELLED" }
+                else -> purchaseOrders
+            }
         }
     }
     var showSearchScanner by remember { mutableStateOf(false) }

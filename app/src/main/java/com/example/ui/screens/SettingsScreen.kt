@@ -869,7 +869,13 @@ private fun AppearanceSettingsTab(
                     Surface(
                         onClick = { onUiStyleChange(preset) },
                         shape = RoundedCornerShape(tokens.cornerMd),
-                        color = if (isSelected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f) else semantics.tonalSurface,
+                        color = if (isSelected) {
+                            androidx.compose.ui.graphics.lerp(
+                                MaterialTheme.colorScheme.surface,
+                                MaterialTheme.colorScheme.primaryContainer,
+                                0.55f
+                            )
+                        } else semantics.tonalSurface,
                         shadowElevation = if (isSelected) 3.dp else 1.dp,
                         modifier = Modifier
                             .width(116.dp)

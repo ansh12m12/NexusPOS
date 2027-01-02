@@ -900,7 +900,7 @@ fun CreditAdjustmentDialog(
             modifier = Modifier.horizontalScroll(rememberScrollState())
         ) {
             val modes = if (entryType == "REFUND") {
-                listOf("CREDIT_NOTE", "CASH", "UPI", "BANK", "CARD")
+                listOf("CREDIT_NOTE", "CASH", "UPI", "BANK")
             } else {
                 listOf("ADJUST", "CASH", "UPI", "BANK")
             }

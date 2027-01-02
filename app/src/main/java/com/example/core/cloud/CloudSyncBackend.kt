@@ -82,4 +82,17 @@ interface CloudSyncBackend {
     suspend fun pushHeldBill(record: RemoteHeldBillRecord): Result<Unit> = Result.success(Unit)
     suspend fun fetchHeldBillsSince(orgId: String, sinceMs: Long = 0L): Result<List<RemoteHeldBillRecord>> = Result.success(emptyList())
     fun observeRemoteHeldBills(orgId: String): Flow<List<RemoteHeldBillRecord>> = emptyFlow()
+
+    // --- Chunked Batch Uploads (override with Firestore WriteBatch for fewer round-trips) ---
+    suspend fun pushProductsBatch(products: List<ProductEntity>): Set<String> =
+        products.filter { pushProduct(it).isFailure }.mapTo(mutableSetOf()) { it.id }
+
+    suspend fun pushSalesBatch(bundles: List<CloudSaleBundle>): Set<String> =
+        bundles.filter { pushSale(it).isFailure }.mapTo(mutableSetOf()) { it.sale.id }
+
+    suspend fun pushCustomersBatch(customers: List<CustomerEntity>): Set<String> =
+        customers.filter { pushCustomer(it).isFailure }.mapTo(mutableSetOf()) { it.id }
+
+    suspend fun pushHeldBillsBatch(records: List<RemoteHeldBillRecord>): Set<String> =
+        records.filter { pushHeldBill(it).isFailure }.mapTo(mutableSetOf()) { it.bill.id }
 }

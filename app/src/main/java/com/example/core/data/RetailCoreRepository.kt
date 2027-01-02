@@ -761,8 +761,8 @@ class RetailCoreRepository(
                     syncedCount++
                 }
             }
-            val pending = db.syncQueueDao().getPendingBatch(orgId, 50)
             val now = System.currentTimeMillis()
+            val pending = db.syncQueueDao().getReadyPendingBatch(orgId, now, 50)
             pending.forEach { item ->
                 when (item.entityType) {
                     "ORGANISATION" -> {

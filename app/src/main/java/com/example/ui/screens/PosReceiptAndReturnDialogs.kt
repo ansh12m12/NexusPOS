@@ -22,6 +22,7 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -47,6 +48,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -57,9 +59,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
@@ -489,33 +493,38 @@ fun ReturnSaleDialog(
     }
     var reason by remember { mutableStateOf("") }
 
-    val lineValidationErrors = remember(qtyMap.toMap(), detail) {
-        buildMap<String, String> {
-            detail.items.forEach { item ->
-                val rem = (item.qty - item.returnedQty).coerceAtLeast(0.0)
-                val raw = qtyMap[item.id].orEmpty().trim()
-                if (raw.isNotEmpty()) {
-                    val parsed = raw.toDoubleOrNull()
-                    when {
-                        parsed == null -> put(item.id, "Enter a valid number")
-                        parsed < 0.0 -> put(item.id, "Qty cannot be negative")
-                        parsed > rem + 0.0001 -> put(item.id, "Max returnable is ${trimPosQty(rem)}")
+    val focusManager = LocalFocusManager.current
+    val lineValidationErrors by remember(detail) {
+        derivedStateOf {
+            buildMap<String, String> {
+                detail.items.forEach { item ->
+                    val rem = (item.qty - item.returnedQty).coerceAtLeast(0.0)
+                    val raw = qtyMap[item.id].orEmpty().trim()
+                    if (raw.isNotEmpty()) {
+                        val parsed = raw.toDoubleOrNull()
+                        when {
+                            parsed == null || !parsed.isFinite() -> put(item.id, "Enter a valid number")
+                            parsed < 0.0 -> put(item.id, "Qty cannot be negative")
+                            parsed > rem + 0.0001 -> put(item.id, "Max returnable is ${trimPosQty(rem)}")
+                        }
                     }
                 }
             }
         }
     }
 
-    val estimatedRefund = remember(qtyMap.toMap(), detail) {
-        var total = 0.0
-        detail.items.forEach { item ->
-            val q = qtyMap[item.id]?.toDoubleOrNull()?.coerceAtLeast(0.0) ?: 0.0
-            if (q > 0.0 && item.qty > 0.0) {
-                // lineTotal already reflects allocated invoice discount and line tax (matches PosRepository.returnOrVoidInTx).
-                total += item.lineTotal * (q / item.qty)
+    val estimatedRefund by remember(detail) {
+        derivedStateOf {
+            var total = 0.0
+            detail.items.forEach { item ->
+                val q = qtyMap[item.id]?.toDoubleOrNull()?.takeIf { it.isFinite() && it >= 0.0 } ?: 0.0
+                if (q > 0.0 && item.qty > 0.0) {
+                    // lineTotal already reflects allocated invoice discount and line tax (matches PosRepository.returnOrVoidInTx).
+                    total += item.lineTotal * (q / item.qty)
+                }
             }
+            com.example.core.data.round2(total).coerceAtLeast(0.0)
         }
-        com.example.core.data.round2(total).coerceAtLeast(0.0)
     }
 
     val paidRemaining = remember(detail.sale) { detail.sale.paidTotal.coerceAtLeast(0.0) }
@@ -529,7 +538,7 @@ fun ReturnSaleDialog(
         else if (refundMethod == "CREDIT_LEDGER" && estimatedRefund > creditRemaining + 0.05) {
             "Credit refund exceeds remaining credit balance (${fmtMoney(currencySymbol, creditRemaining)})."
         } else if (refundMethod != "CREDIT_LEDGER" && estimatedRefund > paidRemaining + 0.05) {
-            "Cash/card refund exceeds remaining paid portion (${fmtMoney(currencySymbol, paidRemaining)})."
+            "Paid refund exceeds remaining paid portion (${fmtMoney(currencySymbol, paidRemaining)})."
         } else null
     }
 
@@ -588,13 +597,16 @@ fun ReturnSaleDialog(
                             }
                             NexusTextField(
                                 value = qtyMap[item.id].orEmpty(),
-                                onValueChange = { qtyMap[item.id] = it },
+                                onValueChange = {
+                                    qtyMap[item.id] = com.example.core.util.NexusFormatters.sanitizeDecimalInput(it, maxDecimals = 3)
+                                },
                                 label = "Ret",
                                 infoTitle = "Return Quantity",
                                 infoText = "Units being returned for this line item (cannot exceed remaining returnable quantity: ${trimPosQty(rem)}).",
                                 infoExample = "1",
                                 isError = lineErr != null,
-                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Done),
+                                keyboardActions = KeyboardActions(onDone = { focusManager.clearFocus() }),
                                 showClearButton = false,
                                 enabled = rem > 0.0,
                                 modifier = Modifier.width(120.dp)
@@ -627,7 +639,6 @@ fun ReturnSaleDialog(
                     val methods = buildList {
                         add("CASH" to "Cash")
                         add("UPI" to "UPI")
-                        add("CARD" to "Card")
                         if (detail.sale.customerId.isNotBlank()) add("CREDIT_LEDGER" to "Credit Ledger")
                     }
                     methods.forEach { (id, label) ->
@@ -658,7 +669,9 @@ fun ReturnSaleDialog(
             Button(
                 shape = CircleShape,
                 onClick = {
-                    val parsed = qtyMap.mapValues { it.value.toDoubleOrNull() ?: 0.0 }
+                    val parsed = qtyMap.mapValues {
+                        it.value.toDoubleOrNull()?.takeIf { v -> v.isFinite() && v >= 0.0 } ?: 0.0
+                    }
                     onConfirm(parsed, refundMethod, reason)
                 },
                 enabled = canConfirm,

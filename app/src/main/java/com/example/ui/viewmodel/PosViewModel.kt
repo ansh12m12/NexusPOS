@@ -62,52 +62,57 @@ class PosViewModel(
 ) : ViewModel() {
 
     val products: StateFlow<List<ProductEntity>> = invRepo.observeProducts(orgId)
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(30_000L), emptyList())
 
     private val productsById: StateFlow<Map<String, ProductEntity>> = products
         .map { list -> list.associateBy { it.id } }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyMap())
+        .flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(30_000L), emptyMap())
 
     val variantsByProductId: StateFlow<Map<String, List<ProductVariantEntity>>> = invRepo.observeAllVariants(orgId)
         .map { list -> list.groupBy { it.productId } }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyMap())
+        .distinctUntilChanged()
+        .flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(30_000L), emptyMap())
 
     val uomIndex: StateFlow<UomLookupIndex> = invRepo.observeAllUoms(orgId)
         .distinctUntilChanged()
         .map { list -> UomLookupIndex(list) }
         .flowOn(Dispatchers.Default)
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), UomLookupIndex.EMPTY)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(30_000L), UomLookupIndex.EMPTY)
 
     val pricingRuleIndex: StateFlow<PricingRuleBucketIndex> = (pricingRulesRepo?.observeActive(orgId) ?: MutableStateFlow(emptyList()))
         .distinctUntilChanged()
         .map { list -> PricingRuleBucketIndex(list) }
         .flowOn(Dispatchers.Default)
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), PricingRuleBucketIndex.EMPTY)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(30_000L), PricingRuleBucketIndex.EMPTY)
 
     val categories: StateFlow<List<String>> = products
         .map { list -> list.map { it.categoryName }.filter { it.isNotBlank() }.distinct().sorted() }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+        .distinctUntilChanged()
+        .flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(30_000L), emptyList())
 
     val customers: StateFlow<List<CustomerEntity>> = custRepo.observeCustomers(orgId)
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(30_000L), emptyList())
 
     val invoices: StateFlow<List<SaleEntity>> = posRepo.observeInvoices(orgId)
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(30_000L), emptyList())
 
     val quotesAndOrders: StateFlow<List<SaleEntity>> = posRepo.observeQuotesAndOrders(orgId)
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(30_000L), emptyList())
 
     val heldBills: StateFlow<List<HeldBillEntity>> = posRepo.observeHeldBills(orgId)
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(30_000L), emptyList())
 
     val todaySummary: StateFlow<TodaySalesSummary> = posRepo.observeTodaySummary(orgId)
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), TodaySalesSummary())
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(30_000L), TodaySalesSummary())
 
     val todayPaymentSplits: StateFlow<List<PaymentSplitSummary>> = posRepo.observeTodayPaymentSplits(orgId)
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(30_000L), emptyList())
 
     val todayCashierSummaries: StateFlow<List<CashierSalesSummary>> = posRepo.observeTodayCashierSummaries(orgId)
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(30_000L), emptyList())
 
     val quickTopProducts: StateFlow<List<ProductEntity>> = combine(
         posRepo.observeRecentTopProductIds(orgId, 10),
@@ -116,23 +121,30 @@ class PosViewModel(
         val byId = catalog.associateBy { it.id }
         val ranked = topIds.mapNotNull { byId[it] }
         if (ranked.isNotEmpty()) {
-            val remaining = catalog.filterNot { p -> ranked.any { it.id == p.id } }
+            val rankedIds = ranked.mapTo(HashSet()) { it.id }
+            val remaining = catalog.filterNot { it.id in rankedIds }
             (ranked + remaining).take(10)
         } else {
             catalog.take(10)
         }
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    }.distinctUntilChanged()
+        .flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(30_000L), emptyList())
 
     val customerBalances: StateFlow<Map<String, Double>> = custRepo.observeBalances(orgId)
-        .combine(MutableStateFlow(Unit)) { list, _ -> list.associate { it.customerId to it.balance } }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyMap())
+        .map { list -> list.associate { it.customerId to it.balance } }
+        .distinctUntilChanged()
+        .flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(30_000L), emptyMap())
 
     val loyaltyConfig: StateFlow<LoyaltyConfigEntity?> = (loyaltyRepo?.observeConfig(orgId) ?: MutableStateFlow(null))
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(30_000L), null)
 
     val customerPointsMap: StateFlow<Map<String, CustomerPointsSummary>> = (loyaltyRepo?.observeCustomerSummaries(orgId) ?: MutableStateFlow(emptyList()))
         .map { list -> list.associateBy { it.customerId } }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyMap())
+        .distinctUntilChanged()
+        .flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(30_000L), emptyMap())
 
     private val _scannedCardTokenId = MutableStateFlow("")
     val scannedCardTokenId: StateFlow<String> = _scannedCardTokenId.asStateFlow()
@@ -168,7 +180,7 @@ class PosViewModel(
             customerSegment = customer?.segment ?: "REGULAR"
         )
     }.flowOn(Dispatchers.Default)
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), PricingEvaluationResult.NONE)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(30_000L), PricingEvaluationResult.NONE)
 
     val effectiveCartLines: StateFlow<List<CartLine>> = combine(
         pricingEvaluation,
@@ -195,7 +207,8 @@ class PosViewModel(
             )
         }
         eval.adjustedLines + freeLines
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    }.flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(30_000L), emptyList())
 
     val cartTotals: StateFlow<CartTotals> = combine(
         effectiveCartLines,
@@ -229,7 +242,8 @@ class PosViewModel(
             PosPricingEngine.compute(lines, dType, dVal, inclusive)
         }
         baseTotals
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), PosPricingEngine.compute(emptyList()))
+    }.flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(30_000L), PosPricingEngine.compute(emptyList()))
 
     private val _activeReceipt = MutableStateFlow<SaleDetail?>(null)
     val activeReceipt: StateFlow<SaleDetail?> = _activeReceipt.asStateFlow()
@@ -318,14 +332,24 @@ class PosViewModel(
         val old = current[idx]
         if (old.isFreeItem) return
         val prod = productsById.value[old.productId]
-        val basePrice = prod?.sellingPrice ?: (old.unitPrice / old.conversionFactor.coerceAtLeast(0.0001))
-        val baseCost = prod?.purchasePrice ?: (old.unitCost / old.conversionFactor.coerceAtLeast(0.0001))
+        val isVariantLine = old.variantId.isNotBlank()
+        val basePrice = if (isVariantLine) {
+            old.unitPrice / old.conversionFactor.coerceAtLeast(0.0001)
+        } else {
+            prod?.sellingPrice ?: (old.unitPrice / old.conversionFactor.coerceAtLeast(0.0001))
+        }
+        val baseCost = if (isVariantLine) {
+            old.unitCost / old.conversionFactor.coerceAtLeast(0.0001)
+        } else {
+            prod?.purchasePrice ?: (old.unitCost / old.conversionFactor.coerceAtLeast(0.0001))
+        }
+        val preserveWeightFlag = option.uom.equals(old.baseUnit, ignoreCase = true) && (prod?.sellByWeight == true)
         val nextLine = old.copy(
             unit = option.uom,
             conversionFactor = option.conversionFactor.coerceAtLeast(0.0001),
             unitPrice = if (option.defaultSellingPrice > 0.0) option.defaultSellingPrice else UomConversionHelper.effectivePrice(basePrice, option.conversionFactor, 0.0),
             unitCost = if (option.defaultPurchasePrice > 0.0) option.defaultPurchasePrice else UomConversionHelper.effectivePrice(baseCost, option.conversionFactor, 0.0),
-            sellByWeight = WeightUnitHelper.isWeightedProduct(option.uom, false)
+            sellByWeight = WeightUnitHelper.isWeightedProduct(option.uom, preserveWeightFlag)
         )
         val existingMergeIdx = current.indexOfFirst { it.lineKey == nextLine.lineKey && it.lineKey != lineKey }
         if (existingMergeIdx >= 0) {

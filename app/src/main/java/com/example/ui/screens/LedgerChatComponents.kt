@@ -615,7 +615,7 @@ fun ManualLedgerEntryDialog(
                         Surface(
                             onClick = {
                                 isDebit = true
-                                if (mode == "UPI" || mode == "CASH" || mode == "BANK" || mode == "CARD") mode = "CREDIT"
+                                if (mode == "UPI" || mode == "CASH" || mode == "BANK") mode = "CREDIT"
                             },
                             shape = RoundedCornerShape(NexusRadius.sm),
                             color = if (isDebit) semantics.expenseContainer else Color.Transparent,
@@ -720,7 +720,7 @@ fun ManualLedgerEntryDialog(
                         .horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    val modes = if (isDebit) listOf("CREDIT", "MANUAL", "ADJUST", "CASH") else listOf("UPI", "CASH", "BANK", "CARD", "ADJUST")
+                    val modes = if (isDebit) listOf("CREDIT", "MANUAL", "ADJUST", "CASH") else listOf("UPI", "CASH", "BANK", "ADJUST")
                     modes.forEach { m ->
                         CapsuleFilterChip(
                             selected = mode == m,

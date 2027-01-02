@@ -4,6 +4,18 @@ All notable changes to NexusPOS will be documented in this file.
 
 ## Unreleased
 
+## v1.13.2 (Build 11302)
+### Firestore Optimization & Security
+- **Paginated Sync Queries:** Delta and full cloud sync now read collections in cursor-paginated batches of 250 documents instead of pulling entire histories at once, cutting timeouts and memory spikes.
+- **Bounded Realtime Listeners:** Live listeners now track recent windows (300 products/customers, 200 stock/khata entries, 150 sales/expenses, 100 held bills) while paginated delta sync catches older changes.
+- **Atomic & Batched Writes:** Staff shop-code joins now commit org membership and user link in a single atomic `WriteBatch`; bulk sync uploads for products, sales, customers, and held bills batch up to 400 writes per commit (with per-document fallback); and business deletion cleans up all synced subcollections in chunked batches.
+- **Cache-First Idempotency:** Append-only stock movements, khata entries, and expenses check local cache before issuing a server existence read, avoiding redundant reads during overlapping syncs.
+- **Composite Indexes:** Added `firestore.indexes.json` (linked in `firebase.json`) for multi-field queries across audit logs, products, customers, held bills, expenses, stock movements, credit ledger, and sales.
+- **Hardened Security Rules:** Blocked expired shop-code joins and third-party UID injection, prevented staff audit-log ownership spoofing, enforced strict field allow-lists (`hasAll`/`hasOnly`) and actor UID checks across all synced subcollections, and locked `createdAtMs` against mutation on updates.
+### Cloud Connectivity & Sync Reliability
+- **Network Stability & Single-Flight Sync:** Fixed false offline flips on multi-network devices using default network callbacks, debounced reconnect syncs, added single-flight mutexes to prevent duplicate sync stampedes, kept WorkManager uploads from cancelling mid-flight, and propagated listener/pull errors cleanly.
+- **Zero-Data-Loss Watermarks & Queue Health:** Push watermarks now advance only when every upload succeeds; retry queue uses SQL-filtered ready batches, short-circuits after repeated failures, and coalesces background retry scheduling.
+
 ## v1.12.8 (Build 11208)
 ### UI & Accessibility Fixes
 - **Minimum 48dp Touch Targets:** Fixed Debit/Credit toggle buttons in the ledger manual-entry dialog so they keep full `48.dp` height instead of being clamped to `44.dp`.

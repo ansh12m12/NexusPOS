@@ -15,11 +15,14 @@ import com.example.core.database.CreditLedgerEntity
 import com.example.core.database.CreditReminderEntity
 import com.example.core.database.CustomerEntity
 import com.example.core.database.EmployeeEntity
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -32,35 +35,42 @@ class CustomerViewModel(
 ) : ViewModel() {
 
     val customers: StateFlow<List<CustomerEntity>> = repo.observeCustomers(orgId)
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(30_000L), emptyList())
 
     val balances: StateFlow<Map<String, Double>> = repo.observeBalances(orgId)
         .map { list -> list.associate { it.customerId to it.balance } }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyMap())
+        .distinctUntilChanged()
+        .flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(30_000L), emptyMap())
 
     val totalReceivables: StateFlow<Double> = repo.observeTotalReceivables(orgId)
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), 0.0)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(30_000L), 0.0)
 
     val allLedgerAsc: StateFlow<List<CreditLedgerEntity>> = repo.observeAllLedgerAsc(orgId)
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(30_000L), emptyList())
 
     private val ageingComputation = allLedgerAsc
         .map { entries -> CreditAgeingCalculator.computePerCustomer(entries) }
+        .flowOn(Dispatchers.Default)
 
     val overallAgeing: StateFlow<AgeingBuckets> = ageingComputation
         .map { it.first }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), AgeingBuckets())
+        .distinctUntilChanged()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(30_000L), AgeingBuckets())
 
     val customerAgeingMap: StateFlow<Map<String, CustomerAgeingSummary>> = ageingComputation
         .map { it.second }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyMap())
+        .distinctUntilChanged()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(30_000L), emptyMap())
 
     val overdueCustomerCount: StateFlow<Int> = customerAgeingMap
         .map { map -> map.values.count { it.overdueAmount > 0.01 } }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), 0)
+        .distinctUntilChanged()
+        .flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(30_000L), 0)
 
     val reminders: StateFlow<List<CreditReminderEntity>> = repo.observeReminders(orgId)
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(30_000L), emptyList())
 
     private val _message = MutableStateFlow<String?>(null)
     val message: StateFlow<String?> = _message.asStateFlow()

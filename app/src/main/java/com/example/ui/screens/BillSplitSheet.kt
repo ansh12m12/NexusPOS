@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
@@ -56,10 +57,12 @@ import androidx.compose.ui.graphics.asImageBitmap
 import android.widget.Toast
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -135,7 +138,7 @@ fun BillSplitSheet(
     }
     val itemAssignments = remember(cartLines) {
         mutableStateMapOf<String, Int>().apply {
-            cartLines.forEachIndexed { idx, cl -> put(cl.source.productId, (idx % 2) + 1) }
+            cartLines.forEachIndexed { idx, cl -> put(cl.source.lineKey, (idx % 2) + 1) }
         }
     }
     var qrPreviewGuest by remember { mutableStateOf<GuestSplitShare?>(null) }
@@ -162,7 +165,7 @@ fun BillSplitSheet(
         val amt = when (mode) {
             BillSplitMode.EQUAL -> equalAmounts.getOrElse(guestIdx - 1) { 0.0 }
             BillSplitMode.BY_ITEM -> itemSplitResult.perGuestAmounts.getOrElse(guestIdx - 1) { 0.0 }
-            BillSplitMode.CUSTOM -> customAmounts[guestIdx]?.toDoubleOrNull()?.coerceAtLeast(0.0) ?: 0.0
+            BillSplitMode.CUSTOM -> parseNonNegativeFiniteAmount(customAmounts[guestIdx])
         }
         GuestSplitShare(
             guestIndex = guestIdx,
@@ -181,8 +184,8 @@ fun BillSplitSheet(
         (mode != BillSplitMode.BY_ITEM || itemSplitResult.isFullyAssigned)
 
     val methodOptions = remember(hasCustomerSelected) {
-        if (hasCustomerSelected) listOf("CASH", "UPI", "CARD", "BANK", "CREDIT")
-        else listOf("CASH", "UPI", "CARD", "BANK")
+        if (hasCustomerSelected) listOf("CASH", "UPI", "BANK", "CREDIT")
+        else listOf("CASH", "UPI", "BANK")
     }
 
     FullPageFormScaffold(
@@ -344,7 +347,8 @@ fun BillSplitSheet(
                 }
                 cartLines.forEach { cl ->
                     val line = cl.source
-                    val assigned = itemAssignments[line.productId] ?: 1
+                    val assigned = itemAssignments[line.lineKey] ?: 1
+                    val lineTitle = if (line.variantName.isNotBlank()) "${line.productName} · ${line.variantName}" else line.productName
                     Surface(
                         shape = RoundedCornerShape(12.dp),
                         color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
@@ -361,7 +365,7 @@ fun BillSplitSheet(
                             ) {
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
-                                        text = line.productName,
+                                        text = lineTitle,
                                         style = MaterialTheme.typography.bodyMedium,
                                         fontWeight = FontWeight.SemiBold,
                                         maxLines = 1,
@@ -388,7 +392,7 @@ fun BillSplitSheet(
                                         selected = assigned == g,
                                         onClick = {
                                             haptic.tapLight()
-                                            itemAssignments[line.productId] = g
+                                            itemAssignments[line.lineKey] = g
                                         },
                                         label = { Text("G$g") },
                                         modifier = Modifier.testTag("split_assign_${line.sku.ifBlank { line.productId }}_g$g")
@@ -447,13 +451,17 @@ fun BillSplitSheet(
                         }
 
                         if (mode == BillSplitMode.CUSTOM) {
+                            val focusManager = LocalFocusManager.current
                             NexusTextField(
                                 value = customAmounts[share.guestIndex].orEmpty(),
-                                onValueChange = { customAmounts[share.guestIndex] = it },
+                                onValueChange = {
+                                    customAmounts[share.guestIndex] = com.example.core.util.NexusFormatters.sanitizeDecimalInput(it, maxDecimals = 2)
+                                },
                                 label = "${share.label} Amount ($currencySymbol)",
                                 infoText = "Exact share to collect from ${share.label}. All guest shares must match the bill total.",
                                 infoExample = com.example.core.util.NexusFormatters.formatDecimal2(totalAmount / guestCount),
-                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Done),
+                                keyboardActions = KeyboardActions(onDone = { focusManager.clearFocus() }),
                                 showClearButton = false,
                                 inputTestTag = "split_custom_amt_g${share.guestIndex}",
                                 modifier = Modifier.fillMaxWidth()

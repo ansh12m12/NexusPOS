@@ -5,14 +5,18 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.example.core.config.DockFunctionId
 import com.example.core.config.SavedFilterPreset
+import com.example.core.diagnostics.AppErrorLogger
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.map
+import java.io.IOException
 
 private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = "retailcore_prefs")
 
@@ -118,7 +122,16 @@ class AppPreferences(private val context: Context) {
         fun lastRetentionPruneMs(orgId: String) = stringPreferencesKey("sync_last_prune_$orgId")
     }
 
-    val prefsFlow: Flow<UserPrefs> = context.dataStore.data.map { p ->
+    private val safeData: Flow<Preferences> = context.dataStore.data.catch { e ->
+        if (e is IOException) {
+            AppErrorLogger.logWarning("STORAGE", "Preferences read failed; using defaults", "AppPreferences", e)
+            emit(emptyPreferences())
+        } else {
+            throw e
+        }
+    }
+
+    val prefsFlow: Flow<UserPrefs> = safeData.map { p ->
         UserPrefs(
             onboardingCompleted = p[Keys.ONBOARDING_COMPLETED] ?: false,
             localOnlyMode = p[Keys.LOCAL_ONLY_MODE] ?: false,
@@ -207,7 +220,7 @@ class AppPreferences(private val context: Context) {
     }
 
     fun observeActiveOrgForOwner(ownerUid: String): Flow<String> =
-        context.dataStore.data.map { p -> p[Keys.activeOrgForOwner(ownerUid)] ?: "" }
+        safeData.map { p -> p[Keys.activeOrgForOwner(ownerUid)] ?: "" }
 
     suspend fun setActiveOrgForOwner(ownerUid: String, orgId: String) {
         if (ownerUid.isBlank()) return
@@ -238,7 +251,7 @@ class AppPreferences(private val context: Context) {
 
     suspend fun loadProductDraft(orgId: String): ProductFormDraft? {
         if (orgId.isBlank()) return null
-        val raw = context.dataStore.data.firstOrNull()?.get(Keys.productDraft(orgId))
+        val raw = safeData.firstOrNull()?.get(Keys.productDraft(orgId))
         return ProductFormDraft.fromJson(raw)
     }
 
@@ -260,7 +273,7 @@ class AppPreferences(private val context: Context) {
 
     suspend fun loadCustomerDraft(orgId: String): CustomerFormDraft? {
         if (orgId.isBlank()) return null
-        val raw = context.dataStore.data.firstOrNull()?.get(Keys.customerDraft(orgId))
+        val raw = safeData.firstOrNull()?.get(Keys.customerDraft(orgId))
         return CustomerFormDraft.fromJson(raw)
     }
 
@@ -270,7 +283,7 @@ class AppPreferences(private val context: Context) {
     }
 
     fun observeFilterPresets(orgId: String, scope: String): Flow<List<SavedFilterPreset>> =
-        context.dataStore.data.map { prefs ->
+        safeData.map { prefs ->
             if (orgId.isBlank()) emptyList()
             else SavedFilterPreset.decodeList(prefs[Keys.filterPresets(orgId)])
                 .filter { it.scope.equals(scope, ignoreCase = true) }
@@ -302,13 +315,13 @@ class AppPreferences(private val context: Context) {
     }
 
     fun observeCloudSyncEnabled(orgId: String): Flow<Boolean> =
-        context.dataStore.data.map { prefs ->
+        safeData.map { prefs ->
             if (orgId.isBlank()) false else prefs[Keys.cloudSyncEnabled(orgId)] ?: false
         }
 
     suspend fun isCloudSyncEnabled(orgId: String): Boolean {
         if (orgId.isBlank()) return false
-        return context.dataStore.data.firstOrNull()?.get(Keys.cloudSyncEnabled(orgId)) ?: false
+        return safeData.firstOrNull()?.get(Keys.cloudSyncEnabled(orgId)) ?: false
     }
 
     suspend fun setCloudSyncEnabled(orgId: String, enabled: Boolean) {
@@ -317,7 +330,7 @@ class AppPreferences(private val context: Context) {
     }
 
     fun observeCloudSyncWizardDone(orgId: String): Flow<Boolean> =
-        context.dataStore.data.map { prefs ->
+        safeData.map { prefs ->
             if (orgId.isBlank()) false else prefs[Keys.cloudSyncWizardDone(orgId)] ?: false
         }
 
@@ -327,7 +340,7 @@ class AppPreferences(private val context: Context) {
     }
 
     fun observeCloudShopCode(orgId: String): Flow<String> =
-        context.dataStore.data.map { prefs ->
+        safeData.map { prefs ->
             if (orgId.isBlank()) "" else prefs[Keys.cloudShopCode(orgId)] ?: ""
         }
 
@@ -341,7 +354,7 @@ class AppPreferences(private val context: Context) {
 
     suspend fun loadSyncWatermarks(orgId: String): com.example.core.cloud.SyncWatermarks {
         if (orgId.isBlank()) return com.example.core.cloud.SyncWatermarks()
-        val p = context.dataStore.data.firstOrNull() ?: return com.example.core.cloud.SyncWatermarks()
+        val p = safeData.firstOrNull() ?: return com.example.core.cloud.SyncWatermarks()
         fun read(key: Preferences.Key<String>) = p[key]?.toLongOrNull()?.coerceAtLeast(0L) ?: 0L
         return com.example.core.cloud.SyncWatermarks(
             productsMs = read(Keys.syncWatermark(orgId, com.example.core.cloud.SyncCollectionKey.PRODUCTS)),
@@ -383,7 +396,7 @@ class AppPreferences(private val context: Context) {
 
     suspend fun getLastRetentionPruneMs(orgId: String): Long {
         if (orgId.isBlank()) return 0L
-        return context.dataStore.data.firstOrNull()?.get(Keys.lastRetentionPruneMs(orgId))
+        return safeData.firstOrNull()?.get(Keys.lastRetentionPruneMs(orgId))
             ?.toLongOrNull()?.coerceAtLeast(0L) ?: 0L
     }
 

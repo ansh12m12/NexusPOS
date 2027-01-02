@@ -6,6 +6,20 @@ import com.example.core.database.CustomerEntity
 import com.example.core.database.RetailCoreDatabase
 import com.example.core.database.SyncQueueEntity
 
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
+import java.util.concurrent.atomic.AtomicInteger
+
+internal data class PushBatchOutcome(
+    val succeeded: Int = 0,
+    val failed: Int = 0
+) {
+    val allSucceeded: Boolean get() = failed == 0
+}
+
 /**
  * Modular handler for customers, append-only khata (credit_ledger),
  * and expenses (with owner-only soft-delete propagation).
@@ -23,17 +37,18 @@ internal class CustomerFinanceSyncHandler(
         return finishQueueAttempt(q, cloud.pushCustomer(customer))
     }
 
-    suspend fun pushAllCustomers(orgId: String, sinceMs: Long = 0L): Int {
+    suspend fun pushAllCustomers(orgId: String, sinceMs: Long = 0L): PushBatchOutcome {
         val customers = if (sinceMs > 0L) {
             db.customerDao().getChangedSince(orgId, sinceMs)
         } else {
             db.customerDao().getAllForSync(orgId)
         }
-        var count = 0
-        for (c in customers) {
-            if (cloud.pushCustomer(c).isSuccess) count++
-        }
-        return count
+        if (customers.isEmpty()) return PushBatchOutcome()
+        val failedIds = cloud.pushCustomersBatch(customers)
+        return PushBatchOutcome(
+            succeeded = customers.size - failedIds.size,
+            failed = failedIds.size
+        )
     }
 
     suspend fun pushLedgerForCustomer(orgId: String, customerId: String, limitRecent: Int = 5) {
@@ -56,17 +71,13 @@ internal class CustomerFinanceSyncHandler(
         }
     }
 
-    suspend fun pushAllLedger(orgId: String, sinceMs: Long = 0L): Int {
+    suspend fun pushAllLedger(orgId: String, sinceMs: Long = 0L): PushBatchOutcome {
         val entries = if (sinceMs > 0L) {
             db.creditLedgerDao().getChangedSince(orgId, sinceMs)
         } else {
             db.creditLedgerDao().getAllForSync(orgId)
         }
-        var count = 0
-        for (entry in entries) {
-            if (cloud.pushCreditLedgerEntry(entry).isSuccess) count++
-        }
-        return count
+        return pushConcurrently(entries) { cloud.pushCreditLedgerEntry(it).isSuccess }
     }
 
     suspend fun pushExpense(orgId: String, expenseId: String): Result<Unit> {
@@ -81,17 +92,37 @@ internal class CustomerFinanceSyncHandler(
         return finishQueueAttempt(q, cloud.softDeleteExpense(orgId, expenseId))
     }
 
-    suspend fun pushAllExpenses(orgId: String, sinceMs: Long = 0L): Int {
+    suspend fun pushAllExpenses(orgId: String, sinceMs: Long = 0L): PushBatchOutcome {
         val expenses = if (sinceMs > 0L) {
             db.expenseDao().getChangedSince(orgId, sinceMs)
         } else {
             db.expenseDao().getAllForSync(orgId)
         }
-        var count = 0
-        for (exp in expenses) {
-            if (cloud.pushExpense(exp).isSuccess) count++
+        return pushConcurrently(expenses) { cloud.pushExpense(it).isSuccess }
+    }
+
+    private suspend fun <T> pushConcurrently(
+        items: List<T>,
+        concurrency: Int = 4,
+        block: suspend (T) -> Boolean
+    ): PushBatchOutcome {
+        if (items.isEmpty()) return PushBatchOutcome()
+        if (items.size == 1) {
+            return if (block(items.first())) PushBatchOutcome(succeeded = 1) else PushBatchOutcome(failed = 1)
         }
-        return count
+        val semaphore = Semaphore(concurrency)
+        val ok = AtomicInteger(0)
+        val fail = AtomicInteger(0)
+        coroutineScope {
+            items.map { item ->
+                async {
+                    semaphore.withPermit {
+                        if (block(item)) ok.incrementAndGet() else fail.incrementAndGet()
+                    }
+                }
+            }.awaitAll()
+        }
+        return PushBatchOutcome(succeeded = ok.get(), failed = fail.get())
     }
 
     suspend fun retryItem(item: SyncQueueEntity): Result<Unit>? = when (item.entityType) {

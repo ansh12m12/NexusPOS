@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -35,13 +36,16 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import com.example.core.data.WeightUnitHelper
+import com.example.core.util.NexusFormatters
 import com.example.ui.components.CategoryIconBadge
 import com.example.ui.components.NexusTextField
 import com.example.ui.components.TonalSummaryCard
@@ -68,6 +72,7 @@ fun WeightEntryDialog(
     onDismiss: () -> Unit
 ) {
     val semantics = LocalNexusSemanticColors.current
+    val focusManager = LocalFocusManager.current
     val unitShort = WeightUnitHelper.shortUnitLabel(unit)
     val presets = remember(unit) { WeightUnitHelper.weightPresetsForUnit(unit) }
 
@@ -77,13 +82,15 @@ fun WeightEntryDialog(
 
     val resolvedQty = remember(byAmountMode, weightInput, amountInput, unitPrice) {
         if (byAmountMode) {
-            WeightUnitHelper.qtyFromAmount(amountInput.toDoubleOrNull() ?: 0.0, unitPrice)
+            val amt = amountInput.toDoubleOrNull()?.takeIf { it.isFinite() && it >= 0.0 } ?: 0.0
+            WeightUnitHelper.qtyFromAmount(amt, unitPrice)
         } else {
-            WeightUnitHelper.round3(weightInput.toDoubleOrNull() ?: 0.0)
+            val wt = weightInput.toDoubleOrNull()?.takeIf { it.isFinite() && it >= 0.0 } ?: 0.0
+            WeightUnitHelper.round3(wt)
         }
     }
     val resolvedTotal = remember(resolvedQty, unitPrice, byAmountMode, amountInput) {
-        if (byAmountMode) (amountInput.toDoubleOrNull() ?: 0.0).coerceAtLeast(0.0)
+        if (byAmountMode) (amountInput.toDoubleOrNull()?.takeIf { it.isFinite() && it >= 0.0 } ?: 0.0)
         else WeightUnitHelper.priceForQty(resolvedQty, unitPrice)
     }
 
@@ -214,11 +221,12 @@ fun WeightEntryDialog(
                     }
                     NexusTextField(
                         value = weightInput,
-                        onValueChange = { weightInput = it },
+                        onValueChange = { weightInput = NexusFormatters.sanitizeDecimalInput(it, maxDecimals = 3) },
                         label = "Custom weight ($unitShort)",
                         infoText = "Supports up to 3 decimal places, e.g. 0.35 for 350g.",
                         infoExample = "0.5",
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Done),
+                        keyboardActions = KeyboardActions(onDone = { focusManager.clearFocus() }),
                         inputTestTag = "weight_custom_qty_input",
                         modifier = Modifier.fillMaxWidth()
                     )
@@ -242,11 +250,12 @@ fun WeightEntryDialog(
                     }
                     NexusTextField(
                         value = amountInput,
-                        onValueChange = { amountInput = it },
+                        onValueChange = { amountInput = NexusFormatters.sanitizeDecimalInput(it, maxDecimals = 2) },
                         label = "Customer budget ($currencySymbol)",
                         infoText = "Auto-calculates exact $unitShort weight from the amount the customer wants to spend.",
                         infoExample = "100",
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Done),
+                        keyboardActions = KeyboardActions(onDone = { focusManager.clearFocus() }),
                         inputTestTag = "weight_custom_amount_input",
                         modifier = Modifier.fillMaxWidth()
                     )

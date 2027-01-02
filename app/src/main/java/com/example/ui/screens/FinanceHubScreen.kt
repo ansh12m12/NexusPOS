@@ -1574,7 +1574,7 @@ private fun AddExpenseDialog(
         }
         Text("Payment Mode", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
-            listOf("CASH", "UPI", "CARD", "BANK").forEach { m ->
+            listOf("CASH", "UPI", "BANK").forEach { m ->
                 CapsuleFilterChip(
                     label = m,
                     selected = mode == m,

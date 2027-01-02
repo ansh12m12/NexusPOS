@@ -2,11 +2,10 @@ package com.example.core.cloud
 
 import android.annotation.SuppressLint
 import android.content.Context
+import com.example.core.auth.safeFirebaseAuthOrNull
 import com.example.core.database.AuditLogEntity
 import com.example.core.database.BranchEntity
 import com.example.core.database.OrganisationEntity
-import com.google.firebase.Firebase
-import com.google.firebase.auth.auth
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import kotlinx.coroutines.CancellationException
@@ -47,7 +46,7 @@ class FirebaseCloudSyncBackend(private val db: FirebaseFirestore) : CloudSyncBac
     override val providerName: String = "Firebase Firestore (Spark)"
 
     private fun requireUid(): String =
-        Firebase.auth.currentUser?.uid
+        safeFirebaseAuthOrNull()?.currentUser?.uid
             ?: throw IllegalStateException("Google Sign-In required before cloud sync.")
 
     override suspend fun upsertOrganisation(org: OrganisationEntity, ownerUid: String): Result<Unit> {
@@ -194,23 +193,35 @@ class FirebaseCloudSyncBackend(private val db: FirebaseFirestore) : CloudSyncBac
             val uid = requireUid()
             check(uid == ownerUid) { "Only the business owner can delete this business." }
             val orgRef = db.collection("orgs").document(orgId)
-            val branches = orgRef.collection("branches").whereArrayContains("memberUids", uid).get().await()
-            val audits = orgRef.collection("audit_logs").whereArrayContains("memberUids", uid).get().await()
-            val allRefs = branches.documents.map { it.reference } +
-                audits.documents.map { it.reference } +
-                listOf(orgRef)
-            // Firestore WriteBatch supports up to 500 ops; chunk conservatively at 400
-            allRefs.chunked(400).forEach { chunk ->
-                val batch = db.batch()
-                chunk.forEach { batch.delete(it) }
-                batch.commit().await()
+            val scopedCols = listOf("branches", "audit_logs")
+            for (colName in scopedCols) {
+                deleteQueryInChunks(orgRef.collection(colName).whereArrayContains("memberUids", uid))
             }
+            val dataCols = listOf(
+                "products", "stock_movements", "sales",
+                "customers", "credit_ledger", "expenses", "held_bills"
+            )
+            for (colName in dataCols) {
+                deleteQueryInChunks(orgRef.collection(colName))
+            }
+            orgRef.delete().await()
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             handleFirestoreError(e, OperationType.DELETE, path)
             Result.failure(e)
+        }
+    }
+
+    private suspend fun deleteQueryInChunks(query: com.google.firebase.firestore.Query) {
+        while (true) {
+            val snap = query.limit(FirestoreQueryLimits.MAX_BATCH_OPS.toLong()).get().await()
+            if (snap.isEmpty) break
+            val batch = db.batch()
+            snap.documents.forEach { batch.delete(it.reference) }
+            batch.commit().await()
+            if (snap.documents.size < FirestoreQueryLimits.MAX_BATCH_OPS) break
         }
     }
 
@@ -347,4 +358,16 @@ class FirebaseCloudSyncBackend(private val db: FirebaseFirestore) : CloudSyncBac
     override suspend fun fetchHeldBillsSince(orgId: String, sinceMs: Long) = multiDeviceOps.fetchHeldBills(orgId, sinceMs)
 
     override fun observeRemoteHeldBills(orgId: String) = multiDeviceOps.observeRemoteHeldBills(orgId)
+
+    override suspend fun pushProductsBatch(products: List<com.example.core.database.ProductEntity>) =
+        multiDeviceOps.pushProductsBatch(products)
+
+    override suspend fun pushSalesBatch(bundles: List<CloudSaleBundle>) =
+        multiDeviceOps.pushSalesBatch(bundles)
+
+    override suspend fun pushCustomersBatch(customers: List<com.example.core.database.CustomerEntity>) =
+        customerFinanceOps.pushCustomersBatch(customers)
+
+    override suspend fun pushHeldBillsBatch(records: List<RemoteHeldBillRecord>) =
+        multiDeviceOps.pushHeldBillsBatch(records)
 }

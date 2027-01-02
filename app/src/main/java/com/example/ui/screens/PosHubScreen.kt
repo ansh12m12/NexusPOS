@@ -79,12 +79,18 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.key.utf16CodePoint
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.boundsInParent
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import com.example.core.hardware.HidBarcodeBuffer
@@ -302,11 +308,12 @@ fun PosHubScreen(
     var searchQuery by remember { mutableStateOf("") }
     var selectedCategory by remember { mutableStateOf("ALL") }
     var showScanner by remember { mutableStateOf(false) }
-    var showCartModal by remember { mutableStateOf(false) }
     var editingLine by remember { mutableStateOf<CartLine?>(null) }
     var showDiscountDialog by remember { mutableStateOf(false) }
     var showCustomerPicker by remember { mutableStateOf(false) }
     var showCheckout by remember { mutableStateOf(false) }
+    var mobileDrawerStage by remember { mutableStateOf(MobileCartDrawerStage.PEEK) }
+    var isWideLayout by remember { mutableStateOf(false) }
     var checkoutInitialMethod by remember { mutableStateOf("CASH") }
     var isCheckoutSubmitting by remember { mutableStateOf(false) }
     var showHeldBills by remember { mutableStateOf(false) }
@@ -351,11 +358,86 @@ fun PosHubScreen(
         }
     }
 
+    fun handleDecrementVariant(product: ProductEntity, variant: ProductVariantEntity) {
+        val targetKey = "${product.id}::${variant.id}"
+        val line = cartLines.firstOrNull { it.lineKey == targetKey }
+            ?: cartLines.firstOrNull { it.productId == product.id && it.variantId == variant.id && !it.isFreeItem }
+            ?: return
+        val step = WeightUnitHelper.stepperDelta(line.unit, line.sellByWeight)
+        haptic.tapLight()
+        val next = WeightUnitHelper.round3(line.qty - step)
+        if (next <= 0.0) vm.removeLine(line.lineKey) else vm.updateLineQty(line.lineKey, next)
+    }
+
+    fun handleStepProductQty(product: ProductEntity, delta: Double) {
+        val vars = variantsByProductId[product.id].orEmpty()
+        if (vars.isNotEmpty()) {
+            expandedProductId = if (expandedProductId == product.id) null else product.id
+            return
+        }
+        val line = cartLines.firstOrNull { it.lineKey == product.id }
+            ?: cartLines.lastOrNull { it.productId == product.id && it.variantId.isBlank() && !it.isFreeItem }
+        val stepUnit = line?.unit ?: product.unit
+        val stepWeighted = line?.sellByWeight ?: product.sellByWeight
+        val stepMag = WeightUnitHelper.stepperDelta(stepUnit, stepWeighted)
+        if (line == null) {
+            if (delta > 0) vm.addProduct(product, stepMag)
+            return
+        }
+        val step = if (delta < 0) -stepMag else stepMag
+        val next = WeightUnitHelper.round3(line.qty + step)
+        if (next <= 0.0) vm.removeLine(line.lineKey) else vm.updateLineQty(line.lineKey, next)
+    }
+
+    fun openCheckout(initialMethod: String = "CASH") {
+        checkoutInitialMethod = initialMethod
+        if (isWideLayout) {
+            showCheckout = true
+        } else {
+            mobileDrawerStage = MobileCartDrawerStage.CHECKOUT
+        }
+    }
+
+    fun submitCheckout(
+        docType: String,
+        payments: List<PaymentTenderInput>,
+        overrideCredit: Boolean,
+        redeemPts: Int,
+        splitNote: String
+    ) {
+        if (isCheckoutSubmitting) return
+        val custSnap = selectedCustomer
+        val prevBal = custSnap?.let { customerBalances[it.id] ?: 0.0 } ?: 0.0
+        val creditAmt = payments.filter { it.method == "CREDIT" }.sumOf { it.amount }
+        fun runCheckout(confirmNeg: Boolean) {
+            isCheckoutSubmitting = true
+            vm.checkout(
+                branchId, branchCode, actor, docType, payments, overrideCredit, redeemPts, splitNote,
+                negativeStockPolicy = stockPolicy, confirmNegativeStock = confirmNeg
+            ) { res ->
+                isCheckoutSubmitting = false
+                res.onSuccess {
+                    showCheckout = false
+                    mobileDrawerStage = MobileCartDrawerStage.PEEK
+                    onShowMessage("${it.detail.sale.invoiceNo} saved!")
+                    if (custSnap != null && docType == "INVOICE" && creditAmt > 0.01) {
+                        onAutoCreditSms(custSnap, it.detail.sale.invoiceNo, it.detail.sale.grandTotal, creditAmt, prevBal)
+                    }
+                }.onFailure { err ->
+                    handleStockError(err, "Checkout failed.") { runCheckout(true) }
+                }
+            }
+        }
+        runCheckout(false)
+    }
+
     fun handleExpressCheckout(method: String, confirmNeg: Boolean = false) {
+        if (isCheckoutSubmitting && !confirmNeg) return
         val custSnap = selectedCustomer
         val prevBal = custSnap?.let { customerBalances[it.id] ?: 0.0 } ?: 0.0
         val billTotal = cartTotals.grandTotal
         haptic.confirmTick()
+        isCheckoutSubmitting = true
         vm.expressCheckout(
             branchId = branchId,
             branchCode = branchCode,
@@ -364,8 +446,9 @@ fun PosHubScreen(
             negativeStockPolicy = stockPolicy,
             confirmNegativeStock = confirmNeg
         ) { res ->
+            isCheckoutSubmitting = false
             res.onSuccess {
-                showCartModal = false
+                mobileDrawerStage = MobileCartDrawerStage.PEEK
                 onShowMessage(
                     if (method.equals("CREDIT", true)) {
                         "${it.detail.sale.invoiceNo} billed to ${custSnap?.name ?: "customer"} Khata!"
@@ -387,17 +470,13 @@ fun PosHubScreen(
     fun handleExpressCredit() {
         val cust = selectedCustomer
         if (cust == null) {
-            showCartModal = false
-            checkoutInitialMethod = "CREDIT"
-            showCheckout = true
+            openCheckout("CREDIT")
             return
         }
         val curBal = customerBalances[cust.id] ?: 0.0
-        val projected = curBal + cartTotals.grandTotal
+        val projected = com.example.core.data.round2(curBal + cartTotals.grandTotal)
         if (cust.creditLimit > 0.0 && projected > cust.creditLimit) {
-            showCartModal = false
-            checkoutInitialMethod = "CREDIT"
-            showCheckout = true
+            openCheckout("CREDIT")
             return
         }
         handleExpressCheckout("CREDIT")
@@ -414,25 +493,41 @@ fun PosHubScreen(
     }
 
     val cartQtyByProductId = remember(cartLines) {
-        cartLines.groupBy { it.productId }.mapValues { (_, list) -> list.sumOf { it.qty } }
+        cartLines.filter { !it.isFreeItem }
+            .groupBy { it.productId }
+            .mapValues { (_, list) -> list.sumOf { it.qty } }
     }
     val cartQtyByVariantId = remember(cartLines) {
-        cartLines.filter { it.variantId.isNotBlank() }
+        cartLines.filter { !it.isFreeItem && it.variantId.isNotBlank() }
             .groupBy { it.variantId }
             .mapValues { (_, list) -> list.sumOf { it.qty } }
     }
 
-    val filteredProducts = remember(products, searchQuery, selectedCategory) {
+    val filteredProducts = remember(products, variantsByProductId, searchQuery, selectedCategory) {
         val q = searchQuery.trim()
         val matchAllCategories = selectedCategory == "ALL"
-        products.filter { p ->
-            val matchCat = matchAllCategories || p.categoryName.equals(selectedCategory, true)
-            val matchQuery = q.isEmpty() ||
-                p.name.contains(q, true) ||
-                p.sku.contains(q, true) ||
-                p.barcode.contains(q, true) ||
-                p.categoryName.contains(q, true)
-            matchCat && matchQuery
+        if (q.isEmpty() && matchAllCategories) {
+            products
+        } else {
+            products.filter { p ->
+                if (!matchAllCategories && !p.categoryName.equals(selectedCategory, true)) {
+                    return@filter false
+                }
+                if (q.isEmpty()) return@filter true
+                if (p.name.contains(q, true) ||
+                    p.sku.contains(q, true) ||
+                    p.barcode.contains(q, true) ||
+                    p.categoryName.contains(q, true)
+                ) {
+                    return@filter true
+                }
+                val variants = variantsByProductId[p.id]
+                variants != null && variants.any { v ->
+                    v.variantName.contains(q, true) ||
+                        v.sku.contains(q, true) ||
+                        v.barcode.contains(q, true)
+                }
+            }
         }
     }
 
@@ -555,6 +650,21 @@ fun PosHubScreen(
         when (selectedTab) {
             0 -> BoxWithConstraints(modifier = Modifier.weight(1f).fillMaxWidth()) {
                 val isWide = maxWidth >= 720.dp
+                val containerHeight = maxHeight
+                LaunchedEffect(isWide) {
+                    isWideLayout = isWide
+                    if (isWide && mobileDrawerStage != MobileCartDrawerStage.PEEK) {
+                        mobileDrawerStage = MobileCartDrawerStage.PEEK
+                    }
+                }
+                LaunchedEffect(cartTotals.lines.size) {
+                    when {
+                        cartTotals.lines.isEmpty() -> mobileDrawerStage = MobileCartDrawerStage.PEEK
+                        cartTotals.lines.size <= 2 && mobileDrawerStage == MobileCartDrawerStage.EXPANDED -> {
+                            mobileDrawerStage = MobileCartDrawerStage.PEEK
+                        }
+                    }
+                }
                 if (isWide) {
                     Row(modifier = Modifier.fillMaxSize()) {
                         CatalogPane(
@@ -582,17 +692,8 @@ fun PosHubScreen(
                             onOpenHeld = { showHeldBills = true },
                             onAddProduct = ::handleProductTap,
                             onSelectVariant = ::handleSelectVariant,
-                            onStepProductQty = { p, delta ->
-                                val vars = variantsByProductId[p.id].orEmpty()
-                                if (vars.isNotEmpty()) {
-                                    expandedProductId = if (expandedProductId == p.id) null else p.id
-                                } else {
-                                    val step = WeightUnitHelper.stepperDelta(p.unit, p.sellByWeight) * if (delta < 0) -1.0 else 1.0
-                                    val cur = cartLines.firstOrNull { it.lineKey == p.id }?.qty ?: 0.0
-                                    val next = WeightUnitHelper.round3(cur + step)
-                                    if (next <= 0.0) vm.removeLine(p.id) else vm.updateLineQty(p.id, next)
-                                }
-                            },
+                            onDecrementVariant = ::handleDecrementVariant,
+                            onStepProductQty = ::handleStepProductQty,
                             bottomExtraPadding = 96.dp,
                             customers = customers,
                             customerBalances = customerBalances,
@@ -633,15 +734,36 @@ fun PosHubScreen(
                             onExpressCash = { handleExpressCheckout("CASH") },
                             onExpressUpi = { handleExpressCheckout("UPI") },
                             onExpressCredit = ::handleExpressCredit,
-                            onCheckout = {
-                                checkoutInitialMethod = "CASH"
-                                showCheckout = true
-                            },
+                            onCheckout = { openCheckout("CASH") },
                             modifier = Modifier.weight(0.95f).fillMaxHeight()
                         )
                     }
                 } else {
-                    Box(modifier = Modifier.fillMaxSize()) {
+                    val peekTrayBoundsRef = remember { object { var rect: Rect? = null } }
+                    val isListExpanded = mobileDrawerStage == MobileCartDrawerStage.EXPANDED
+                    val bal = selectedCustomer?.let { customerBalances[it.id] ?: 0.0 } ?: 0.0
+                    val ptsBal = selectedCustomer?.let { customerPointsMap[it.id]?.balance ?: 0 } ?: 0
+                    val cfg = loyaltyConfig
+                    val maxRedeem = if (cfg != null) LoyaltyTierCalculator.maxRedeemablePoints(ptsBal, cartTotals.grandTotal, cfg) else 0
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .pointerInput(isListExpanded) {
+                                if (!isListExpanded) return@pointerInput
+                                awaitPointerEventScope {
+                                    while (true) {
+                                        val event = awaitPointerEvent(PointerEventPass.Initial)
+                                        if (event.type == PointerEventType.Press) {
+                                            val pos = event.changes.firstOrNull()?.position
+                                            val bounds = peekTrayBoundsRef.rect
+                                            if (pos != null && bounds != null && !bounds.contains(pos)) {
+                                                mobileDrawerStage = MobileCartDrawerStage.PEEK
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                    ) {
                         CatalogPane(
                             searchQuery = searchQuery,
                             onSearchChange = { searchQuery = it },
@@ -665,20 +787,35 @@ fun PosHubScreen(
                             isWide = false,
                             onOpenScanner = { showScanner = true },
                             onOpenHeld = { showHeldBills = true },
-                            onAddProduct = ::handleProductTap,
-                            onSelectVariant = ::handleSelectVariant,
-                            onStepProductQty = { p, delta ->
-                                val vars = variantsByProductId[p.id].orEmpty()
-                                if (vars.isNotEmpty()) {
-                                    expandedProductId = if (expandedProductId == p.id) null else p.id
-                                } else {
-                                    val step = WeightUnitHelper.stepperDelta(p.unit, p.sellByWeight) * if (delta < 0) -1.0 else 1.0
-                                    val cur = cartLines.firstOrNull { it.lineKey == p.id }?.qty ?: 0.0
-                                    val next = WeightUnitHelper.round3(cur + step)
-                                    if (next <= 0.0) vm.removeLine(p.id) else vm.updateLineQty(p.id, next)
+                            onAddProduct = { p ->
+                                if (mobileDrawerStage == MobileCartDrawerStage.EXPANDED) {
+                                    mobileDrawerStage = MobileCartDrawerStage.PEEK
                                 }
+                                handleProductTap(p)
                             },
-                            bottomExtraPadding = if (cartLines.isNotEmpty()) 172.dp else 104.dp,
+                            onSelectVariant = { p, v ->
+                                if (mobileDrawerStage == MobileCartDrawerStage.EXPANDED) {
+                                    mobileDrawerStage = MobileCartDrawerStage.PEEK
+                                }
+                                handleSelectVariant(p, v)
+                            },
+                            onDecrementVariant = { p, v ->
+                                if (mobileDrawerStage == MobileCartDrawerStage.EXPANDED) {
+                                    mobileDrawerStage = MobileCartDrawerStage.PEEK
+                                }
+                                handleDecrementVariant(p, v)
+                            },
+                            onStepProductQty = { p, delta ->
+                                if (mobileDrawerStage == MobileCartDrawerStage.EXPANDED) {
+                                    mobileDrawerStage = MobileCartDrawerStage.PEEK
+                                }
+                                handleStepProductQty(p, delta)
+                            },
+                            bottomExtraPadding = when {
+                                cartTotals.lines.isEmpty() -> 16.dp
+                                cartTotals.lines.size == 1 -> 192.dp
+                                else -> 244.dp
+                            },
                             customers = customers,
                             customerBalances = customerBalances,
                             selectedCustomer = selectedCustomer,
@@ -689,19 +826,64 @@ fun PosHubScreen(
                             onQuickCreateCustomer = ::handleQuickCreateCustomer,
                             modifier = Modifier.fillMaxSize()
                         )
-                        if (cartLines.isNotEmpty()) {
-                            FastExpressCheckoutBar(
-                                itemCount = cartLines.size,
-                                totalFormatted = fmtMoney(currencySymbol, cartTotals.grandTotal),
-                                customerName = selectedCustomer?.name,
+                        if (cartTotals.lines.isNotEmpty()) {
+                            MobileCartPeekTray(
+                                stage = mobileDrawerStage,
+                                onStageChange = { next ->
+                                    if (next == MobileCartDrawerStage.CHECKOUT && mobileDrawerStage != MobileCartDrawerStage.CHECKOUT) {
+                                        checkoutInitialMethod = "CASH"
+                                    }
+                                    mobileDrawerStage = next
+                                },
+                                availableHeight = containerHeight,
+                                cartTotals = cartTotals,
+                                productsById = productsById,
+                                uomIndex = uomIndex,
+                                pricingEval = pricingEval,
+                                taxInclusive = taxInclusive,
+                                invoiceDiscValue = invoiceDiscValue,
+                                selectedCustomer = selectedCustomer,
+                                customerBalance = bal,
+                                customers = customers,
+                                customerBalances = customerBalances,
+                                canOverrideCreditLimit = canOverrideCredit,
+                                availablePoints = ptsBal,
+                                minRedeemPoints = cfg?.minRedeemPoints ?: 10,
+                                maxRedeemablePoints = maxRedeem,
+                                pointValue = cfg?.redeemValuePerPoint ?: 1.0,
+                                automationSettings = automationSettings,
+                                orgName = org.businessName,
+                                currencyCode = org.currencyCode,
+                                currencySymbol = currencySymbol,
+                                initialCheckoutMethod = checkoutInitialMethod,
+                                isSubmitting = isCheckoutSubmitting,
+                                onSelectCustomer = { vm.selectCustomer(it) },
+                                onQuickCreateCustomer = ::handleQuickCreateCustomer,
+                                onStepQty = { line, delta ->
+                                    haptic.tapLight()
+                                    val step = WeightUnitHelper.stepperDelta(line.unit, line.sellByWeight) * if (delta < 0) -1.0 else 1.0
+                                    val next = WeightUnitHelper.round3(line.qty + step)
+                                    if (next <= 0.0) vm.removeLine(line.lineKey) else vm.updateLineQty(line.lineKey, next)
+                                },
+                                onRemoveLine = { vm.removeLine(it.lineKey) },
+                                onEditLine = { editingLine = it },
+                                onSwitchLineUom = { line, opt -> vm.switchLineUom(line.lineKey, opt) },
+                                onOpenDiscount = { showDiscountDialog = true },
+                                onOpenPromoBreakdown = { showPromoBreakdown = true },
+                                onOpenUpiSettings = onOpenSettings?.let { open ->
+                                    {
+                                        mobileDrawerStage = MobileCartDrawerStage.PEEK
+                                        open()
+                                    }
+                                },
+                                onHold = { showHoldNoteDialog = true },
+                                onClear = { if (cartLines.isNotEmpty()) showClearCartConfirm = true },
+                                onShowMessage = onShowMessage,
                                 onExpressCash = { handleExpressCheckout("CASH") },
                                 onExpressUpi = { handleExpressCheckout("UPI") },
                                 onExpressCredit = ::handleExpressCredit,
-                                onOpenBill = { showCartModal = true },
-                                modifier = Modifier
-                                    .align(Alignment.BottomCenter)
-                                    .padding(start = 12.dp, end = 12.dp, bottom = 92.dp)
-                                    .testTag("pos_mobile_cart_bar")
+                                onConfirmCheckout = ::submitCheckout,
+                                trayModifier = Modifier.onGloballyPositioned { peekTrayBoundsRef.rect = it.boundsInParent() }
                             )
                         }
                     }
@@ -912,67 +1094,6 @@ fun PosHubScreen(
         )
     }
 
-    if (showCartModal) {
-        Dialog(onDismissRequest = { showCartModal = false }) {
-            Surface(
-                shape = RoundedCornerShape(NexusRadius.xl),
-                color = MaterialTheme.colorScheme.surface,
-                shadowElevation = 1.dp,
-                modifier = Modifier.fillMaxWidth().fillMaxHeight(0.88f)
-            ) {
-                Column(modifier = Modifier.fillMaxSize()) {
-                    DragHandleSheetHeader(
-                        title = "Current Cart",
-                        subtitle = if (cartLines.isEmpty()) "No items yet" else "${cartLines.size} line${if (cartLines.size == 1) "" else "s"} · ${fmtMoney(currencySymbol, cartTotals.grandTotal)}",
-                        onClose = { showCartModal = false }
-                    )
-                    HorizontalDivider(
-                        thickness = 0.75.dp,
-                        color = LocalNexusSemanticColors.current.borderSubtle.copy(alpha = 0.85f)
-                    )
-                    CartPanel(
-                        cartTotals = cartTotals,
-                        productsById = productsById,
-                        uomIndex = uomIndex,
-                        pricingEval = pricingEval,
-                        selectedCustomer = selectedCustomer,
-                        customerPoints = selectedCustomer?.let { customerPointsMap[it.id] },
-                        loyaltyConfig = loyaltyConfig,
-                        taxInclusive = taxInclusive,
-                        invoiceDiscValue = invoiceDiscValue,
-                        currencySymbol = currencySymbol,
-                        onPickCustomer = { showCustomerPicker = true },
-                        onEditLine = { editingLine = it },
-                        onSwitchLineUom = { line, opt -> vm.switchLineUom(line.lineKey, opt) },
-                        onOpenPromoBreakdown = { showPromoBreakdown = true },
-                        onStepQty = { line, delta ->
-                            val step = WeightUnitHelper.stepperDelta(line.unit, line.sellByWeight) * if (delta < 0) -1.0 else 1.0
-                            vm.updateLineQty(line.lineKey, line.qty + step)
-                        },
-                        onRemoveLine = { vm.removeLine(it.lineKey) },
-                        onOpenDiscount = { showDiscountDialog = true },
-                        onHold = {
-                            showCartModal = false
-                            showHoldNoteDialog = true
-                        },
-                        onClear = {
-                            if (cartLines.isNotEmpty()) showClearCartConfirm = true
-                        },
-                        onExpressCash = { handleExpressCheckout("CASH") },
-                        onExpressUpi = { handleExpressCheckout("UPI") },
-                        onExpressCredit = ::handleExpressCredit,
-                        onCheckout = {
-                            showCartModal = false
-                            checkoutInitialMethod = "CASH"
-                            showCheckout = true
-                        },
-                        modifier = Modifier.weight(1f).fillMaxWidth()
-                    )
-                }
-            }
-        }
-    }
-
     // Variants now expand inline inside each parent product card (zero popup interruption).
 
     weightTarget?.let { (prod, variant) ->
@@ -1054,7 +1175,7 @@ fun PosHubScreen(
         )
     }
 
-    if (showCheckout && cartLines.isNotEmpty()) {
+    if (showCheckout && isWideLayout && cartLines.isNotEmpty()) {
         val bal = selectedCustomer?.let { customerBalances[it.id] ?: 0.0 } ?: 0.0
         val ptsBal = selectedCustomer?.let { customerPointsMap[it.id]?.balance ?: 0 } ?: 0
         val cfg = loyaltyConfig
@@ -1086,31 +1207,7 @@ fun PosHubScreen(
             customerBalances = customerBalances,
             onSelectCustomer = { vm.selectCustomer(it) },
             onQuickCreateCustomer = ::handleQuickCreateCustomer,
-            onConfirm = { docType, payments, overrideCredit, redeemPts, splitNote ->
-                if (isCheckoutSubmitting) return@CheckoutPaymentDialog
-                val custSnap = selectedCustomer
-                val prevBal = custSnap?.let { customerBalances[it.id] ?: 0.0 } ?: 0.0
-                val creditAmt = payments.filter { it.method == "CREDIT" }.sumOf { it.amount }
-                fun runCheckout(confirmNeg: Boolean) {
-                    isCheckoutSubmitting = true
-                    vm.checkout(
-                        branchId, branchCode, actor, docType, payments, overrideCredit, redeemPts, splitNote,
-                        negativeStockPolicy = stockPolicy, confirmNegativeStock = confirmNeg
-                    ) { res ->
-                        isCheckoutSubmitting = false
-                        res.onSuccess {
-                            showCheckout = false
-                            onShowMessage("${it.detail.sale.invoiceNo} saved!")
-                            if (custSnap != null && docType == "INVOICE" && creditAmt > 0.01) {
-                                onAutoCreditSms(custSnap, it.detail.sale.invoiceNo, it.detail.sale.grandTotal, creditAmt, prevBal)
-                            }
-                        }.onFailure { err ->
-                            handleStockError(err, "Checkout failed.") { runCheckout(true) }
-                        }
-                    }
-                }
-                runCheckout(false)
-            },
+            onConfirm = ::submitCheckout,
             onDismiss = {
                 isCheckoutSubmitting = false
                 showCheckout = false
@@ -1269,7 +1366,7 @@ fun PosHubScreen(
                 Button(
                     onClick = {
                         showClearCartConfirm = false
-                        showCartModal = false
+                        mobileDrawerStage = MobileCartDrawerStage.PEEK
                         vm.clearCart()
                         onShowMessage("Cart cleared")
                     },

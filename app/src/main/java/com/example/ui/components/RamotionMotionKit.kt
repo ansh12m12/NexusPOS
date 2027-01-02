@@ -225,7 +225,11 @@ fun FoldingActionCard(
     Surface(
         shape = shape,
         color = if (expanded) {
-            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.18f)
+            androidx.compose.ui.graphics.lerp(
+                MaterialTheme.colorScheme.surface,
+                MaterialTheme.colorScheme.primaryContainer,
+                0.18f
+            )
         } else {
             MaterialTheme.colorScheme.surface
         },

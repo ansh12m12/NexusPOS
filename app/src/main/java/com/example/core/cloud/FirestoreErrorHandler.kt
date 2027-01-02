@@ -1,9 +1,8 @@
 package com.example.core.cloud
 
 import android.util.Log
+import com.example.core.auth.safeFirebaseAuthOrNull
 import com.example.core.diagnostics.AppErrorLogger
-import com.google.firebase.Firebase
-import com.google.firebase.auth.auth
 import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
 import org.json.JSONArray
@@ -24,12 +23,7 @@ fun handleFirestoreError(exception: Throwable, operationType: OperationType, pat
         ?: causes.firstOrNull { it !is CancellationException }
         ?: exception
 
-    val currentUser = try {
-        Firebase.auth.currentUser
-    } catch (e: Exception) {
-        Log.w("FirestoreErrorHandler", "Unable to read current auth user for diagnostics", e)
-        null
-    }
+    val currentUser = safeFirebaseAuthOrNull()?.currentUser
 
     val providerInfoList = currentUser?.providerData?.map { provider ->
         JSONObject().apply {

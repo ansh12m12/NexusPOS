@@ -297,4 +297,67 @@ object NexusFormatters {
             String.format(Locale.US, "%.1f", safe)
         }
     }
+
+    /**
+     * Sanitizes user-typed or pasted decimal numeric text for currency, price, quantity, or weight fields.
+     * - Strips whitespace, thousands commas, letters, and symbols (also rejecting Infinity/NaN).
+     * - Allows at most one decimal point and caps decimal places at [maxDecimals].
+     * - Caps integer digits at [maxIntDigits].
+     * - Keeps optional single leading '-' only when [allowNegative] is true.
+     */
+    fun sanitizeDecimalInput(
+        raw: String,
+        maxDecimals: Int = 2,
+        allowNegative: Boolean = false,
+        maxIntDigits: Int = 10
+    ): String {
+        if (raw.isEmpty()) return ""
+        val sb = StringBuilder(raw.length)
+        var hasDot = false
+        var intDigits = 0
+        var decDigits = 0
+        for (ch in raw) {
+            when {
+                ch == '-' && allowNegative && sb.isEmpty() -> sb.append('-')
+                ch in '0'..'9' -> {
+                    if (hasDot) {
+                        if (decDigits < maxDecimals) {
+                            sb.append(ch)
+                            decDigits++
+                        }
+                    } else {
+                        if (intDigits < maxIntDigits) {
+                            sb.append(ch)
+                            intDigits++
+                        }
+                    }
+                }
+                ch == '.' -> {
+                    if (maxDecimals <= 0) break
+                    if (!hasDot) {
+                        sb.append('.')
+                        hasDot = true
+                    }
+                }
+            }
+        }
+        return sb.toString()
+    }
+
+    /**
+     * Sanitizes user-typed or pasted whole-number text (e.g., loyalty points, PINs, counts).
+     * Keeps ASCII digits only and caps length at [maxLength].
+     */
+    fun sanitizeIntegerInput(raw: String, maxLength: Int = 9): String {
+        if (raw.isEmpty() || maxLength <= 0) return ""
+        val sb = StringBuilder(minOf(raw.length, maxLength))
+        for (ch in raw) {
+            if (ch in '0'..'9') {
+                sb.append(ch)
+                if (sb.length >= maxLength) break
+            }
+        }
+        return sb.toString()
+    }
 }
+

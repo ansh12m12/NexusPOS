@@ -85,12 +85,14 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -143,7 +145,14 @@ fun NexusTextField(
 
     OutlinedTextField(
         value = value,
-        onValueChange = onValueChange,
+        onValueChange = { next ->
+            val clean = if (singleLine && (next.indexOf('\n') >= 0 || next.indexOf('\r') >= 0)) {
+                next.replace("\r", "").replace("\n", "")
+            } else {
+                next
+            }
+            onValueChange(clean)
+        },
         label = {
             Text(
                 text = label,
@@ -332,6 +341,7 @@ fun NexusSearchField(
     trailingAction: (@Composable () -> Unit)? = null,
     inputTestTag: String? = null
 ) {
+    val focusManager = LocalFocusManager.current
     NexusTextField(
         value = value,
         onValueChange = onValueChange,
@@ -342,6 +352,8 @@ fun NexusSearchField(
         leadingIcon = Icons.Rounded.Search,
         trailingAction = trailingAction,
         singleLine = true,
+        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+        keyboardActions = KeyboardActions(onSearch = { focusManager.clearFocus() }),
         inputTestTag = inputTestTag,
         modifier = modifier
     )
@@ -616,13 +628,13 @@ fun NexusNavigationBar(
     val touchGlowAlpha = remember { Animatable(0f) }
     val pressAmount = remember { Animatable(0f) }
 
-    val tabWeights = destinations.mapIndexed { idx, dest ->
+    val tabWeightStates = destinations.mapIndexed { idx, dest ->
         val isSel = dest.id == selectedId
         animateFloatAsState(
             targetValue = if (isSel) activeWeightTarget else inactiveWeightTarget,
             animationSpec = if (reducedMotion) tween(0) else spring(dampingRatio = 0.78f, stiffness = 360f),
             label = "dock_weight_$idx"
-        ).value
+        )
     }
 
     LaunchedEffect(selectedIdx, tabCount, reducedMotion) {
@@ -887,7 +899,7 @@ fun NexusNavigationBar(
                             modifier = Modifier
                                 .height(52.dp)
                                 .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-                                .weight(tabWeights[idx])
+                                .weight(tabWeightStates[idx].value)
                                 .clip(RoundedCornerShape(style.cornerLg))
                                 .semantics { selected = isSelected }
                                 .clickable(

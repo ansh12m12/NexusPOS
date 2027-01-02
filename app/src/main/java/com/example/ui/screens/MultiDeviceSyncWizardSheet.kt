@@ -820,8 +820,19 @@ private fun ModeSelectCard(
 ) {
     Surface(
         shape = RoundedCornerShape(14.dp),
-        color = if (selected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f)
-        else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
+        color = if (selected) {
+            androidx.compose.ui.graphics.lerp(
+                MaterialTheme.colorScheme.surface,
+                MaterialTheme.colorScheme.primaryContainer,
+                0.65f
+            )
+        } else {
+            androidx.compose.ui.graphics.lerp(
+                MaterialTheme.colorScheme.surface,
+                MaterialTheme.colorScheme.surfaceVariant,
+                0.35f
+            )
+        },
         shadowElevation = 1.dp,
         modifier = Modifier
             .fillMaxWidth()
